@@ -118,7 +118,7 @@ Regras:
 
 - [x] Menu principal: 15 s → fecha e retorna à fonte sem mudança. Evidência: `TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS` / `cancelarSelecaoFontePorInatividade`.
 - [ ] Menu contextual: 20 s → fecha e retorna à fonte sem mudança.
-- [ ] Seletor rápido Web: 8 s → descarta pré-seleção e mantém a estação tocando.
+- [x] Seletor rápido Web: 8 s → descarta pré-seleção e mantém a estação tocando. Evidência: `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`.
 - [x] Listas gerais: sem timeout próprio; permanecem até `B` voltar ou o TFT entrar em repouso permitido. Evidência: listas de alarmes/chime/configurações não usam `TEMPO_INATIVIDADE_*`.
 - [ ] Editor com alterações: sem timeout; nunca salvar/descartar silenciosamente.
 - [ ] Mensagem de êxito: 1,2 s → remove sobreposição e mantém o contexto.
@@ -178,21 +178,21 @@ Regras:
 
 ## Fase 3 — Seletor rápido da Rádio Web
 
-- [ ] `B_ROTATE` abre o seletor no primeiro detente e aplica o deslocamento **uma vez**.
-- [ ] Na tela principal Web, `B_CLICK` abre o seletor sem deslocamento.
-- [ ] `B_ROTATE` no seletor muda o destaque sem trocar o áudio.
-- [ ] Nunca trocar a estação antes da confirmação.
-- [ ] Mostrar `nome`, `posição N/N`, `estrelas` e rótulo `PRÉ-SELEÇÃO`.
-- [ ] Manter o áudio da estação atual durante a pré-seleção.
-- [ ] `B_CLICK` confirma a estação destacada.
-- [ ] Confirmar a estação que já toca fecha sem reconectar.
-- [ ] Confirmar outra estação inicia conexão assíncrona e volta à tela principal com indicador adequado.
-- [ ] `A_CLICK` apenas cancela a pré-seleção; não abre o menu no mesmo clique.
-- [ ] Timeout de 8 s cancela a prévia e mantém o áudio anterior.
-- [ ] `A_ROTATE` altera o volume sem mexer na estação destacada.
+- [x] `B_ROTATE` abre o seletor no primeiro detente e aplica o deslocamento **uma vez**. Evidência: `entrarModoSelecaoRadio` / `processarNavegacaoRadios`.
+- [x] Na tela principal Web, `B_CLICK` abre o seletor sem deslocamento.
+- [x] `B_ROTATE` no seletor muda o destaque sem trocar o áudio. Evidência: `mostrarSelecaoRadio`.
+- [x] Nunca trocar a estação antes da confirmação. Evidência: áudio só muda em `confirmarSelecaoRadio`.
+- [x] Mostrar `nome`, `posição N/N`, `estrelas` e rótulo `PRÉ-SELEÇÃO`.
+- [x] Manter o áudio da estação atual durante a pré-seleção.
+- [x] `B_CLICK` confirma a estação destacada. Evidência: `confirmarSelecaoRadio`.
+- [x] Confirmar a estação que já toca fecha sem reconectar. Evidência: `confirmarSelecaoRadio`.
+- [x] Confirmar outra estação inicia conexão assíncrona e volta à tela principal com indicador adequado.
+- [x] `A_CLICK` apenas cancela a pré-seleção; não abre o menu no mesmo clique. Evidência: `cancelarSelecaoRadio` no dispatcher.
+- [x] Timeout de 8 s cancela a prévia e mantém o áudio anterior. Evidência: `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`.
+- [x] `A_ROTATE` altera o volume sem mexer na estação destacada.
 - [ ] Lista vazia exibe `Nenhuma rádio cadastrada` e instrução para cadastrar pela interface Web, sem botões inexistentes.
-- [ ] Cadastro, exclusão, ordenação e avaliação permanecem exclusivamente na interface Web.
-- [ ] Estrelas no TFT são apenas informativas.
+- [x] Cadastro, exclusão, ordenação e avaliação permanecem exclusivamente na interface Web.
+- [x] Estrelas no TFT são apenas informativas.
 
 ### 3.1 Tela principal Web
 

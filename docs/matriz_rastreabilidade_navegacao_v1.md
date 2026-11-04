@@ -59,7 +59,7 @@
 | ST-11 | Inicialização não bloqueante | §3 | `ALTERAR` | `setup()` usa `delay(1000)` e inicializações síncronas |
 | TO-01 | Menu principal 15 s | §3.1 | `EXISTE` | `TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS` (novo) em `cancelarSelecaoFontePorInatividade` |
 | TO-02 | Menu contextual 20 s | §3.1 | `CRIAR UI` | Menu contextual ainda não existe |
-| TO-03 | Seletor Web 8 s | §3.1 | `ALTERAR` | Lista de estações usa `TEMPO_INATIVIDADE_SELECAO_MS` (10 s) |
+| TO-03 | Seletor Web 8 s | §3.1 | `EXISTE` | `TEMPO_INATIVIDADE_SELECAO_RADIO_MS` (8 s) em `cancelarSelecaoRadioPorInatividade` |
 | TO-04 | Listas sem timeout próprio | §3.1 | `EXISTE` | Alarmes/Chime/Configurações permanecem até `B` |
 | TO-05 | Editor sem timeout e sem apagar TFT | §3.1 | `ALTERAR` | `processarRepousoTft` não verifica editor aberto |
 | TO-06 | Mensagem de êxito 1,2 s | §3.1 | `ALTERAR` | Não há overlay `SALVO` padronizado |
@@ -83,7 +83,7 @@
 | HM-02 | `FM_HOME` SCAN: volume, menu, busca, contexto | §5 | `ALTERAR` | Volume/busca existem; B clica abre ajustes direto |
 | HM-03 | `FM_HOME` MANUAL: volume, menu, passo, contexto | §5 | `ALTERAR` | Passo existe; B clica abre ajustes direto |
 | HM-04 | `WEB_HOME`: volume, menu, seletor por B gira/clique | §5 | `ALTERAR` | B gira abre lista; B clique abre dados técnicos |
-| HM-05 | `WEB_QUICK_SELECTOR`: A clica só cancela; B gira destaca; B clica confirma | §5, §7 | `ALTERAR` | `SELECAO_RADIO`: A clique abre menu; sem timeout 8 s |
+| HM-05 | `WEB_QUICK_SELECTOR`: A clica só cancela; B gira destaca; B clica confirma | §5, §7 | `EXISTE` | `SELECAO_RADIO`: A clique cancela (`cancelarSelecaoRadio`), B gira/clica confirmam |
 | HM-06 | `MENU/LISTA`: A gira seleciona, A clica entra, B gira nada, B clica volta | §5 | `ALTERAR` | Menu principal agora lista 4 itens e B volta; listas de alarmes/configurações ainda divergem |
 | HM-07 | `VALUE_EDITOR`: A gira campo, A clica confirma, B gira valor, B clica cancela | §5 | `ALTERAR` | Alguns editores usam B para salvar; FM usa B para valor e A para abrir |
 | HM-08 | `ALARM_ACTIVE`: A gira volume, A/B clique encerra, B gira nada | §5, §9 | `ALTERAR` | Qualquer evento encerra antes do ajuste de volume |
@@ -126,8 +126,8 @@
 | WB-05 | B gira abre seletor e aplica o primeiro detente uma vez | §7 | `EXISTE` | `entrarModoSelecaoRadio` + `processarNavegacaoRadios` |
 | WB-06 | B gira no seletor muda destaque sem trocar áudio | §7 | `EXISTE` | `mostrarSelecaoRadio` |
 | WB-07 | B clica confirma; mesma estação não reconecta | §7 | `EXISTE` | `confirmarSelecaoRadio` |
-| WB-08 | A clica no seletor só cancela | §7 | `ALTERAR` | `processarLeituraControles` abre menu com A |
-| WB-09 | Timeout do seletor 8 s | §7 | `ALTERAR` | `cancelarSelecaoRadioPorInatividade` usa 10 s |
+| WB-08 | A clica no seletor só cancela | §7 | `EXISTE` | `processarLeituraControles` chama `cancelarSelecaoRadio` |
+| WB-09 | Timeout do seletor 8 s | §7 | `EXISTE` | `cancelarSelecaoRadioPorInatividade` usa `TEMPO_INATIVIDADE_SELECAO_RADIO_MS` |
 | WB-10 | A gira altera volume sem mexer no destaque | §7 | `EXISTE` | `processarAjusteVolume` |
 | WB-11 | Lista vazia informa ausência e instrução para a Web | §7 | `ALTERAR` | Hoje `mostrarMensagem("Sem radios")` |
 | WB-12 | Cadastro/exclusão/ordenação/avaliação só pela Web | §7 | `EXISTE` | `radios.cpp` / API Web |
@@ -261,8 +261,8 @@
 
 | Estado | Quantidade |
 |---|---:|
-| `EXISTE` | 67 |
-| `ALTERAR` | 68 |
+| `EXISTE` | 71 |
+| `ALTERAR` | 64 |
 | `CRIAR UI` | 16 |
 | `DEPENDE BACKEND` | 2 |
 | `FORA V1` | 8 |

@@ -185,6 +185,7 @@ bool sincronizarRadioAtualComCatalogo();
 
 void entrarModoSelecaoRadio();
 void confirmarSelecaoRadio();
+void cancelarSelecaoRadio();
 void entrarModoSelecaoFonte(long deslocamentoInicial = 0);
 void processarNavegacaoFontes(long deslocamento);
 void confirmarSelecaoFonte();
@@ -1289,6 +1290,8 @@ void processarLeituraControles(
 
         if (modoInterface == ModoInterface::SELECAO_FONTE) {
             confirmarSelecaoFonte();
+        } else if (modoInterface == ModoInterface::SELECAO_RADIO) {
+            cancelarSelecaoRadio();
         } else {
             entrarModoSelecaoFonte();
         }
@@ -4476,6 +4479,13 @@ void processarNavegacaoRadios(
 // Retorno automático da navegação para o repouso
 // =====================================================
 
+void cancelarSelecaoRadio() {
+    modoInterface = ModoInterface::REPOUSO;
+    indiceRadioEmSelecao = indiceRadioAtual;
+    barraVolumeVisivel = false;
+    atualizarDisplayEstadoAudio(true);
+}
+
 void cancelarSelecaoRadioPorInatividade() {
     if (
         modoInterface !=
@@ -4486,20 +4496,16 @@ void cancelarSelecaoRadioPorInatividade() {
 
     if (
         millis() - momentoUltimaAtividadeSelecaoMs <
-            TEMPO_INATIVIDADE_SELECAO_MS
+            TEMPO_INATIVIDADE_SELECAO_RADIO_MS
     ) {
         return;
     }
 
-    modoInterface = ModoInterface::REPOUSO;
-    indiceRadioEmSelecao = indiceRadioAtual;
-    barraVolumeVisivel = false;
+    cancelarSelecaoRadio();
 
     Serial.println(
         "Seleção cancelada por inatividade; modo: repouso"
     );
-
-    atualizarDisplayEstadoAudio(true);
 }
 
 
