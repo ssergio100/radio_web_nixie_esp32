@@ -1,10 +1,10 @@
-# Progresso da refatoração — `radio_web_refatorado`
+# Progresso da refatoração — `radio_web_tef6686`
 
 **Origem:** cópia de `radio_web_1` no commit `363421c`
 (branch `configuracoes_radio_fm`).
 **Cópia criada em:** 02/11/2026.
 **Branch de trabalho:** `otimizacao_estrutura`.
-**Arquivo principal:** `radio_web_refatorado.ino` (renomeado para casar com o
+**Arquivo principal:** `radio_web_tef6686.ino` (renomeado para casar com o
 nome da pasta, exigência do Arduino CLI).
 
 ## Ferramentas

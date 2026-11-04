@@ -37,7 +37,7 @@ load switch ou regulador com `EN`, inexistente na pinagem atual.
 
 ## Por onde começar
 
-O arquivo `radio_web_refatorado.ino` é o ponto de entrada e mostra a ordem geral de
+O arquivo `radio_web_tef6686.ino` é o ponto de entrada e mostra a ordem geral de
 inicialização e as atividades coordenadas pelo `loop()`. Os detalhes ficam
 separados por responsabilidade:
 
@@ -71,7 +71,7 @@ separados por responsabilidade:
 | `web/alarmes.html` | Cadastro de alarmes semanais e de data única |
 | `web/upload.html` | Página completa de manutenção dos arquivos |
 
-Para uma primeira leitura, siga `radio_web_refatorado.ino`, depois o arquivo do módulo
+Para uma primeira leitura, siga `radio_web_tef6686.ino`, depois o arquivo do módulo
 que deseja alterar. Consulte [docs/ARQUITETURA.md](docs/ARQUITETURA.md) antes
 de mudar a comunicação entre os módulos.
 

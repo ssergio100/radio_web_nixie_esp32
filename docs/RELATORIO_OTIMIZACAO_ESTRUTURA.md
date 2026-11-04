@@ -1,11 +1,11 @@
-# Relatório de otimização de estrutura — `radio_web_refatorado`
+# Relatório de otimização de estrutura — `radio_web_tef6686`
 
 **Data:** 02/11/2026
 **Branch analisada:** `configuracoes_radio_fm`
 **Commit:** `363421c` — *Implementacao do relogio nixie e sendor de H e T*
 **Escopo:** todos os arquivos versionados do projeto (firmware, web, exemplos, documentos, scripts e configuração de build).
 **Natureza:** análise estática. Nenhum arquivo de código foi alterado.
-**Cópia de trabalho:** `radio_web_refatorado` — o arquivo principal foi renomeado para `radio_web_refatorado.ino` para casar com o nome da pasta; o projeto original permanece em `radio_web_1`.
+**Cópia de trabalho:** `radio_web_tef6686` — o arquivo principal foi renomeado para `radio_web_tef6686.ino` para casar com o nome da pasta; o projeto original permanece em `radio_web_1`.
 
 ---
 
@@ -57,7 +57,7 @@ Não há `arduino-cli` disponível no `PATH` desta máquina. O diretório `build
 - Mapa de dependências por `#include` e por uso real de símbolos.
 - Busca de duplicações por comparação de nomes, corpos de função e constantes.
 - Busca de código morto por ocorrências do símbolo em todos os `.cpp`, `.h` e `.ino`.
-- Leitura dirigida dos módulos maiores (`radio_web_refatorado.ino`, `display_radio.cpp`, `ui_tft_poc.cpp`, `alarmes.cpp`, `api_status.cpp`, `servidor_web.cpp`).
+- Leitura dirigida dos módulos maiores (`radio_web_tef6686.ino`, `display_radio.cpp`, `ui_tft_poc.cpp`, `alarmes.cpp`, `api_status.cpp`, `servidor_web.cpp`).
 - Inventário de `web/`, `docs/`, `examples/`, `scripts/`, `tools/` e `build/`.
 
 Não foram executados testes nem compilação. As referências de linha correspondem ao commit analisado.
@@ -83,7 +83,7 @@ Não foram executados testes nem compilação. As referências de linha correspo
 
 | Arquivo | Linhas | Papel atual |
 |---|---:|---|
-| `radio_web_refatorado.ino` | 5.093 | setup/loop + alarmes + configurações + editor de alarme + chime + navegação |
+| `radio_web_tef6686.ino` | 5.093 | setup/loop + alarmes + configurações + editor de alarme + chime + navegação |
 | `ui_tft_poc.cpp` | 3.386 | renderizador TFT e comparação de snapshot |
 | `audio_radio.cpp` | 1.651 | streaming web, tarefa de áudio, player de arquivo |
 | `display_radio.cpp` | 1.312 | fachada de display + tradução de modelo + ~60 variáveis de estado |
@@ -100,7 +100,7 @@ Não foram executados testes nem compilação. As referências de linha correspo
 ### 3.3 Mapa de dependências (resumo)
 
 ```text
-radio_web_refatorado.ino
+radio_web_tef6686.ino
  ├─ configuracao.h
  ├─ alarmes.h ────────────── configuracao.h
  │   └─ persistencia_alarmes.h   (implementação)
@@ -144,21 +144,21 @@ Esta é a seção central do pedido. Cada item é um trecho que existe fora do m
 
 | # | Trecho | Onde está | Onde deveria estar | Consequência |
 |---|---|---|---|---|
-| 1 | `LARGURAS_RADIO_FM[]` (17 valores, incluindo `0` = automático) | `radio_web_refatorado.ino:1586` | `radio_fm.h`, derivada de `RadioTef6686::largurasBandaSuportadas()` | Duas tabelas de banda; a do `.ino` pode divergir do driver. O driver já expõe a lista pública em `RadioTef6686.cpp:629`, que hoje está sem uso. |
-| 2 | `ATENUACAO_MAXIMA_DB = 30` | `radio_fm.cpp:11`, `audio_radio.cpp:88`, `dfplayer.cpp:25`, `configuracoes_usuario.cpp:9` e `ATENUACAO_MAXIMA_FONTE_DB` em `radio_web_refatorado.ino:1583` | `configuracao.h` (limite de comportamento único) | Cinco cópias do mesmo limite; mudar a faixa exige alterar cinco arquivos. |
+| 1 | `LARGURAS_RADIO_FM[]` (17 valores, incluindo `0` = automático) | `radio_web_tef6686.ino:1586` | `radio_fm.h`, derivada de `RadioTef6686::largurasBandaSuportadas()` | Duas tabelas de banda; a do `.ino` pode divergir do driver. O driver já expõe a lista pública em `RadioTef6686.cpp:629`, que hoje está sem uso. |
+| 2 | `ATENUACAO_MAXIMA_DB = 30` | `radio_fm.cpp:11`, `audio_radio.cpp:88`, `dfplayer.cpp:25`, `configuracoes_usuario.cpp:9` e `ATENUACAO_MAXIMA_FONTE_DB` em `radio_web_tef6686.ino:1583` | `configuracao.h` (limite de comportamento único) | Cinco cópias do mesmo limite; mudar a faixa exige alterar cinco arquivos. |
 | 3 | `indiceDiaSemana()` | `alarmes.cpp:174` e `persistencia_alarmes.cpp:105` | `alarmes.h` (ou utilitário de tempo compartilhado) | Duas implementações do mesmo mapeamento `dom..sab`; risco de divergência. |
 | 4 | Listas de dias da semana | `alarmes.cpp:176`, `alarmes.cpp:631`, `persistencia_alarmes.cpp:107` e `display_radio.cpp:246` | Uma única fonte em `alarmes.h` | Quatro grafias (`dom`, `DOM`, `DOMINGO`, etc.) mantidas em paralelo. |
 | 5 | Campos `arquivoAlarmeSolicitado` / `arquivoAlarmeDisponivel` | `api_status.cpp:40-41` grava `false` fixo | Ler de `StatusAudio` (`audio_radio.h:30-31`, publicado em `audio_radio.cpp:219-220`) | A API mente sobre o estado do alarme; o dado já existe na interface. |
-| 6 | `TAMANHO_NOME_ALARME_UI = 12` e alfabeto do editor | `radio_web_refatorado.ino:125` e `radio_web_refatorado.ino:3394-3484` | `alarmes.h` (limite do domínio) + módulo de edição | O editor local trunca em 12 caracteres e só aceita maiúsculas, enquanto a API e a persistência aceitam 63 (`alarmes.h:9`). |
+| 6 | `TAMANHO_NOME_ALARME_UI = 12` e alfabeto do editor | `radio_web_tef6686.ino:125` e `radio_web_tef6686.ino:3394-3484` | `alarmes.h` (limite do domínio) + módulo de edição | O editor local trunca em 12 caracteres e só aceita maiúsculas, enquanto a API e a persistência aceitam 63 (`alarmes.h:9`). |
 | 7 | `TelaDisplay` | `display_radio.cpp:98` | `ui_tft_poc.h` / `display_radio.h` (`TelaUiTftPoc`) | Dois enums para a mesma tela; `RADIO` vs `RADIO_WEB` naming divergente. |
 | 8 | `VistaConfiguracaoAlarmes`, `VistaConfiguracoes`, `ItemListaAlarmesDisplay`, `MAXIMO_ITENS_ALARMES_VISIVEIS` | `display_radio.h:72-134` | `ui_tft_poc.h` (modelo real) | Duplicam `VistaAlarmesUiTft`, `VistaConfiguracoesUiTft`, `ItemListaAlarmesUiTft` e `MAXIMO_ITENS_ALARMES_UI_TFT`. |
 | 9 | `DadosDisplayRadioFm`, `DadosDisplayConfiguracaoAlarmes`, `DadosDisplayConfiguracoes` | `display_radio.h:46,88,122` | `EstadoUiTftPoc` (snapshot único) | A fachada traduz três structs em um snapshot em `preencherEstadoUiTftPoc()` — 421 linhas (`display_radio.cpp:271-690`). |
-| 10 | `preencherAjustePrincipalRadioFm()`, `preencherAjusteAvancadoRadioFm()`, `indiceLarguraFm()` | `radio_web_refatorado.ino:1643,1673,1768` | `radio_fm.h` | O `.ino` monta a apresentação dos ajustes de recepção, que são detalhe do módulo de FM. |
-| 11 | `nomeTemaTft()`, `nomeTemaTftCurto()` | `radio_web_refatorado.ino:1878,1896` | `configuracoes_usuario.h` / `display_radio.h` | Nomes de tema são dado de configuração/UI, não do coordenador. |
-| 12 | `formatarArquivoChime()`, `indiceIntervaloChime()`, `chimePodeSerAtivado()` | `radio_web_refatorado.ino:2820-2865` | `chime.h` | Regras do chime (nome do arquivo, intervalo, pré-condições) estão no `.ino`. |
-| 13 | `salvarAtenuacaoFonteSelecionada()`, `obterAtenuacaoFonte()`, `nomeFonteAtenuacao()` | `radio_web_refatorado.ino:1822-1876` | `configuracoes_usuario.h` | Persistência de atenuação por fonte é detalhe da configuração. |
-| 14 | `prepararEdicaoNomeAlarme()`, `montarNomeAlarmeComCursor()`, `alterarCaractereNomeAlarme()`, `finalizarEdicaoNomeAlarme()` | `radio_web_refatorado.ino:3394-3484` | `alarmes.h` ou módulo de edição | O formato do nome do alarme é regra do domínio, não da navegação. |
-| 15 | `inicioJanelaLista()` | `radio_web_refatorado.ino:1598` | `display_radio.h` | Cálculo de janela de lista é detalhe de apresentação. |
+| 10 | `preencherAjustePrincipalRadioFm()`, `preencherAjusteAvancadoRadioFm()`, `indiceLarguraFm()` | `radio_web_tef6686.ino:1643,1673,1768` | `radio_fm.h` | O `.ino` monta a apresentação dos ajustes de recepção, que são detalhe do módulo de FM. |
+| 11 | `nomeTemaTft()`, `nomeTemaTftCurto()` | `radio_web_tef6686.ino:1878,1896` | `configuracoes_usuario.h` / `display_radio.h` | Nomes de tema são dado de configuração/UI, não do coordenador. |
+| 12 | `formatarArquivoChime()`, `indiceIntervaloChime()`, `chimePodeSerAtivado()` | `radio_web_tef6686.ino:2820-2865` | `chime.h` | Regras do chime (nome do arquivo, intervalo, pré-condições) estão no `.ino`. |
+| 13 | `salvarAtenuacaoFonteSelecionada()`, `obterAtenuacaoFonte()`, `nomeFonteAtenuacao()` | `radio_web_tef6686.ino:1822-1876` | `configuracoes_usuario.h` | Persistência de atenuação por fonte é detalhe da configuração. |
+| 14 | `prepararEdicaoNomeAlarme()`, `montarNomeAlarmeComCursor()`, `alterarCaractereNomeAlarme()`, `finalizarEdicaoNomeAlarme()` | `radio_web_tef6686.ino:3394-3484` | `alarmes.h` ou módulo de edição | O formato do nome do alarme é regra do domínio, não da navegação. |
+| 15 | `inicioJanelaLista()` | `radio_web_tef6686.ino:1598` | `display_radio.h` | Cálculo de janela de lista é detalhe de apresentação. |
 | 16 | Geração do WAV padrão (`escreverUint16`, `escreverUint32`, `gerarSomPadrao`, `somPadraoValido`) | `alarmes.cpp:14-162` | `persistencia`/`audio` (bootstrap de arquivo) | O domínio de alarme escreve cabeçalho RIFF e amostras; isso é armazenamento/áudio, não agendamento. |
 | 17 | `CAMINHO_SOM_PADRAO_ALARME` | `alarmes.h:12`, usado por `audio_radio.cpp:400-444` | `configuracao.h` ou `audio_radio.h` | O caminho do arquivo é compartilhado por dois módulos, mas é declarado no domínio de alarme. |
 | 18 | `responderRadiosParaAlarmes()` | `api_alarmes.cpp:366` | `api_radios` (ou `api_web`) | Uma rota de alarmes responde o catálogo de rádios. |
@@ -513,8 +513,8 @@ de lógica fica em **39**. Se a fusão de rede (linha 7) for adiada, o total é
 ### 7.3 Estrutura-alvo
 
 ```text
-radio_web_refatorado/
-├── radio_web_refatorado.ino            # setup, loop, máquina de estados, coordenação
+radio_web_tef6686/
+├── radio_web_tef6686.ino            # setup, loop, máquina de estados, coordenação
 ├── configuracao.h             # hardware, pinos, limites e caminhos
 ├── configuracoes_usuario.h/.cpp
 ├── alarmes.h/.cpp             # domínio de alarmes

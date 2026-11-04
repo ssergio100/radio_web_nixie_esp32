@@ -106,7 +106,7 @@ som é validada contra o catálogo antes de qualquer reprodução.
 
 ### Aplicação
 
-`radio_web_refatorado.ino` coordena a inicialização e a interface física. Ele envia
+`radio_web_tef6686.ino` coordena a inicialização e a interface física. Ele envia
 comandos ao serviço e reage às mudanças de estado, sem alimentar o decoder.
 Uma operação HTTP lenta pode atrasar a interface, mas não interrompe a
 execução do serviço de áudio.
