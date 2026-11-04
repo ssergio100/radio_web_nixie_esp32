@@ -636,8 +636,8 @@ Preencher a cada fase concluída.
 
 | Data | Fase | Commit | Evidência (arquivo/símbolo/teste) | Observações |
 |---|---|---|---|---|
-| 04/11/2026 | 0 | (pendente) | `docs/matriz_rastreabilidade_navegacao_v1.md` | Auditoria estática concluída |
-| 04/11/2026 | 2.1 | (pendente) | `ORDEM_MENU_PRINCIPAL`, `apresentarMenuPrincipal`, `cancelarSelecaoFonte`; build 2.638.575 bytes | Menu em lista de 4 linhas, 15 s, B volta |
+| 04/11/2026 | 0 | `e5f251e` | `docs/matriz_rastreabilidade_navegacao_v1.md` | Auditoria estática concluída |
+| 04/11/2026 | 2.1 | `e5f251e` | `ORDEM_MENU_PRINCIPAL`, `apresentarMenuPrincipal`, `cancelarSelecaoFonte`; build 2.638.575 bytes | Menu em lista de 4 linhas, 15 s, B volta |
 | | | | | |
 | | | | | |
 
