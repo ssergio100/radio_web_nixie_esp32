@@ -1,0 +1,7 @@
+secrets.h
+AGENTS.md
+build/
+.vscode/
+*.tmp
+*.bak
+*.log
