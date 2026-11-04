@@ -188,6 +188,7 @@ void confirmarSelecaoRadio();
 void entrarModoSelecaoFonte(long deslocamentoInicial = 0);
 void processarNavegacaoFontes(long deslocamento);
 void confirmarSelecaoFonte();
+void cancelarSelecaoFonte();
 void cancelarSelecaoFontePorInatividade();
 void entrarListaAlarmes();
 void apresentarListaAlarmes();
@@ -1296,6 +1297,9 @@ void processarLeituraControles(
     }
 
     if (modoInterface == ModoInterface::SELECAO_FONTE) {
+        if (leitura.cliqueNavegacaoDetectado) {
+            cancelarSelecaoFonte();
+        }
         return;
     }
 
@@ -1414,19 +1418,90 @@ ItemMenuPrincipal obterItemMenuDoEstadoAtual() {
     return ItemMenuPrincipal::RELOGIO;
 }
 
-void apresentarFonteEmSelecao() {
-    mostrarMensagem(
-            obterNomeItemMenuPrincipal(itemMenuPrincipalEmSelecao)
+constexpr ItemMenuPrincipal ORDEM_MENU_PRINCIPAL[] = {
+    ItemMenuPrincipal::RELOGIO,
+    ItemMenuPrincipal::RADIO_FM,
+    ItemMenuPrincipal::RADIO_WEB,
+    ItemMenuPrincipal::ALARMES,
+    ItemMenuPrincipal::CHIMES,
+    ItemMenuPrincipal::CONFIGURACOES
+};
+
+constexpr uint8_t QUANTIDADE_MENU_PRINCIPAL =
+    sizeof(ORDEM_MENU_PRINCIPAL) /
+    sizeof(ORDEM_MENU_PRINCIPAL[0]);
+
+uint8_t indiceItemMenuPrincipal(ItemMenuPrincipal item) {
+    for (
+        uint8_t indice = 0;
+        indice < QUANTIDADE_MENU_PRINCIPAL;
+        ++indice
+    ) {
+        if (ORDEM_MENU_PRINCIPAL[indice] == item) {
+            return indice;
+        }
+    }
+    return 0;
+}
+
+void apresentarMenuPrincipal() {
+    const uint8_t selecionado =
+        indiceItemMenuPrincipal(itemMenuPrincipalEmSelecao);
+
+    uint8_t inicio = 0;
+    if (selecionado >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
+        inicio = static_cast<uint8_t>(
+            selecionado - MAXIMO_ITENS_ALARMES_VISIVEIS + 1
+        );
+    }
+
+    DadosDisplayConfiguracoes dados;
+    dados.vista = VistaConfiguracoes::LISTA;
+    snprintf(
+        dados.titulo,
+        sizeof(dados.titulo),
+        "MENU %u/%u",
+        static_cast<unsigned>(selecionado + 1),
+        static_cast<unsigned>(QUANTIDADE_MENU_PRINCIPAL)
     );
+
+    dados.quantidadeItens = min(
+        static_cast<uint8_t>(
+            QUANTIDADE_MENU_PRINCIPAL - inicio
+        ),
+        static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
+    );
+    dados.itemSelecionado = static_cast<uint8_t>(
+        selecionado - inicio
+    );
+
+    const ItemMenuPrincipal itemAtual =
+        obterItemMenuDoEstadoAtual();
+    for (uint8_t indice = 0; indice < dados.quantidadeItens; ++indice) {
+        const ItemMenuPrincipal item =
+            ORDEM_MENU_PRINCIPAL[inicio + indice];
+        strlcpy(
+            dados.itens[indice].titulo,
+            obterNomeItemMenuPrincipal(item),
+            sizeof(dados.itens[indice].titulo)
+        );
+        if (item == itemAtual) {
+            strlcpy(
+                dados.itens[indice].subtitulo,
+                "FONTE ATUAL",
+                sizeof(dados.itens[indice].subtitulo)
+            );
+        }
+    }
+
+    mostrarConfiguracoes(dados);
+}
+
+void apresentarFonteEmSelecao() {
+    apresentarMenuPrincipal();
 }
 
 void entrarModoSelecaoFonte(long deslocamentoInicial) {
-    if (ativacaoRadioPendente) {
-        // Interrompe uma ativação ainda não confirmada antes de apresentar
-        // outra escolha. Assim nenhuma fonte liga por trás da tela de seleção.
-        entrarEstadoRelogio();
-    }
-
     modoInterface = ModoInterface::SELECAO_FONTE;
     itemMenuPrincipalEmSelecao = obterItemMenuDoEstadoAtual();
     barraVolumeVisivel = false;
@@ -1435,7 +1510,7 @@ void entrarModoSelecaoFonte(long deslocamentoInicial) {
     if (deslocamentoInicial != 0) {
         processarNavegacaoFontes(deslocamentoInicial);
     } else {
-        apresentarFonteEmSelecao();
+        apresentarMenuPrincipal();
     }
 
     Serial.println("Modo: selecao de fonte.");
@@ -1446,34 +1521,19 @@ void processarNavegacaoFontes(long deslocamento) {
         return;
     }
 
-    constexpr ItemMenuPrincipal ORDEM_ITENS[] = {
-        ItemMenuPrincipal::RELOGIO,
-        ItemMenuPrincipal::RADIO_FM,
-        ItemMenuPrincipal::RADIO_WEB,
-        ItemMenuPrincipal::ALARMES,
-        ItemMenuPrincipal::CHIMES,
-        ItemMenuPrincipal::CONFIGURACOES
-    };
-    constexpr long QUANTIDADE_ITENS =
-        sizeof(ORDEM_ITENS) / sizeof(ORDEM_ITENS[0]);
-
-    long indiceAtual = 0;
-    for (long indice = 0; indice < QUANTIDADE_ITENS; ++indice) {
-        if (ORDEM_ITENS[indice] == itemMenuPrincipalEmSelecao) {
-            indiceAtual = indice;
-            break;
-        }
-    }
-
+    const long indiceAtual = static_cast<long>(
+        indiceItemMenuPrincipal(itemMenuPrincipalEmSelecao)
+    );
     long novoIndice =
-        (indiceAtual + deslocamento) % QUANTIDADE_ITENS;
+        (indiceAtual + deslocamento) % QUANTIDADE_MENU_PRINCIPAL;
     if (novoIndice < 0) {
-        novoIndice += QUANTIDADE_ITENS;
+        novoIndice += QUANTIDADE_MENU_PRINCIPAL;
     }
 
-    itemMenuPrincipalEmSelecao = ORDEM_ITENS[novoIndice];
+    itemMenuPrincipalEmSelecao =
+        ORDEM_MENU_PRINCIPAL[novoIndice];
     momentoUltimaAtividadeSelecaoMs = millis();
-    apresentarFonteEmSelecao();
+    apresentarMenuPrincipal();
 
     Serial.print("Fonte selecionada: ");
     Serial.println(
@@ -1538,17 +1598,10 @@ void confirmarSelecaoFonte() {
     }
 }
 
-void cancelarSelecaoFontePorInatividade() {
-    if (
-        modoInterface != ModoInterface::SELECAO_FONTE ||
-        millis() - momentoUltimaAtividadeSelecaoMs <
-            TEMPO_INATIVIDADE_SELECAO_MS
-    ) {
-        return;
-    }
-
+void cancelarSelecaoFonte() {
     modoInterface = ModoInterface::REPOUSO;
     itemMenuPrincipalEmSelecao = obterItemMenuDoEstadoAtual();
+    barraVolumeVisivel = false;
 
     switch (estadoEquipamento) {
         case EstadoEquipamento::RELOGIO:
@@ -1562,6 +1615,19 @@ void cancelarSelecaoFontePorInatividade() {
             break;
     }
 
+    Serial.println("Selecao de fonte cancelada.");
+}
+
+void cancelarSelecaoFontePorInatividade() {
+    if (
+        modoInterface != ModoInterface::SELECAO_FONTE ||
+        millis() - momentoUltimaAtividadeSelecaoMs <
+            TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS
+    ) {
+        return;
+    }
+
+    cancelarSelecaoFonte();
     Serial.println("Selecao de fonte cancelada por inatividade.");
 }
 

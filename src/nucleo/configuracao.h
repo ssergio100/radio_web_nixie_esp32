@@ -300,6 +300,7 @@ constexpr uint32_t TEMPO_LIMITE_CONEXAO_RADIO_ALARME_MS = 20000;
 // Tempo durante o qual a janela de volume permanece visível após um ajuste.
 constexpr unsigned long TEMPO_BARRA_VOLUME_MS = 1000;
 constexpr unsigned long TEMPO_INATIVIDADE_SELECAO_MS = 10000;
+constexpr unsigned long TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS = 15000;
 
 // Duração máxima aceita como clique curto nos dois encoders. Uma pressão mais
 // longa é descartada. Reduza para exigir um toque mais rápido.
