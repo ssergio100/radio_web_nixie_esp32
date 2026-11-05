@@ -431,6 +431,15 @@ void ajustarBrilhoNixie(long deslocamento) {
     );
 }
 
+uint8_t obterBrilhoNixie() {
+    return nivelBrilhoNixie;
+}
+
+void definirBrilhoNixie(uint8_t nivel) {
+    nivelBrilhoNixie = min(nivel, NIVEL_BRILHO_MAXIMO);
+    temporizacaoDiretaNixie = false;
+}
+
 void ajustarTempoAcesoNixie(long deslocamento) {
     if (deslocamento == 0) {
         return;

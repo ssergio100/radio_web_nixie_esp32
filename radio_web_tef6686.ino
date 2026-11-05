@@ -59,7 +59,17 @@ enum class ModoInterface {
     AJUSTES_RADIO_FM,
     LARGURA_RADIO_FM,
     AVANCADO_RADIO_FM,
-    DETALHES_RADIO_WEB
+    DETALHES_RADIO_WEB,
+    MENU_CONTEXTUAL_RELOGIO,
+    AJUSTE_BRILHO_NIXIE,
+    STATUS_SISTEMA
+};
+
+// Origem para onde os utilitários abertos a partir do menu contextual
+// retornam. O padrão continua sendo o menu principal.
+enum class RetornoUtilitario : uint8_t {
+    MENU_PRINCIPAL,
+    CONTEXTO_RELOGIO
 };
 
 enum class ItemMenuPrincipal : uint8_t {
@@ -109,6 +119,11 @@ EstadoEquipamento estadoEquipamento =
     EstadoEquipamento::RELOGIO;
 ItemMenuPrincipal itemMenuPrincipalEmSelecao =
     ItemMenuPrincipal::RELOGIO;
+RetornoUtilitario retornoUtilitario =
+    RetornoUtilitario::MENU_PRINCIPAL;
+uint8_t indiceItemContextoRelogio = 0;
+uint8_t brilhoNixieEmAjuste = 0;
+uint8_t brilhoNixieAntesDoAjuste = 0;
 
 ConfiguracaoAlarme configuracoesAlarmes[QUANTIDADE_MAXIMA_ALARMES];
 size_t quantidadeConfiguracoesAlarmes = 0;
@@ -191,6 +206,15 @@ void processarNavegacaoFontes(long deslocamento);
 void confirmarSelecaoFonte();
 void cancelarSelecaoFonte();
 void cancelarSelecaoFontePorInatividade();
+void entrarMenuContextoRelogio(uint8_t indiceInicial = 0);
+void apresentarMenuContextoRelogio();
+void processarControlesMenuContextoRelogio(const LeituraControles& leitura);
+void cancelarMenuContextoPorInatividade();
+void apresentarStatusSistema();
+void processarControlesStatusSistema(const LeituraControles& leitura);
+void apresentarAjusteBrilhoNixie();
+void processarControlesAjusteBrilhoNixie(const LeituraControles& leitura);
+void retornarDoAjusteHora();
 void entrarListaAlarmes();
 void apresentarListaAlarmes();
 void apresentarEditorAlarme();
@@ -435,6 +459,7 @@ void loop() {
 
     processarLeituraControles(leituraControles);
     cancelarSelecaoFontePorInatividade();
+    cancelarMenuContextoPorInatividade();
 
     processarAtivacaoRadioFm();
     processarRadioFm();
@@ -1222,6 +1247,21 @@ void processarLeituraControles(
         return;
     }
 
+    if (modoInterface == ModoInterface::MENU_CONTEXTUAL_RELOGIO) {
+        processarControlesMenuContextoRelogio(leitura);
+        return;
+    }
+
+    if (modoInterface == ModoInterface::STATUS_SISTEMA) {
+        processarControlesStatusSistema(leitura);
+        return;
+    }
+
+    if (modoInterface == ModoInterface::AJUSTE_BRILHO_NIXIE) {
+        processarControlesAjusteBrilhoNixie(leitura);
+        return;
+    }
+
     if (
         modoInterface == ModoInterface::AJUSTES_RADIO_FM ||
         modoInterface == ModoInterface::LARGURA_RADIO_FM ||
@@ -1307,6 +1347,9 @@ void processarLeituraControles(
     }
 
     if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
+        if (leitura.cliqueNavegacaoDetectado) {
+            entrarMenuContextoRelogio();
+        }
         return;
     }
 
@@ -1546,6 +1589,7 @@ void processarNavegacaoFontes(long deslocamento) {
 
 void confirmarSelecaoFonte() {
     modoInterface = ModoInterface::REPOUSO;
+    retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
     barraVolumeVisivel = false;
 
     if (itemMenuPrincipalEmSelecao == ItemMenuPrincipal::ALARMES) {
@@ -1632,6 +1676,359 @@ void cancelarSelecaoFontePorInatividade() {
 
     cancelarSelecaoFonte();
     Serial.println("Selecao de fonte cancelada por inatividade.");
+}
+
+// =====================================================
+// Menu contextual do relógio
+// =====================================================
+
+namespace {
+
+constexpr uint8_t QUANTIDADE_CONTEXTO_RELOGIO = 5;
+
+enum class ItemContextoRelogio : uint8_t {
+    AJUSTAR_HORA,
+    ALARMES,
+    CHIME,
+    BRILHO_NIXIE,
+    STATUS_SISTEMA
+};
+
+constexpr ItemContextoRelogio ORDEM_CONTEXTO_RELOGIO[] = {
+    ItemContextoRelogio::AJUSTAR_HORA,
+    ItemContextoRelogio::ALARMES,
+    ItemContextoRelogio::CHIME,
+    ItemContextoRelogio::BRILHO_NIXIE,
+    ItemContextoRelogio::STATUS_SISTEMA
+};
+
+void preencherItemContextoRelogio(
+    ItemListaAlarmesDisplay& item,
+    const char* titulo,
+    const char* subtitulo,
+    const char* valor
+) {
+    strlcpy(item.titulo, titulo, sizeof(item.titulo));
+    strlcpy(item.subtitulo, subtitulo, sizeof(item.subtitulo));
+    strlcpy(item.valor, valor, sizeof(item.valor));
+}
+
+}
+
+void apresentarMenuContextoRelogio() {
+    uint8_t inicio = 0;
+    if (indiceItemContextoRelogio >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
+        inicio = static_cast<uint8_t>(
+            indiceItemContextoRelogio -
+            MAXIMO_ITENS_ALARMES_VISIVEIS + 1
+        );
+    }
+
+    DadosDisplayConfiguracoes dados;
+    dados.vista = VistaConfiguracoes::LISTA;
+    snprintf(
+        dados.titulo,
+        sizeof(dados.titulo),
+        "RELÓGIO %u/%u",
+        static_cast<unsigned>(indiceItemContextoRelogio + 1),
+        static_cast<unsigned>(QUANTIDADE_CONTEXTO_RELOGIO)
+    );
+    strlcpy(
+        dados.indicadorTopoDireito,
+        "A: ENTRA · B: VOLTA",
+        sizeof(dados.indicadorTopoDireito)
+    );
+
+    dados.quantidadeItens = min(
+        static_cast<uint8_t>(
+            QUANTIDADE_CONTEXTO_RELOGIO - inicio
+        ),
+        static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
+    );
+    dados.itemSelecionado = static_cast<uint8_t>(
+        indiceItemContextoRelogio - inicio
+    );
+
+    for (uint8_t indice = 0; indice < dados.quantidadeItens; ++indice) {
+        const ItemContextoRelogio item =
+            ORDEM_CONTEXTO_RELOGIO[inicio + indice];
+        switch (item) {
+            case ItemContextoRelogio::AJUSTAR_HORA:
+                preencherItemContextoRelogio(
+                    dados.itens[indice],
+                    "AJUSTAR HORA",
+                    "Hora manual sem alterar a data",
+                    "ENTRAR"
+                );
+                break;
+            case ItemContextoRelogio::ALARMES:
+                preencherItemContextoRelogio(
+                    dados.itens[indice],
+                    "ALARMES",
+                    "Lista, criação e edição",
+                    "ENTRAR"
+                );
+                break;
+            case ItemContextoRelogio::CHIME:
+                preencherItemContextoRelogio(
+                    dados.itens[indice],
+                    "CHIME",
+                    "Toques automáticos",
+                    "ENTRAR"
+                );
+                break;
+            case ItemContextoRelogio::BRILHO_NIXIE: {
+                char valor[8];
+                snprintf(
+                    valor,
+                    sizeof(valor),
+                    "%u/15",
+                    static_cast<unsigned>(obterBrilhoNixie())
+                );
+                preencherItemContextoRelogio(
+                    dados.itens[indice],
+                    "BRILHO NIXIES",
+                    "Nível volátil; 0 apaga as válvulas",
+                    valor
+                );
+                break;
+            }
+            case ItemContextoRelogio::STATUS_SISTEMA:
+                preencherItemContextoRelogio(
+                    dados.itens[indice],
+                    "STATUS DO SISTEMA",
+                    "RTC, NTP, Wi-Fi e memória",
+                    "ENTRAR"
+                );
+                break;
+        }
+    }
+
+    mostrarConfiguracoes(dados);
+}
+
+void entrarMenuContextoRelogio(uint8_t indiceInicial) {
+    modoInterface = ModoInterface::MENU_CONTEXTUAL_RELOGIO;
+    indiceItemContextoRelogio = min(
+        indiceInicial,
+        static_cast<uint8_t>(QUANTIDADE_CONTEXTO_RELOGIO - 1)
+    );
+    momentoUltimaAtividadeSelecaoMs = millis();
+    barraVolumeVisivel = false;
+    apresentarMenuContextoRelogio();
+}
+
+void processarControlesMenuContextoRelogio(
+    const LeituraControles& leitura
+) {
+    const bool evento =
+        leitura.deslocamentoEncoderNavegacao != 0 ||
+        leitura.deslocamentoEncoderVolume != 0 ||
+        leitura.cliqueNavegacaoDetectado ||
+        leitura.cliqueVolumeDetectado;
+    if (evento) {
+        momentoUltimaAtividadeSelecaoMs = millis();
+    }
+
+    if (leitura.cliqueNavegacaoDetectado) {
+        modoInterface = ModoInterface::REPOUSO;
+        mostrarTelaRelogio();
+        Serial.println("Menu contextual do relogio fechado.");
+        return;
+    }
+
+    if (leitura.deslocamentoEncoderNavegacao != 0) {
+        return;
+    }
+
+    if (leitura.deslocamentoEncoderVolume != 0) {
+        long novo =
+            (static_cast<long>(indiceItemContextoRelogio) +
+                leitura.deslocamentoEncoderVolume) %
+            static_cast<long>(QUANTIDADE_CONTEXTO_RELOGIO);
+        if (novo < 0) {
+            novo += QUANTIDADE_CONTEXTO_RELOGIO;
+        }
+        indiceItemContextoRelogio = static_cast<uint8_t>(novo);
+        apresentarMenuContextoRelogio();
+    }
+
+    if (!leitura.cliqueVolumeDetectado) {
+        return;
+    }
+
+    switch (ORDEM_CONTEXTO_RELOGIO[indiceItemContextoRelogio]) {
+        case ItemContextoRelogio::AJUSTAR_HORA: {
+            struct tm dataHora = {};
+            if (obterDataHoraLocal(dataHora)) {
+                horaEmAjuste = dataHora.tm_hour;
+                minutoEmAjuste = dataHora.tm_min;
+            }
+            campoHoraEmAjuste = 0;
+            retornoUtilitario = RetornoUtilitario::CONTEXTO_RELOGIO;
+            modoInterface = ModoInterface::AJUSTE_HORA;
+            apresentarConfiguracoes();
+            break;
+        }
+        case ItemContextoRelogio::ALARMES:
+            retornoUtilitario = RetornoUtilitario::CONTEXTO_RELOGIO;
+            entrarListaAlarmes();
+            break;
+        case ItemContextoRelogio::CHIME:
+            retornoUtilitario = RetornoUtilitario::CONTEXTO_RELOGIO;
+            entrarConfiguracaoChime();
+            break;
+        case ItemContextoRelogio::BRILHO_NIXIE:
+            brilhoNixieEmAjuste = obterBrilhoNixie();
+            brilhoNixieAntesDoAjuste = brilhoNixieEmAjuste;
+            modoInterface = ModoInterface::AJUSTE_BRILHO_NIXIE;
+            apresentarAjusteBrilhoNixie();
+            break;
+        case ItemContextoRelogio::STATUS_SISTEMA:
+            modoInterface = ModoInterface::STATUS_SISTEMA;
+            apresentarStatusSistema();
+            break;
+    }
+}
+
+void cancelarMenuContextoPorInatividade() {
+    if (modoInterface != ModoInterface::MENU_CONTEXTUAL_RELOGIO) {
+        return;
+    }
+    if (
+        millis() - momentoUltimaAtividadeSelecaoMs <
+            TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS
+    ) {
+        return;
+    }
+
+    modoInterface = ModoInterface::REPOUSO;
+    mostrarTelaRelogio();
+    Serial.println("Menu contextual fechado por inatividade.");
+}
+
+void apresentarAjusteBrilhoNixie() {
+    DadosDisplayConfiguracoes dados;
+    dados.vista = VistaConfiguracoes::VALOR;
+    strlcpy(dados.titulo, "BRILHO NIXIES", sizeof(dados.titulo));
+    strlcpy(dados.rotulo, "NÍVEL", sizeof(dados.rotulo));
+    snprintf(
+        dados.valor,
+        sizeof(dados.valor),
+        "%u / %u",
+        static_cast<unsigned>(brilhoNixieEmAjuste),
+        static_cast<unsigned>(15)
+    );
+    strlcpy(
+        dados.ajuda,
+        "B gira: prévia · A confirma · B clique: cancela",
+        sizeof(dados.ajuda)
+    );
+    mostrarConfiguracoes(dados);
+}
+
+void processarControlesAjusteBrilhoNixie(
+    const LeituraControles& leitura
+) {
+    if (leitura.cliqueNavegacaoDetectado) {
+        definirBrilhoNixie(brilhoNixieAntesDoAjuste);
+        entrarMenuContextoRelogio(3);
+        return;
+    }
+
+    if (leitura.cliqueVolumeDetectado) {
+        definirBrilhoNixie(brilhoNixieEmAjuste);
+        entrarMenuContextoRelogio(3);
+        return;
+    }
+
+    if (leitura.deslocamentoEncoderNavegacao == 0) {
+        return;
+    }
+
+    long novo =
+        (static_cast<long>(brilhoNixieEmAjuste) +
+            leitura.deslocamentoEncoderNavegacao) %
+        16L;
+    if (novo < 0) {
+        novo += 16L;
+    }
+    brilhoNixieEmAjuste = static_cast<uint8_t>(novo);
+    definirBrilhoNixie(brilhoNixieEmAjuste);
+    apresentarAjusteBrilhoNixie();
+}
+
+void apresentarStatusSistema() {
+    DadosDisplayConfiguracoes dados;
+    dados.vista = VistaConfiguracoes::LISTA;
+    strlcpy(dados.titulo, "STATUS", sizeof(dados.titulo));
+    strlcpy(
+        dados.indicadorTopoDireito,
+        "B: VOLTA",
+        sizeof(dados.indicadorTopoDireito)
+    );
+    dados.quantidadeItens = 4;
+
+    preencherItemContextoRelogio(
+        dados.itens[0],
+        "RTC DS3231",
+        "Relógio de tempo real",
+        relogioRtcDisponivel()
+            ? (relogioRtcRespondendo() ? "OK" : "SEM RESPOSTA")
+            : "AUSENTE"
+    );
+    preencherItemContextoRelogio(
+        dados.itens[1],
+        "NTP",
+        "Wi-Fi pode estar desligado agora",
+        ultimaSincronizacaoNtpValida()
+            ? "SINCRONIZADO"
+            : "NÃO SINCRONIZADO"
+    );
+    preencherItemContextoRelogio(
+        dados.itens[2],
+        "WI-FI",
+        "Estado atual do rádio",
+        wifiConectado()
+            ? "CONECTADO"
+            : (wifiLigado() ? "SEM CONEXÃO" : "DESLIGADO")
+    );
+
+    char memoria[20];
+    snprintf(
+        memoria,
+        sizeof(memoria),
+        "%u KB LIVRES",
+        static_cast<unsigned>(ESP.getFreeHeap() / 1024U)
+    );
+    preencherItemContextoRelogio(
+        dados.itens[3],
+        "MEMÓRIA",
+        "Heap livre neste momento",
+        memoria
+    );
+
+    mostrarConfiguracoes(dados);
+}
+
+void processarControlesStatusSistema(
+    const LeituraControles& leitura
+) {
+    if (leitura.cliqueNavegacaoDetectado) {
+        entrarMenuContextoRelogio(4);
+    }
+}
+
+void retornarDoAjusteHora() {
+    if (retornoUtilitario == RetornoUtilitario::CONTEXTO_RELOGIO) {
+        retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
+        entrarMenuContextoRelogio(0);
+        return;
+    }
+
+    modoInterface = ModoInterface::CONFIGURACOES_RELOGIO;
+    indiceConfiguracaoSelecionada = 0;
+    apresentarConfiguracoes();
 }
 
 // =====================================================
@@ -2387,7 +2784,8 @@ void processarControlesConfiguracoes(
                 configurarTemaInterfaceTft(temaTftAntesDaPrevia);
             }
             if (modoInterface == ModoInterface::AJUSTE_HORA) {
-                modoInterface = ModoInterface::CONFIGURACOES_RELOGIO;
+                retornarDoAjusteHora();
+                return;
             } else if (
                 modoInterface == ModoInterface::CONFIGURAR_ATENUACAO_SOM
             ) {
@@ -2544,8 +2942,8 @@ void processarControlesConfiguracoes(
         modoInterface = ModoInterface::CONFIGURAR_ATENUACAO_SOM;
     } else if (modoInterface == ModoInterface::AJUSTE_HORA) {
         if (ajustarHoraLocalRelogio(horaEmAjuste, minutoEmAjuste)) {
-            modoInterface = ModoInterface::CONFIGURACOES_RELOGIO;
-            indiceConfiguracaoSelecionada = 0;
+            retornarDoAjusteHora();
+            return;
         }
     } else if (
         modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT
@@ -2643,9 +3041,14 @@ void iniciarPreviaConfiguracaoChime() {
 
 void voltarAoMenuPrincipalPeloChime() {
     encerrarPreviaConfiguracaoChime();
+    erroPersistenciaChime = false;
+    if (retornoUtilitario == RetornoUtilitario::CONTEXTO_RELOGIO) {
+        retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
+        entrarMenuContextoRelogio(2);
+        return;
+    }
     modoInterface = ModoInterface::SELECAO_FONTE;
     itemMenuPrincipalEmSelecao = ItemMenuPrincipal::CHIMES;
-    erroPersistenciaChime = false;
     apresentarFonteEmSelecao();
 }
 
@@ -3589,9 +3992,14 @@ void apresentarEditorAlarme() {
 
 void encerrarInterfaceAlarmes() {
     encerrarPreviaAlarme();
+    erroPersistenciaAlarme = false;
+    if (retornoUtilitario == RetornoUtilitario::CONTEXTO_RELOGIO) {
+        retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
+        entrarMenuContextoRelogio(1);
+        return;
+    }
     modoInterface = ModoInterface::SELECAO_FONTE;
     itemMenuPrincipalEmSelecao = ItemMenuPrincipal::ALARMES;
-    erroPersistenciaAlarme = false;
     apresentarFonteEmSelecao();
 }
 

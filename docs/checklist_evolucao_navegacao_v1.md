@@ -168,11 +168,11 @@ Regras:
 
 ### 2.2 Menus contextuais
 
-- [ ] `CLOCK_CONTEXT`: Ajustar hora; Alarmes; Chime; Brilho Nixies; Status do sistema.
+- [x] `CLOCK_CONTEXT`: Ajustar hora; Alarmes; Chime; Brilho Nixies; Status do sistema. Evidência: `ORDEM_CONTEXTO_RELOGIO`, `apresentarMenuContextoRelogio`, `apresentarStatusSistema`.
 - [ ] `FM_CONTEXT`: Sintonia; Largura; Áudio e recepção; RDS e dados; Avançado.
 - [ ] `WEB_CONTEXT` acessível em Configurações > Rádio Web: Rede e interface; Reconectar.
-- [ ] Menu contextual fecha por `B_CLICK` ou timeout de 20 s, sem alterar a fonte.
-- [ ] Nenhum clique abre e fecha duas telas no mesmo evento.
+- [ ] Menu contextual fecha por `B_CLICK` ou timeout de 20 s, sem alterar a fonte. Evidência parcial: relógio fechado por `cancelarMenuContextoPorInatividade`; falta FM/Web.
+- [x] Nenhum clique abre e fecha duas telas no mesmo evento. Evidência: o dispatcher intercepta `MENU_CONTEXTUAL_RELOGIO` antes do bloco genérico e retorna após cada transição.
 
 ---
 
@@ -639,6 +639,7 @@ Preencher a cada fase concluída.
 | 04/11/2026 | 0 | `e5f251e` | `docs/matriz_rastreabilidade_navegacao_v1.md` | Auditoria estática concluída |
 | 04/11/2026 | 2.1 | `e5f251e` | `ORDEM_MENU_PRINCIPAL`, `apresentarMenuPrincipal`, `cancelarSelecaoFonte`; build 2.638.575 bytes | Menu em lista de 4 linhas, 15 s, B volta |
 | 04/11/2026 | 2.2 | `ebc64a4` | `cancelarSelecaoRadio`, `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`; build 2.638.639 bytes | Seletor Web: A só cancela, timeout 8 s |
+| 04/11/2026 | 2.2 | (pendente) | `MENU_CONTEXTUAL_RELOGIO`, `apresentarStatusSistema`, `obterBrilhoNixie`; build 2.640.951 bytes | Contexto Relógio com 5 itens, editor de brilho e status real |
 | | | | | |
 | | | | | |
 

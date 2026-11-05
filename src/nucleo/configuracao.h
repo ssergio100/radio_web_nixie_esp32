@@ -302,6 +302,7 @@ constexpr unsigned long TEMPO_BARRA_VOLUME_MS = 1000;
 constexpr unsigned long TEMPO_INATIVIDADE_SELECAO_MS = 10000;
 constexpr unsigned long TEMPO_INATIVIDADE_SELECAO_RADIO_MS = 8000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS = 15000;
+constexpr unsigned long TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS = 20000;
 
 // Duração máxima aceita como clique curto nos dois encoders. Uma pressão mais
 // longa é descartada. Reduza para exigir um toque mais rápido.

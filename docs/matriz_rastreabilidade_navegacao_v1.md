@@ -58,7 +58,7 @@
 | ST-10 | Troca de fonte cancela operação assíncrona e ignora callback tardio | §3 | `ALTERAR` | `ativacaoRadioPendente` é cancelado, mas não há geração de operação |
 | ST-11 | Inicialização não bloqueante | §3 | `ALTERAR` | `setup()` usa `delay(1000)` e inicializações síncronas |
 | TO-01 | Menu principal 15 s | §3.1 | `EXISTE` | `TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS` (novo) em `cancelarSelecaoFontePorInatividade` |
-| TO-02 | Menu contextual 20 s | §3.1 | `CRIAR UI` | Menu contextual ainda não existe |
+| TO-02 | Menu contextual 20 s | §3.1 | `ALTERAR` | Relógio fechado por `cancelarMenuContextoPorInatividade`; falta FM/Web |
 | TO-03 | Seletor Web 8 s | §3.1 | `EXISTE` | `TEMPO_INATIVIDADE_SELECAO_RADIO_MS` (8 s) em `cancelarSelecaoRadioPorInatividade` |
 | TO-04 | Listas sem timeout próprio | §3.1 | `EXISTE` | Alarmes/Chime/Configurações permanecem até `B` |
 | TO-05 | Editor sem timeout e sem apagar TFT | §3.1 | `ALTERAR` | `processarRepousoTft` não verifica editor aberto |
@@ -79,7 +79,7 @@
 
 | ID | Requisito | Contrato | Estado | Evidência / observação |
 |---|---|---|---|---|
-| HM-01 | `CLOCK_HOME`: A gira brilho, A clica menu, B gira cartão, B clica contexto | §5 | `ALTERAR` | A gira/clique existem; B gira/clique não são tratados no Relógio |
+| HM-01 | `CLOCK_HOME`: A gira brilho, A clica menu, B gira cartão, B clica contexto | §5 | `ALTERAR` | A gira/clique e B clica (contexto) existem; B gira cartão pendente |
 | HM-02 | `FM_HOME` SCAN: volume, menu, busca, contexto | §5 | `ALTERAR` | Volume/busca existem; B clica abre ajustes direto |
 | HM-03 | `FM_HOME` MANUAL: volume, menu, passo, contexto | §5 | `ALTERAR` | Passo existe; B clica abre ajustes direto |
 | HM-04 | `WEB_HOME`: volume, menu, seletor por B gira/clique | §5 | `ALTERAR` | B gira abre lista; B clique abre dados técnicos |
@@ -105,9 +105,9 @@
 | CK-01 | Preservar hora, segundos, data, clima, sino, próximo alarme, RTC/NTP | §6 | `EXISTE` | `mostrarTelaRelogio` / `ui_tft.cpp` |
 | CK-02 | A gira brilho 0..15 com feedback | §6 | `EXISTE` | `ajustarBrilhoNixie` |
 | CK-03 | B gira alterna cartão inferior | §6 | `CRIAR UI` | Não tratado no Relógio |
-| CK-04 | B clica abre Contexto Relógio | §6 | `CRIAR UI` | Hoje B não abre menu |
+| CK-04 | B clica abre Contexto Relógio | §6 | `EXISTE` | `MENU_CONTEXTUAL_RELOGIO` / `entrarMenuContextoRelogio` |
 | CK-05 | NTP: última sincronização, nunca “OK” | §6 | `ALTERAR` | `ui_tft.cpp` / `display_radio.cpp` |
-| CK-06 | Distinguir não conectado / sincronizado / RTC válido | §6 | `ALTERAR` | Estado resumido atual não separa os três |
+| CK-06 | Distinguir não conectado / sincronizado / RTC válido | §6 | `EXISTE` | `apresentarStatusSistema` (RTC, NTP, Wi-Fi e memória) |
 | CK-07 | Ajustar hora: A alterna campo, B altera, A confirma, B cancela | §6 | `EXISTE` | `processarControlesConfiguracoes` / `AJUSTE_HORA` |
 | CK-08 | Falha de gravação mantém editor e mostra erro | §6 | `ALTERAR` | `AJUSTE_HORA` não tem fluxo de erro explícito |
 | CK-09 | Nixies avançado volátil e com aviso | §6 | `EXISTE` | `configuracoesUsuario` / `nixie.cpp`; aviso “até reiniciar” a confirmar na UI |
@@ -261,9 +261,9 @@
 
 | Estado | Quantidade |
 |---|---:|
-| `EXISTE` | 71 |
+| `EXISTE` | 73 |
 | `ALTERAR` | 64 |
-| `CRIAR UI` | 16 |
+| `CRIAR UI` | 14 |
 | `DEPENDE BACKEND` | 2 |
 | `FORA V1` | 8 |
 | **Total** | **161** |

@@ -26,6 +26,11 @@ void mostrarDigitosNixie(
 // aos onze níveis físicos estáveis de 227 a 2497 us.
 void ajustarBrilhoNixie(long deslocamento);
 
+// Leitura e aplicação de um nível absoluto (0..15). Usado pelo editor de
+// brilho do menu contextual do relógio; o nível continua volátil.
+uint8_t obterBrilhoNixie();
+void definirBrilhoNixie(uint8_t nivel);
+
 // Ajustes experimentais aplicados em tempo real e restaurados aos valores
 // padrão de configuracao.h após cada reinicialização.
 void ajustarTempoAcesoNixie(long deslocamento);
