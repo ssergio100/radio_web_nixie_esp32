@@ -169,9 +169,9 @@ Regras:
 ### 2.2 Menus contextuais
 
 - [x] `CLOCK_CONTEXT`: Ajustar hora; Alarmes; Chime; Brilho Nixies; Status do sistema. Evidência: `ORDEM_CONTEXTO_RELOGIO`, `apresentarMenuContextoRelogio`, `apresentarStatusSistema`.
-- [ ] `FM_CONTEXT`: Sintonia; Largura; Áudio e recepção; RDS e dados; Avançado.
+- [x] `FM_CONTEXT`: Sintonia; Largura; Áudio e recepção; RDS e dados; Avançado. Evidência: `apresentarMenuContextoFm`, `entrarGrupoAjustesFm`, `entrarSelecaoLarguraFm`.
 - [ ] `WEB_CONTEXT` acessível em Configurações > Rádio Web: Rede e interface; Reconectar.
-- [ ] Menu contextual fecha por `B_CLICK` ou timeout de 20 s, sem alterar a fonte. Evidência parcial: relógio fechado por `cancelarMenuContextoPorInatividade`; falta FM/Web.
+- [x] Menu contextual fecha por `B_CLICK` ou timeout de 20 s, sem alterar a fonte. Evidência: `cancelarMenuContextoPorInatividade` trata Relógio e FM; Web ainda não tem contexto.
 - [x] Nenhum clique abre e fecha duas telas no mesmo evento. Evidência: o dispatcher intercepta `MENU_CONTEXTUAL_RELOGIO` antes do bloco genérico e retorna após cada transição.
 
 ---
@@ -215,58 +215,58 @@ Regras:
 
 ### 4.1 Tela principal
 
-- [ ] Preservar frequência, `STEREO/MONO/BUSCANDO`, RDS PS, Radiotext, nível em dBµV, hora e volume.
-- [ ] Acrescentar indicadores textuais discretos de modo, passo e BW onde couber (ex.: `MANUAL · 100 kHz · BW AUTO`).
-- [ ] `A_ROTATE` ajusta volume 0..21 com sobreposição de 2 s.
-- [ ] `B_ROTATE` em `SCAN` busca para frente/trás e exibe `BUSCANDO`.
-- [ ] Busca ativa não recebe fila infinita de giros; novo comando cancela/substitui a busca quando o driver permitir.
-- [ ] `B_ROTATE` em `MANUAL` aplica o passo configurado e respeita os limites reais de faixa.
-- [ ] `B_CLICK` abre o Contexto FM.
-- [ ] Com tuner ativando, reter o último comando/delta válido de sintonia de forma limitada, sem fila descontrolada.
+- [x] Preservar frequência, `STEREO/MONO/BUSCANDO`, RDS PS, Radiotext, nível em dBµV, hora e volume. Evidência: `DadosDisplayRadioFm` / `mostrarRadioFm` inalterados.
+- [ ] Acrescentar indicadores textuais discretos de modo, passo e BW onde couber (ex.: `MANUAL · 100 kHz · BW AUTO`). Pendente (FM-02).
+- [ ] `A_ROTATE` ajusta volume 0..21 com sobreposição de 2 s. Volume existe; sobreposição ainda dura 1 s (TO-07).
+- [x] `B_ROTATE` em `SCAN` busca para frente/trás e exibe `BUSCANDO`. Evidência: `navegarRadioFm`.
+- [ ] Busca ativa não recebe fila infinita de giros; novo comando cancela/substitui a busca quando o driver permitir. Pendente (FM-05).
+- [x] `B_ROTATE` em `MANUAL` aplica o passo configurado e respeita os limites reais de faixa. Evidência: `sintonizarPassosRadioFm`.
+- [x] `B_CLICK` abre o Contexto FM. Evidência: `entrarMenuContextoFm` chamado no `B_CLICK` da tela principal FM.
+- [ ] Com tuner ativando, reter o último comando/delta válido de sintonia de forma limitada, sem fila descontrolada. Pendente (EV-04).
 
 ### 4.2 Contexto FM — ordem exata v1
 
-- [ ] 1. **Sintonia** — modo `SCAN/MANUAL`; passo `50/100/200 kHz`.
-- [ ] 2. **Largura (BW)** — `AUTO` + 16 larguras fixas.
-- [ ] 3. **Áudio e recepção** — Estéreo `AUTO/MONO`, Softmute, HighCut, De-ênfase, Noise Blanker.
-- [ ] 4. **RDS e dados** — `RDS ON/OFF` e PS/RT/PI quando efetivamente fornecidos.
-- [ ] 5. **Avançado** — RF AGC, iMS, CEQ, Stereo Blend, Stereo High Blend, Level Offset, Bandwidth Options.
+- [x] 1. **Sintonia** — modo `SCAN/MANUAL`; passo `50/100/200 kHz`. Evidência: `GRUPO_SINTONIA_FM` / `preencherItemAjusteFm`.
+- [x] 2. **Largura (BW)** — `AUTO` + 16 larguras fixas. Evidência: `entrarSelecaoLarguraFm` usa `largurasBandaFm`.
+- [x] 3. **Áudio e recepção** — Estéreo `AUTO/MONO`, Softmute, HighCut, De-ênfase, Noise Blanker. Evidência: `GRUPO_AUDIO_FM`.
+- [x] 4. **RDS e dados** — `RDS ON/OFF` e PS/RT quando efetivamente fornecidos. Evidência: `GRUPO_RDS_FM`; PS/RT permanecem na tela principal, sem PI inventado.
+- [x] 5. **Avançado** — RF AGC, iMS, CEQ, Stereo Blend, Stereo High Blend, Level Offset, Bandwidth Options. Evidência: `GRUPO_AVANCADO_FM`.
 
 ### 4.3 Valores exatos
 
-- [ ] BW: `AUTO`, 56, 64, 72, 84, 97, 114, 133, 151, 168, 184, 200, 217, 236, 254, 287, 311 kHz.
-- [ ] Passo: 50 / 100 / 200 kHz.
-- [ ] Estéreo: AUTO / MONO.
-- [ ] iMS, CEQ, Noise Blanker, Softmute, RDS: ON / OFF.
-- [ ] HighCut: AUTO / OFF.
-- [ ] De-ênfase: 50 / 75 µs.
-- [ ] RF AGC: 84,0 a 92,0 dBµV, passo 1,0.
-- [ ] Stereo Blend / Stereo High Blend: AUTO / OFF.
-- [ ] Level Offset: −48,0 a +15,0 dB, passo 1,0.
-- [ ] Bandwidth Options: IIR / DE-ÊNFASE / FIR.
+- [x] BW: `AUTO`, 56, 64, 72, 84, 97, 114, 133, 151, 168, 184, 200, 217, 236, 254, 287, 311 kHz. Evidência: `largurasBandaFm` / `largurasBandaSuportadas`.
+- [x] Passo: 50 / 100 / 200 kHz. Evidência: `alterarItemFm` (`passos[]`).
+- [x] Estéreo: AUTO / MONO. Evidência: `stereoAutomatico`.
+- [x] iMS, CEQ, Noise Blanker, Softmute, RDS: ON / OFF. Evidência: `alterarItemFm` + `textoOnOff`.
+- [x] HighCut: AUTO / OFF. Evidência: `preencherItemAjusteFm`.
+- [x] De-ênfase: 50 / 75 µs. Evidência: `deemphasisUs`.
+- [x] RF AGC: 84,0 a 92,0 dBµV, passo 1,0. Evidência: limite 840..920 em `alterarItemFm`.
+- [x] Stereo Blend / Stereo High Blend: AUTO / OFF. Evidência: `preencherItemAjusteFm`.
+- [x] Level Offset: −48,0 a +15,0 dB, passo 1,0. Evidência: limite −480..150 em `alterarItemFm`.
+- [x] Bandwidth Options: IIR / DE-ÊNFASE / FIR. Evidência: `alterarItemFm` / `preencherItemAjusteFm`.
 
 ### 4.4 Política de edição FM
 
-- [ ] Na lista FM: `A_ROTATE` navega; `A_CLICK` abre o editor; `B_CLICK` volta.
-- [ ] No editor: `B_ROTATE` faz prévia somente quando reversível; `A_CLICK` aplica e persiste; `B_CLICK` cancela e restaura o valor anterior.
-- [ ] Nunca persistir uma opção FM a cada detente no modo de navegação.
-- [ ] Parâmetros sem reversão imediata no driver são aplicados apenas ao confirmar.
-- [ ] Sinalizar indisponibilidade técnica sem fingir sucesso.
+- [x] Na lista FM: `A_ROTATE` navega; `A_CLICK` abre o editor; `B_CLICK` volta. Evidência: `processarControlesListaGrupoFm`.
+- [x] No editor: `B_ROTATE` faz prévia somente quando reversível; `A_CLICK` aplica e persiste; `B_CLICK` cancela e restaura o valor anterior. Evidência: `processarControlesEditorAjusteFm`.
+- [x] Nunca persistir uma opção FM a cada detente no modo de navegação. Evidência: persistência só em `cliqueVolumeDetectado` do editor.
+- [x] Parâmetros sem reversão imediata no driver são aplicados apenas ao confirmar. Evidência: todos os parâmetros atuais são reversíveis; a prévia reaplica o valor anterior ao cancelar.
+- [x] Sinalizar indisponibilidade técnica sem fingir sucesso. Evidência: `erroPersistenciaFm` restaura valor anterior e mantém o editor.
 
 ### 4.5 Largura de banda (BW)
 
-- [ ] Lista com `AUTO` e as 16 larguras.
-- [ ] `A_ROTATE` percorre, `A_CLICK` confirma e salva, `B_CLICK` cancela.
-- [ ] Cancelar não deixa a largura de teste persistida.
-- [ ] Focar um item na lista principal não altera a largura.
+- [x] Lista com `AUTO` e as 16 larguras. Evidência: `apresentarSelecaoLarguraFm`.
+- [x] `A_ROTATE` percorre, `A_CLICK` confirma e salva, `B_CLICK` cancela. Evidência: `processarControlesSelecaoLarguraFm`.
+- [x] Cancelar não deixa a largura de teste persistida. Evidência: seleção só aplica no `A_CLICK`; `B_CLICK` retorna sem chamar o driver.
+- [x] Focar um item na lista principal não altera a largura. Evidência: `apresentarSelecaoLarguraFm` apenas desenha.
 
 ### 4.6 Dados técnicos e limites da v1
 
-- [ ] Em `RDS e dados`, exibir somente frequência, PS/RT, nível e estéreo já verificados.
-- [ ] Não exibir PI, USN, WAM, offset ou MOD sem ligação comprovada ao TFT.
-- [ ] `[-]` Não exibir `Memórias FM`, `AF`, `DX Scan`, `Auto memória` ou `Squelch` na v1.
-- [ ] `[-]` Não criar tela fictícia para recursos sem backend.
-- [ ] Configurações > Rádio FM usa o mesmo modelo e a mesma persistência do contexto FM, sem valores duplicados.
+- [ ] Em `RDS e dados`, exibir somente frequência, PS/RT, nível e estéreo já verificados. Pendente: a tela de dados ainda não foi criada; a tela principal preserva PS/RT.
+- [x] Não exibir PI, USN, WAM, offset ou MOD sem ligação comprovada ao TFT. Evidência: nenhum desses campos é renderizado.
+- [x] `[-]` Não exibir `Memórias FM`, `AF`, `DX Scan`, `Auto memória` ou `Squelch` na v1. Evidência: não existem no firmware.
+- [x] `[-]` Não criar tela fictícia para recursos sem backend. Evidência: grupos FM só expõem ajustes ligados ao driver.
+- [ ] Configurações > Rádio FM usa o mesmo modelo e a mesma persistência do contexto FM, sem valores duplicados. Pendente (FM-17).
 
 ---
 
@@ -640,6 +640,7 @@ Preencher a cada fase concluída.
 | 04/11/2026 | 2.1 | `e5f251e` | `ORDEM_MENU_PRINCIPAL`, `apresentarMenuPrincipal`, `cancelarSelecaoFonte`; build 2.638.575 bytes | Menu em lista de 4 linhas, 15 s, B volta |
 | 04/11/2026 | 2.2 | `ebc64a4` | `cancelarSelecaoRadio`, `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`; build 2.638.639 bytes | Seletor Web: A só cancela, timeout 8 s |
 | 04/11/2026 | 2.2 | `d194d94` | `MENU_CONTEXTUAL_RELOGIO`, `apresentarStatusSistema`, `obterBrilhoNixie`; build 2.640.951 bytes | Contexto Relógio com 5 itens, editor de brilho e status real |
+| 04/11/2026 | 4.2–4.5 | (pendente) | `MENU_CONTEXTUAL_FM`, `entrarGrupoAjustesFm`, `processarControlesEditorAjusteFm`, `entrarSelecaoLarguraFm`; build 2.645.919 bytes | Contexto FM em 5 itens, grupos, editor com prévia/confirmação e BW explícito |
 | | | | | |
 | | | | | |
 

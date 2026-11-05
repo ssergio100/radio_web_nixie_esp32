@@ -58,7 +58,7 @@
 | ST-10 | Troca de fonte cancela operação assíncrona e ignora callback tardio | §3 | `ALTERAR` | `ativacaoRadioPendente` é cancelado, mas não há geração de operação |
 | ST-11 | Inicialização não bloqueante | §3 | `ALTERAR` | `setup()` usa `delay(1000)` e inicializações síncronas |
 | TO-01 | Menu principal 15 s | §3.1 | `EXISTE` | `TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS` (novo) em `cancelarSelecaoFontePorInatividade` |
-| TO-02 | Menu contextual 20 s | §3.1 | `ALTERAR` | Relógio fechado por `cancelarMenuContextoPorInatividade`; falta FM/Web |
+| TO-02 | Menu contextual 20 s | §3.1 | `EXISTE` | `cancelarMenuContextoPorInatividade` cobre Relógio e FM; contexto Web ainda não existe |
 | TO-03 | Seletor Web 8 s | §3.1 | `EXISTE` | `TEMPO_INATIVIDADE_SELECAO_RADIO_MS` (8 s) em `cancelarSelecaoRadioPorInatividade` |
 | TO-04 | Listas sem timeout próprio | §3.1 | `EXISTE` | Alarmes/Chime/Configurações permanecem até `B` |
 | TO-05 | Editor sem timeout e sem apagar TFT | §3.1 | `ALTERAR` | `processarRepousoTft` não verifica editor aberto |
@@ -80,8 +80,8 @@
 | ID | Requisito | Contrato | Estado | Evidência / observação |
 |---|---|---|---|---|
 | HM-01 | `CLOCK_HOME`: A gira brilho, A clica menu, B gira cartão, B clica contexto | §5 | `ALTERAR` | A gira/clique e B clica (contexto) existem; B gira cartão pendente |
-| HM-02 | `FM_HOME` SCAN: volume, menu, busca, contexto | §5 | `ALTERAR` | Volume/busca existem; B clica abre ajustes direto |
-| HM-03 | `FM_HOME` MANUAL: volume, menu, passo, contexto | §5 | `ALTERAR` | Passo existe; B clica abre ajustes direto |
+| HM-02 | `FM_HOME` SCAN: volume, menu, busca, contexto | §5 | `EXISTE` | `entrarMenuContextoFm` no `B_CLICK`; volume e busca preservados |
+| HM-03 | `FM_HOME` MANUAL: volume, menu, passo, contexto | §5 | `EXISTE` | `entrarMenuContextoFm` no `B_CLICK`; passo preservado |
 | HM-04 | `WEB_HOME`: volume, menu, seletor por B gira/clique | §5 | `ALTERAR` | B gira abre lista; B clique abre dados técnicos |
 | HM-05 | `WEB_QUICK_SELECTOR`: A clica só cancela; B gira destaca; B clica confirma | §5, §7 | `EXISTE` | `SELECAO_RADIO`: A clique cancela (`cancelarSelecaoRadio`), B gira/clica confirmam |
 | HM-06 | `MENU/LISTA`: A gira seleciona, A clica entra, B gira nada, B clica volta | §5 | `ALTERAR` | Menu principal agora lista 4 itens e B volta; listas de alarmes/configurações ainda divergem |
@@ -147,14 +147,14 @@
 | FM-04 | B gira SCAN busca e mostra BUSCANDO | §8 | `EXISTE` | `navegarRadioFm` |
 | FM-05 | Busca ativa não recebe fila infinita; novo comando substitui | §8 | `ALTERAR` | Driver mantém fila de etapas |
 | FM-06 | B gira MANUAL aplica passo e respeita limites | §8 | `EXISTE` | `sintonizarPassosRadioFm` |
-| FM-07 | B clica abre Contexto FM | §8 | `CRIAR UI` | Hoje abre lista plana de ajustes |
-| FM-08 | Contexto na ordem Sintonia/Largura/Áudio/RDS/Avançado | §8 | `CRIAR UI` | `QUANTIDADE_AJUSTES_RADIO_FM = 12` em lista única |
+| FM-07 | B clica abre Contexto FM | §8 | `EXISTE` | `entrarMenuContextoFm` |
+| FM-08 | Contexto na ordem Sintonia/Largura/Áudio/RDS/Avançado | §8 | `EXISTE` | `apresentarMenuContextoFm` + `entrarGrupoAjustesFm` |
 | FM-09 | Valores exatos de BW, passo, estéreo, RDS, de-ênfase, AGC, offset, bandwidth options | §8 | `EXISTE` | `radio_fm.h` / `radio_fm.cpp` |
-| FM-10 | Lista FM: A navega, A abre editor, B volta | §8 | `ALTERAR` | Hoje B gira altera direto e A abre submenu |
-| FM-11 | Editor: B gira prévia, A aplica/persiste, B cancela/restaura | §8 | `CRIAR UI` | Não há editor separado; alteração persiste por detente |
-| FM-12 | Parâmetro não reversível aplica só ao confirmar | §8 | `ALTERAR` | `aplicarAjusteRadioFmEPersistir` aplica imediatamente |
-| FM-13 | BW: AUTO + 16, A percorre, A confirma, B cancela | §8 | `ALTERAR` | `LARGURA_RADIO_FM` aplica ao girar e não tem confirmação |
-| FM-14 | Não alterar ao apenas focar item | §8 | `ALTERAR` | Lista principal só foca; largura aplica ao girar |
+| FM-10 | Lista FM: A navega, A abre editor, B volta | §8 | `EXISTE` | `processarControlesListaGrupoFm` |
+| FM-11 | Editor: B gira prévia, A aplica/persiste, B cancela/restaura | §8 | `EXISTE` | `processarControlesEditorAjusteFm` |
+| FM-12 | Parâmetro não reversível aplica só ao confirmar | §8 | `ALTERAR` | Prévia aplica todos os parâmetros reversíveis; validar por parâmetro |
+| FM-13 | BW: AUTO + 16, A percorre, A confirma, B cancela | §8 | `EXISTE` | `entrarSelecaoLarguraFm` / `processarControlesSelecaoLarguraFm` |
+| FM-14 | Não alterar ao apenas focar item | §8 | `EXISTE` | Foco não aplica; só `A_CLICK` confirma |
 | FM-15 | Dados técnicos só com métricas verificadas | §8 | `EXISTE` | `dados.detalhesTecnicos = false` |
 | FM-16 | Sem memórias/AF/DX/auto memória/squelch na v1 | §8, §15 | `FORA V1` | Não existem no firmware |
 | FM-17 | Configurações > Rádio FM usa o mesmo modelo/persistência | §8, §11 | `CRIAR UI` | Ainda não há entrada em Configurações |
@@ -261,9 +261,9 @@
 
 | Estado | Quantidade |
 |---|---:|
-| `EXISTE` | 73 |
-| `ALTERAR` | 64 |
-| `CRIAR UI` | 14 |
+| `EXISTE` | 82 |
+| `ALTERAR` | 58 |
+| `CRIAR UI` | 11 |
 | `DEPENDE BACKEND` | 2 |
 | `FORA V1` | 8 |
 | **Total** | **161** |
