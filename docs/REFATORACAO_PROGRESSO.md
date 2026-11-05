@@ -102,3 +102,16 @@ em relação ao FQBN explícito. Todas as comparações de fase usam o perfil.
 | 02/11/2026 | Fase 3 / `src` | `040b063` | Agrupa periféricos. 2637807 bytes (83%) flash, 82208 bytes (25%) RAM. |
 | 02/11/2026 | Fase 3 / `src` | `f7200f0` | Agrupa rádio FM + driver. 2637795 bytes (83%) flash, 82224 bytes (25%) RAM. |
 | 02/11/2026 | Fase 3 / web | `0cde2b3` | Extrai `comum.css`/`comum.js` e cria as rotas. 2638311 bytes (83%) flash, 82224 bytes (25%) RAM. |
+
+## Navegação v1 (branch `navegacao_v1`)
+
+A refatoração estrutural acima está concluída. A evolução da navegação física
+segue o contrato `docs/contrato_navegacao_radio_fm_web_nixie_v1.md` e é
+acompanhada em `docs/checklist_evolucao_navegacao_v1.md`, que é o checklist
+vivo desta fase.
+
+| Data | Fase | Commit | Resultado |
+|---|---|---|---|
+| 04/11/2026 | 2.1 | `e5f251e` | Menu principal em lista, 4 linhas, 15 s. 2638575 bytes (83%) flash, 82224 bytes (25%) RAM. |
+| 04/11/2026 | 2.2 | `ebc64a4` | Seletor Web: A cancela, timeout 8 s. 2638639 bytes (83%) flash, 82224 bytes (25%) RAM. |
+| 04/11/2026 | 2.2 | `d194d94` | Contexto do Relógio, brilho Nixie e status real. 2640951 bytes (83%) flash, 82224 bytes (25%) RAM. |
