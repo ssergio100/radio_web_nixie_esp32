@@ -115,4 +115,4 @@ vivo desta fase.
 | 04/11/2026 | 2.1 | `e5f251e` | Menu principal em lista, 4 linhas, 15 s. 2638575 bytes (83%) flash, 82224 bytes (25%) RAM. |
 | 04/11/2026 | 2.2 | `ebc64a4` | Seletor Web: A cancela, timeout 8 s. 2638639 bytes (83%) flash, 82224 bytes (25%) RAM. |
 | 04/11/2026 | 2.2 | `d194d94` | Contexto do Relógio, brilho Nixie e status real. 2640951 bytes (83%) flash, 82224 bytes (25%) RAM. |
-| 04/11/2026 | 4.2–4.5 | (pendente) | Contexto FM com grupos, editor com prévia/confirmação e BW explícito. 2645919 bytes (84%) flash, 82272 bytes (25%) RAM. |
+| 04/11/2026 | 4.2–4.5 | `e15a511` | Contexto FM com grupos, editor com prévia/confirmação e BW explícito. 2645919 bytes (84%) flash, 82272 bytes (25%) RAM. |

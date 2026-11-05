@@ -640,7 +640,7 @@ Preencher a cada fase concluída.
 | 04/11/2026 | 2.1 | `e5f251e` | `ORDEM_MENU_PRINCIPAL`, `apresentarMenuPrincipal`, `cancelarSelecaoFonte`; build 2.638.575 bytes | Menu em lista de 4 linhas, 15 s, B volta |
 | 04/11/2026 | 2.2 | `ebc64a4` | `cancelarSelecaoRadio`, `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`; build 2.638.639 bytes | Seletor Web: A só cancela, timeout 8 s |
 | 04/11/2026 | 2.2 | `d194d94` | `MENU_CONTEXTUAL_RELOGIO`, `apresentarStatusSistema`, `obterBrilhoNixie`; build 2.640.951 bytes | Contexto Relógio com 5 itens, editor de brilho e status real |
-| 04/11/2026 | 4.2–4.5 | (pendente) | `MENU_CONTEXTUAL_FM`, `entrarGrupoAjustesFm`, `processarControlesEditorAjusteFm`, `entrarSelecaoLarguraFm`; build 2.645.919 bytes | Contexto FM em 5 itens, grupos, editor com prévia/confirmação e BW explícito |
+| 04/11/2026 | 4.2–4.5 | `e15a511` | `MENU_CONTEXTUAL_FM`, `entrarGrupoAjustesFm`, `processarControlesEditorAjusteFm`, `entrarSelecaoLarguraFm`; build 2.645.919 bytes | Contexto FM em 5 itens, grupos, editor com prévia/confirmação e BW explícito |
 | | | | | |
 | | | | | |
 
