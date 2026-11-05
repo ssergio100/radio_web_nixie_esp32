@@ -170,9 +170,9 @@ Regras:
 
 - [x] `CLOCK_CONTEXT`: Ajustar hora; Alarmes; Chime; Brilho Nixies; Status do sistema. Evidência: `ORDEM_CONTEXTO_RELOGIO`, `apresentarMenuContextoRelogio`, `apresentarStatusSistema`.
 - [x] `FM_CONTEXT`: Sintonia; Largura; Áudio e recepção; RDS e dados; Avançado. Evidência: `apresentarMenuContextoFm`, `entrarGrupoAjustesFm`, `entrarSelecaoLarguraFm`.
-- [ ] `WEB_CONTEXT` acessível em Configurações > Rádio Web: Rede e interface; Reconectar.
-- [x] Menu contextual fecha por `B_CLICK` ou timeout de 20 s, sem alterar a fonte. Evidência: `cancelarMenuContextoPorInatividade` trata Relógio e FM; Web ainda não tem contexto.
-- [x] Nenhum clique abre e fecha duas telas no mesmo evento. Evidência: o dispatcher intercepta `MENU_CONTEXTUAL_RELOGIO` antes do bloco genérico e retorna após cada transição.
+- [x] `WEB_CONTEXT` acessível em Configurações > Rádio Web: Rede e interface; Reconectar. Evidência: `entrarMenuContextoWeb` / `apresentarMenuContextoWeb`.
+- [x] Menu contextual fecha por `B_CLICK` ou timeout de 20 s, sem alterar a fonte. Evidência: `cancelarMenuContextoPorInatividade` trata Relógio, FM e Web.
+- [x] Nenhum clique abre e fecha duas telas no mesmo evento. Evidência: o dispatcher intercepta cada contexto antes do bloco genérico e retorna após cada transição.
 
 ---
 
@@ -196,18 +196,18 @@ Regras:
 
 ### 3.1 Tela principal Web
 
-- [ ] Preservar nome, faixa, estrelas, codec, bitrate, Wi-Fi, buffer em segundos, hora e volume.
-- [ ] Mostrar `CONECTANDO`, `BUFFERIZANDO`, `RECONECTANDO` e `SEM ÁUDIO` como faixa de status, não como modal que substitui toda a interface.
-- [ ] Manter a informação técnica disponível sempre que conhecida.
-- [ ] Não exibir metadados antigos como se pertencessem à nova estação.
-- [ ] Exibir erro impeditivo em tela própria somente quando necessário.
+- [x] Preservar nome, faixa, estrelas, codec, bitrate, Wi-Fi, buffer em segundos, hora e volume. Evidência: `DadosDisplayRadioWeb` / `mostrarStatusAudio` inalterados.
+- [ ] Mostrar `CONECTANDO`, `BUFFERIZANDO`, `RECONECTANDO` e `SEM ÁUDIO` como faixa de status, não como modal que substitui toda a interface. Pendente (WB-02).
+- [x] Manter a informação técnica disponível sempre que conhecida. Evidência: Configurações > Rádio Web > Rede e interface.
+- [ ] Não exibir metadados antigos como se pertencessem à nova estação. Pendente (WB-04).
+- [ ] Exibir erro impeditivo em tela própria somente quando necessário. Pendente de revisão dos fluxos de erro.
 
 ### 3.2 Informações e recuperação Web
 
-- [ ] Disponibilizar `Informações da rede` em Configurações > Rádio Web: SSID, BSSID, IP/interface, canal e dBm.
-- [ ] Disponibilizar `Reconectar estação atual` como ação explícita.
-- [ ] Não usar o clique principal de `B` para abrir dados técnicos.
-- [ ] Indicar status real quando o Wi-Fi estiver ausente; não inventar IP.
+- [x] Disponibilizar `Informações da rede` em Configurações > Rádio Web: SSID, BSSID, IP/interface, canal e dBm. Evidência: `apresentarInformacoesRedeWeb` / `obterInformacoesRedeWifi`.
+- [x] Disponibilizar `Reconectar estação atual` como ação explícita. Evidência: item `RECONECTAR ESTAÇÃO ATUAL` chama `solicitarReproducaoRadio(indiceRadioAtual)`.
+- [x] Não usar o clique principal de `B` para abrir dados técnicos. Evidência: `B_CLICK` na Web agora abre o seletor; `DETALHES_RADIO_WEB` foi removido.
+- [x] Indicar status real quando o Wi-Fi estiver ausente; não inventar IP. Evidência: `obterInformacoesRedeWifi` e tela `SEM CONEXÃO` / `WI-FI DESLIGADO` / `-`.
 
 ---
 
@@ -405,51 +405,51 @@ Regras:
 
 ### 8.1 Lista principal
 
-- [ ] Ordem exata: **Relógio; Tela; Som; Rádio FM; Rádio Web; Sistema**.
-- [ ] Itens são agrupamentos/atalhos para capacidades existentes.
-- [ ] Não adicionar controles de hardware não comprovados.
+- [x] Ordem exata: **Relógio; Tela; Som; Rádio FM; Rádio Web; Sistema**. Evidência: `apresentarConfiguracoes` com 6 itens e janela de 4 linhas.
+- [x] Itens são agrupamentos/atalhos para capacidades existentes. Evidência: FM reutiliza o contexto, Web reutiliza dados reais e Sistema reutiliza `apresentarStatusSistema`.
+- [x] Não adicionar controles de hardware não comprovados. Evidência: nenhum item novo de hardware.
 
 ### 8.2 Relógio
 
-- [ ] Ajustar hora conforme o editor da Fase 5.
-- [ ] Sincronização automática (SIM/NÃO), persistida após confirmação.
-- [ ] Brilho Nixies 0..15, mesmo valor de `A` na tela Relógio, aplicado ao confirmar.
-- [ ] Nixies > Temporizações (Avançado) com válvula acesa, todas apagadas e BCD estabilizando.
-- [ ] Usar somente valores reais do firmware; sem persistência.
+- [x] Ajustar hora conforme o editor da Fase 5. Evidência: `AJUSTE_HORA` + `retornarDoAjusteHora`.
+- [ ] Sincronização automática (SIM/NÃO), persistida após confirmação. Hoje alterna e persiste a cada giro.
+- [ ] Brilho Nixies 0..15, mesmo valor de `A` na tela Relógio, aplicado ao confirmar. Ainda não há item em Configurações > Relógio.
+- [x] Nixies > Temporizações (Avançado) com válvula acesa, todas apagadas e BCD estabilizando. Evidência: itens 2–4 de `CONFIGURACOES_RELOGIO`.
+- [x] Usar somente valores reais do firmware; sem persistência. Evidência: `obterTempoAcesoNixieUs` / `obterTempoApagadoNixieUs` / `obterIntervaloBcdNixieUs`.
 
 ### 8.3 Tela
 
-- [ ] Repouso TFT: `DESLIGADO, 1, 2, 5, 10, 15, 30 min`.
-- [ ] Tema: `LARANJA, VERDE, AZUL, BRANCO, VERMELHO, SÓ LARANJA` (6 paletas).
-- [ ] Alteração de tema durante o editor é prévia reversível.
-- [ ] Cancelar restaura a paleta anterior e força repintura consistente.
-- [ ] `[-]` Não exibir `Brilho TFT` sem controle real de backlight.
+- [x] Repouso TFT: `DESLIGADO, 1, 2, 5, 10, 15, 30 min`. Evidência: `OPCOES_REPOUSO_TFT`.
+- [x] Tema: `LARANJA, VERDE, AZUL, BRANCO, VERMELHO, SÓ LARANJA` (6 paletas). Evidência: `TemaUiTft`.
+- [x] Alteração de tema durante o editor é prévia reversível. Evidência: `CONFIGURAR_TEMA_TFT` aplica prévia.
+- [x] Cancelar restaura a paleta anterior e força repintura consistente. Evidência: `configurarTemaInterfaceTft(temaTftAntesDaPrevia)` no `B_CLICK`.
+- [x] `[-]` Não exibir `Brilho TFT` sem controle real de backlight. Evidência: item não existe.
 
 ### 8.4 Som
 
-- [ ] Atenuação individual FM, WEB e DFPLAYER de `0` a `−30 dB`, passo de 1 dB.
-- [ ] Aplicação e salvamento somente ao confirmar.
-- [ ] Volume geral 0..21 continua acessível pelas telas de áudio.
-- [ ] Não criar persistência nova para o volume geral por acidente.
+- [x] Atenuação individual FM, WEB e DFPLAYER de `0` a `−30 dB`, passo de 1 dB. Evidência: `CONFIGURAR_ATENUACAO_SOM` / `ATENUACAO_MAXIMA_DB`.
+- [x] Aplicação e salvamento somente ao confirmar. Evidência: `aplicarAtenuacaoFonte` + `salvarPreferenciasInterface` no `A_CLICK`.
+- [x] Volume geral 0..21 continua acessível pelas telas de áudio. Evidência: `processarAjusteVolume`.
+- [x] Não criar persistência nova para o volume geral por acidente. Evidência: `volumeAtual` permanece volátil.
 
 ### 8.5 Rádio FM
 
-- [ ] Acessar as preferências FM da seção 8 do contrato.
-- [ ] Usar o mesmo modelo e a mesma persistência do contexto FM.
-- [ ] Não criar valores duplicados com estados divergentes.
+- [x] Acessar as preferências FM da seção 8 do contrato. Evidência: item 3 de Configurações abre `MENU_CONTEXTUAL_FM`.
+- [x] Usar o mesmo modelo e a mesma persistência do contexto FM. Evidência: `configuracoesUsuario.radioFm` e `aplicarAjusteRadioFmEPersistir`.
+- [x] Não criar valores duplicados com estados divergentes. Evidência: não há cópia local de preferências FM.
 
 ### 8.6 Rádio Web
 
-- [ ] `Rede e interface`: SSID, BSSID, IP, canal, RSSI em dBm e mensagem de ausência de conexão.
-- [ ] `Reconectar estação atual`: solicitação explícita sem trocar de estação.
-- [ ] Cadastro da lista Web permanece exclusivamente na interface Web.
+- [x] `Rede e interface`: SSID, BSSID, IP, canal, RSSI em dBm e mensagem de ausência de conexão. Evidência: `apresentarInformacoesRedeWeb`.
+- [x] `Reconectar estação atual`: solicitação explícita sem trocar de estação. Evidência: `solicitarReproducaoRadio(indiceRadioAtual)`.
+- [x] Cadastro da lista Web permanece exclusivamente na interface Web. Evidência: nenhuma rota de escrita foi adicionada ao TFT.
 
 ### 8.7 Sistema
 
-- [ ] Mostrar informações de firmware/hardware apenas se os dados já estiverem disponíveis.
-- [ ] Mostrar status RTC/NTP/rede realmente conhecido.
-- [ ] Configuração de Wi-Fi continua pelo navegador; não criar teclado virtual no TFT.
-- [ ] `[-]` Não incluir `Reiniciar` ou `Restaurar padrões` sem rotina existente e confirmação de segurança.
+- [x] Mostrar informações de firmware/hardware apenas se os dados já estiverem disponíveis. Evidência: `apresentarStatusSistema` usa `ESP.getFreeHeap`; não inventa firmware.
+- [x] Mostrar status RTC/NTP/rede realmente conhecido. Evidência: `relogioRtcDisponivel`, `ultimaSincronizacaoNtpValida`, `wifiConectado`.
+- [x] Configuração de Wi-Fi continua pelo navegador; não criar teclado virtual no TFT. Evidência: WiFiManager inalterado.
+- [x] `[-]` Não incluir `Reiniciar` ou `Restaurar padrões` sem rotina existente e confirmação de segurança. Evidência: itens não existem.
 
 ---
 
@@ -641,6 +641,7 @@ Preencher a cada fase concluída.
 | 04/11/2026 | 2.2 | `ebc64a4` | `cancelarSelecaoRadio`, `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`; build 2.638.639 bytes | Seletor Web: A só cancela, timeout 8 s |
 | 04/11/2026 | 2.2 | `d194d94` | `MENU_CONTEXTUAL_RELOGIO`, `apresentarStatusSistema`, `obterBrilhoNixie`; build 2.640.951 bytes | Contexto Relógio com 5 itens, editor de brilho e status real |
 | 04/11/2026 | 4.2–4.5 | `e15a511` | `MENU_CONTEXTUAL_FM`, `entrarGrupoAjustesFm`, `processarControlesEditorAjusteFm`, `entrarSelecaoLarguraFm`; build 2.645.919 bytes | Contexto FM em 5 itens, grupos, editor com prévia/confirmação e BW explícito |
+| 04/11/2026 | 2.2, 3.2, 8 | (pendente) | `MENU_CONTEXTUAL_WEB`, `apresentarInformacoesRedeWeb`, `obterInformacoesRedeWifi`; build 2.648.387 bytes | Web context, rede real, reconexão explícita e Configurações em 6 itens |
 | | | | | |
 | | | | | |
 

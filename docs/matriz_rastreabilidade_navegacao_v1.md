@@ -82,7 +82,7 @@
 | HM-01 | `CLOCK_HOME`: A gira brilho, A clica menu, B gira cartão, B clica contexto | §5 | `ALTERAR` | A gira/clique e B clica (contexto) existem; B gira cartão pendente |
 | HM-02 | `FM_HOME` SCAN: volume, menu, busca, contexto | §5 | `EXISTE` | `entrarMenuContextoFm` no `B_CLICK`; volume e busca preservados |
 | HM-03 | `FM_HOME` MANUAL: volume, menu, passo, contexto | §5 | `EXISTE` | `entrarMenuContextoFm` no `B_CLICK`; passo preservado |
-| HM-04 | `WEB_HOME`: volume, menu, seletor por B gira/clique | §5 | `ALTERAR` | B gira abre lista; B clique abre dados técnicos |
+| HM-04 | `WEB_HOME`: volume, menu, seletor por B gira/clique | §5 | `EXISTE` | `B_CLICK` abre `SELECAO_RADIO` sem deslocamento; dados técnicos foram para Configurações |
 | HM-05 | `WEB_QUICK_SELECTOR`: A clica só cancela; B gira destaca; B clica confirma | §5, §7 | `EXISTE` | `SELECAO_RADIO`: A clique cancela (`cancelarSelecaoRadio`), B gira/clica confirmam |
 | HM-06 | `MENU/LISTA`: A gira seleciona, A clica entra, B gira nada, B clica volta | §5 | `ALTERAR` | Menu principal agora lista 4 itens e B volta; listas de alarmes/configurações ainda divergem |
 | HM-07 | `VALUE_EDITOR`: A gira campo, A clica confirma, B gira valor, B clica cancela | §5 | `ALTERAR` | Alguns editores usam B para salvar; FM usa B para valor e A para abrir |
@@ -94,7 +94,7 @@
 | MM-04 | A gira circular, A clica confirma, B clica volta | §5.1 | `EXISTE` | `processarNavegacaoFontes` / `cancelarSelecaoFonte` |
 | MM-05 | Abrir menu não para o áudio | §5.1 | `EXISTE` | Nenhuma chamada de áudio em `entrarModoSelecaoFonte` |
 | MM-06 | Regressar de utilitário com item anterior focado | §5.1 | `EXISTE` | `voltarAoMenuPrincipal...` define `itemMenuPrincipalEmSelecao` |
-| MM-07 | Menu contextual Web acessível em Configurações > Rádio Web | §3, §11 | `CRIAR UI` | Hoje os dados ficam no clique B da tela Web |
+| MM-07 | Menu contextual Web acessível em Configurações > Rádio Web | §3, §11 | `EXISTE` | `entrarMenuContextoWeb` / `apresentarMenuContextoWeb` |
 
 ---
 
@@ -131,9 +131,9 @@
 | WB-10 | A gira altera volume sem mexer no destaque | §7 | `EXISTE` | `processarAjusteVolume` |
 | WB-11 | Lista vazia informa ausência e instrução para a Web | §7 | `ALTERAR` | Hoje `mostrarMensagem("Sem radios")` |
 | WB-12 | Cadastro/exclusão/ordenação/avaliação só pela Web | §7 | `EXISTE` | `radios.cpp` / API Web |
-| WB-13 | Dados de rede em Configurações > Rádio Web | §7, §11 | `CRIAR UI` | Hoje `DETALHES_RADIO_WEB` no clique B |
-| WB-14 | “Reconectar estação atual” explícito | §7, §11 | `DEPENDE BACKEND` | Não há ação dedicada de reconexão sem trocar estação |
-| WB-15 | Não inventar IP quando Wi-Fi ausente | §7 | `EXISTE` | `DadosRede`/`ui_tft` mostra “SEM CONEXÃO” |
+| WB-13 | Dados de rede em Configurações > Rádio Web | §7, §11 | `EXISTE` | `apresentarInformacoesRedeWeb` usa `obterInformacoesRedeWifi` |
+| WB-14 | “Reconectar estação atual” explícito | §7, §11 | `EXISTE` | `entrarMenuContextoWeb` → `solicitarReproducaoRadio(indiceRadioAtual)` |
+| WB-15 | Não inventar IP quando Wi-Fi ausente | §7 | `EXISTE` | `obterInformacoesRedeWifi` deixa IP vazio e a tela mostra `-`/`SEM CONEXÃO` |
 
 ---
 
@@ -208,16 +208,16 @@
 
 | ID | Requisito | Contrato | Estado | Evidência / observação |
 |---|---|---|---|---|
-| CF-01 | Lista principal: Relógio, Tela, Som, Rádio FM, Rádio Web, Sistema | §11 | `ALTERAR` | Só existem Relógio/Tela/Som (`apresentarConfiguracoes`) |
-| CF-02 | Relógio: hora, sincronização, brilho, Nixies avançado | §11 | `EXISTE` | `CONFIGURACOES_RELOGIO` |
+| CF-01 | Lista principal: Relógio, Tela, Som, Rádio FM, Rádio Web, Sistema | §11 | `EXISTE` | `apresentarConfiguracoes` em 6 itens com janela de 4 linhas |
+| CF-02 | Relógio: hora, sincronização, brilho, Nixies avançado | §11 | `ALTERAR` | `CONFIGURACOES_RELOGIO` tem hora/sincronização/tempos; falta brilho e sincronização confirma antes de persistir |
 | CF-03 | Tela: repouso e 6 temas | §11 | `EXISTE` | `OPCOES_REPOUSO_TFT` / `TemaUiTft` |
-| CF-04 | Tema com prévia reversível e repintura ao cancelar | §11 | `ALTERAR` | `CONFIGURAR_TEMA_TFT` aplica prévia; cancelar a confirmar |
+| CF-04 | Tema com prévia reversível e repintura ao cancelar | §11 | `EXISTE` | `CONFIGURAR_TEMA_TFT` restaura `temaTftAntesDaPrevia` no `B_CLICK` |
 | CF-05 | Sem brilho TFT sem controle real | §11 | `EXISTE` | Não há opção |
 | CF-06 | Som: atenuação FM/WEB/DFPLAYER 0..−30 dB, confirmar | §11 | `EXISTE` | `CONFIGURAR_ATENUACAO_SOM` |
 | CF-07 | Volume geral 0..21 direto, sem persistência nova | §11 | `EXISTE` | `volumeAtual` |
-| CF-08 | Rádio FM em Configurações com mesmo modelo | §11 | `CRIAR UI` | Não existe |
-| CF-09 | Rádio Web: rede e reconectar | §11 | `CRIAR UI` | Hoje em `DETALHES_RADIO_WEB` |
-| CF-10 | Sistema: firmware/hardware e status reais | §11 | `CRIAR UI` | Não existe tela de sistema |
+| CF-08 | Rádio FM em Configurações com mesmo modelo | §11 | `EXISTE` | Item 3 abre `MENU_CONTEXTUAL_FM`; retorno para Configurações |
+| CF-09 | Rádio Web: rede e reconectar | §11 | `EXISTE` | `MENU_CONTEXTUAL_WEB` / `INFORMACOES_REDE_WEB` |
+| CF-10 | Sistema: firmware/hardware e status reais | §11 | `EXISTE` | Item 5 abre `apresentarStatusSistema` |
 | CF-11 | Wi-Fi só pelo navegador; sem teclado virtual | §11 | `EXISTE` | Provisionamento via WiFiManager |
 | CF-12 | Sem Reiniciar/Restaurar padrões na v1 | §11 | `FORA V1` | Não existem |
 
@@ -261,10 +261,10 @@
 
 | Estado | Quantidade |
 |---|---:|
-| `EXISTE` | 82 |
-| `ALTERAR` | 58 |
-| `CRIAR UI` | 11 |
-| `DEPENDE BACKEND` | 2 |
+| `EXISTE` | 90 |
+| `ALTERAR` | 56 |
+| `CRIAR UI` | 6 |
+| `DEPENDE BACKEND` | 1 |
 | `FORA V1` | 8 |
 | **Total** | **161** |
 

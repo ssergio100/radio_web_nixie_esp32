@@ -59,21 +59,23 @@ enum class ModoInterface {
     AJUSTES_RADIO_FM,
     LARGURA_RADIO_FM,
     AVANCADO_RADIO_FM,
-    DETALHES_RADIO_WEB,
     MENU_CONTEXTUAL_RELOGIO,
     AJUSTE_BRILHO_NIXIE,
     STATUS_SISTEMA,
     MENU_CONTEXTUAL_FM,
     FM_LISTA_GRUPO,
     FM_EDITOR_AJUSTE,
-    FM_SELECAO_LARGURA
+    FM_SELECAO_LARGURA,
+    MENU_CONTEXTUAL_WEB,
+    INFORMACOES_REDE_WEB
 };
 
 // Origem para onde os utilitários abertos a partir do menu contextual
 // retornam. O padrão continua sendo o menu principal.
 enum class RetornoUtilitario : uint8_t {
     MENU_PRINCIPAL,
-    CONTEXTO_RELOGIO
+    CONTEXTO_RELOGIO,
+    CONFIGURACOES
 };
 
 enum class GrupoAjustesFm : uint8_t {
@@ -160,6 +162,7 @@ ItemAjusteFm itemAjusteFmEmEdicao = ItemAjusteFm::MODO_SINTONIA;
 AjustesRecepcaoRadioFm ajustesFmEmEdicao;
 int32_t valorAjusteFmAnterior = 0;
 bool erroPersistenciaFm = false;
+uint8_t indiceItemContextoWeb = 0;
 
 ConfiguracaoAlarme configuracoesAlarmes[QUANTIDADE_MAXIMA_ALARMES];
 size_t quantidadeConfiguracoesAlarmes = 0;
@@ -263,6 +266,11 @@ void processarControlesEditorAjusteFm(const LeituraControles& leitura);
 void entrarSelecaoLarguraFm();
 void apresentarSelecaoLarguraFm();
 void processarControlesSelecaoLarguraFm(const LeituraControles& leitura);
+void entrarMenuContextoWeb(uint8_t indiceInicial = 0);
+void apresentarMenuContextoWeb();
+void processarControlesMenuContextoWeb(const LeituraControles& leitura);
+void apresentarInformacoesRedeWeb();
+void processarControlesInformacoesRedeWeb(const LeituraControles& leitura);
 void entrarListaAlarmes();
 void apresentarListaAlarmes();
 void apresentarEditorAlarme();
@@ -1320,6 +1328,16 @@ void processarLeituraControles(
         return;
     }
 
+    if (modoInterface == ModoInterface::MENU_CONTEXTUAL_WEB) {
+        processarControlesMenuContextoWeb(leitura);
+        return;
+    }
+
+    if (modoInterface == ModoInterface::INFORMACOES_REDE_WEB) {
+        processarControlesInformacoesRedeWeb(leitura);
+        return;
+    }
+
     if (modoInterface == ModoInterface::STATUS_SISTEMA) {
         processarControlesStatusSistema(leitura);
         return;
@@ -1392,10 +1410,6 @@ void processarLeituraControles(
     }
 
     if (leitura.cliqueVolumeDetectado) {
-        if (modoInterface == ModoInterface::DETALHES_RADIO_WEB) {
-            configurarDetalhesRadioWeb(false);
-        }
-
         if (modoInterface == ModoInterface::SELECAO_FONTE) {
             confirmarSelecaoFonte();
         } else if (modoInterface == ModoInterface::SELECAO_RADIO) {
@@ -1423,6 +1437,7 @@ void processarLeituraControles(
 
     if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
         if (leitura.cliqueNavegacaoDetectado) {
+            retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
             entrarMenuContextoFm();
             return;
         }
@@ -1457,19 +1472,9 @@ void processarLeituraControles(
         return;
     }
 
-    if (modoInterface == ModoInterface::DETALHES_RADIO_WEB) {
-        if (leitura.cliqueNavegacaoDetectado) {
-            modoInterface = ModoInterface::REPOUSO;
-            configurarDetalhesRadioWeb(false);
-            atualizarDisplayEstadoAudio(true);
-        }
-        return;
-    }
-
     if (leitura.cliqueNavegacaoDetectado) {
         if (modoInterface == ModoInterface::REPOUSO) {
-            modoInterface = ModoInterface::DETALHES_RADIO_WEB;
-            configurarDetalhesRadioWeb(true);
+            entrarModoSelecaoRadio();
         } else {
             confirmarSelecaoRadio();
         }
@@ -1874,6 +1879,7 @@ void apresentarMenuContextoRelogio() {
 }
 
 void entrarMenuContextoRelogio(uint8_t indiceInicial) {
+    retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
     modoInterface = ModoInterface::MENU_CONTEXTUAL_RELOGIO;
     indiceItemContextoRelogio = min(
         indiceInicial,
@@ -1960,7 +1966,8 @@ void processarControlesMenuContextoRelogio(
 void cancelarMenuContextoPorInatividade() {
     if (
         modoInterface != ModoInterface::MENU_CONTEXTUAL_RELOGIO &&
-        modoInterface != ModoInterface::MENU_CONTEXTUAL_FM
+        modoInterface != ModoInterface::MENU_CONTEXTUAL_FM &&
+        modoInterface != ModoInterface::MENU_CONTEXTUAL_WEB
     ) {
         return;
     }
@@ -1968,6 +1975,26 @@ void cancelarMenuContextoPorInatividade() {
         millis() - momentoUltimaAtividadeSelecaoMs <
             TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS
     ) {
+        return;
+    }
+
+    if (modoInterface == ModoInterface::MENU_CONTEXTUAL_WEB) {
+        modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+        indiceConfiguracaoSelecionada = 4;
+        apresentarConfiguracoes();
+        Serial.println("Contexto Web fechado por inatividade.");
+        return;
+    }
+
+    if (
+        modoInterface == ModoInterface::MENU_CONTEXTUAL_FM &&
+        retornoUtilitario == RetornoUtilitario::CONFIGURACOES
+    ) {
+        retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
+        modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+        indiceConfiguracaoSelecionada = 3;
+        apresentarConfiguracoes();
+        Serial.println("Contexto FM fechado por inatividade.");
         return;
     }
 
@@ -2089,9 +2116,19 @@ void apresentarStatusSistema() {
 void processarControlesStatusSistema(
     const LeituraControles& leitura
 ) {
-    if (leitura.cliqueNavegacaoDetectado) {
-        entrarMenuContextoRelogio(4);
+    if (!leitura.cliqueNavegacaoDetectado) {
+        return;
     }
+
+    if (retornoUtilitario == RetornoUtilitario::CONFIGURACOES) {
+        retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
+        modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+        indiceConfiguracaoSelecionada = 5;
+        apresentarConfiguracoes();
+        return;
+    }
+
+    entrarMenuContextoRelogio(4);
 }
 
 void retornarDoAjusteHora() {
@@ -3119,6 +3156,13 @@ void processarControlesMenuContextoFm(
     }
 
     if (leitura.cliqueNavegacaoDetectado) {
+        if (retornoUtilitario == RetornoUtilitario::CONFIGURACOES) {
+            retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
+            modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+            indiceConfiguracaoSelecionada = 3;
+            apresentarConfiguracoes();
+            return;
+        }
         modoInterface = ModoInterface::REPOUSO;
         atualizarApresentacaoRadioFm(true);
         return;
@@ -3485,6 +3529,223 @@ void processarControlesSelecaoLarguraFm(
     entrarMenuContextoFm(1);
 }
 
+// =====================================================
+// Contexto da Rádio Web (dentro de Configurações)
+// =====================================================
+
+namespace {
+
+constexpr uint8_t QUANTIDADE_CONTEXTO_WEB = 2;
+
+bool reconexaoWebDisponivel(const InformacoesRedeWifi& rede) {
+    return
+        rede.conectado &&
+        estadoEquipamento == EstadoEquipamento::RADIO_WEB &&
+        !ativacaoRadioPendente;
+}
+
+const char* situacaoReconexaoWeb(const InformacoesRedeWifi& rede) {
+    if (!rede.ligado) {
+        return "Wi-Fi desligado";
+    }
+    if (!rede.conectado) {
+        return "Wi-Fi sem conexão";
+    }
+    if (estadoEquipamento != EstadoEquipamento::RADIO_WEB) {
+        return "Disponível com a Rádio Web ativa";
+    }
+    if (ativacaoRadioPendente) {
+        return "Aguarde a ativação atual";
+    }
+    return "Sem trocar de estação";
+}
+
+}
+
+void apresentarMenuContextoWeb() {
+    InformacoesRedeWifi rede;
+    obterInformacoesRedeWifi(rede);
+
+    DadosDisplayConfiguracoes dados;
+    dados.vista = VistaConfiguracoes::LISTA;
+    strlcpy(dados.titulo, "RÁDIO WEB", sizeof(dados.titulo));
+    strlcpy(
+        dados.indicadorTopoDireito,
+        "A: ENTRA · B: VOLTA",
+        sizeof(dados.indicadorTopoDireito)
+    );
+    dados.quantidadeItens = QUANTIDADE_CONTEXTO_WEB;
+    dados.itemSelecionado = indiceItemContextoWeb;
+
+    preencherItemConfiguracao(
+        dados.itens[0],
+        "REDE E INTERFACE",
+        "SSID, BSSID, IP, canal e sinal",
+        "ENTRAR"
+    );
+
+    const bool podeReconectar = reconexaoWebDisponivel(rede);
+    preencherItemConfiguracao(
+        dados.itens[1],
+        "RECONECTAR ESTAÇÃO ATUAL",
+        situacaoReconexaoWeb(rede),
+        podeReconectar ? "AGORA" : "INDISPONÍVEL"
+    );
+
+    mostrarConfiguracoes(dados);
+}
+
+void entrarMenuContextoWeb(uint8_t indiceInicial) {
+    modoInterface = ModoInterface::MENU_CONTEXTUAL_WEB;
+    indiceItemContextoWeb = min(
+        indiceInicial,
+        static_cast<uint8_t>(QUANTIDADE_CONTEXTO_WEB - 1)
+    );
+    momentoUltimaAtividadeSelecaoMs = millis();
+    barraVolumeVisivel = false;
+    apresentarMenuContextoWeb();
+}
+
+void processarControlesMenuContextoWeb(
+    const LeituraControles& leitura
+) {
+    const bool evento =
+        leitura.deslocamentoEncoderNavegacao != 0 ||
+        leitura.deslocamentoEncoderVolume != 0 ||
+        leitura.cliqueNavegacaoDetectado ||
+        leitura.cliqueVolumeDetectado;
+    if (evento) {
+        momentoUltimaAtividadeSelecaoMs = millis();
+    }
+
+    if (leitura.cliqueNavegacaoDetectado) {
+        modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+        indiceConfiguracaoSelecionada = 4;
+        apresentarConfiguracoes();
+        return;
+    }
+
+    if (leitura.deslocamentoEncoderNavegacao != 0) {
+        return;
+    }
+
+    if (leitura.deslocamentoEncoderVolume != 0) {
+        long novo =
+            (static_cast<long>(indiceItemContextoWeb) +
+                leitura.deslocamentoEncoderVolume) %
+            static_cast<long>(QUANTIDADE_CONTEXTO_WEB);
+        if (novo < 0) {
+            novo += QUANTIDADE_CONTEXTO_WEB;
+        }
+        indiceItemContextoWeb = static_cast<uint8_t>(novo);
+        apresentarMenuContextoWeb();
+    }
+
+    if (!leitura.cliqueVolumeDetectado) {
+        return;
+    }
+
+    if (indiceItemContextoWeb == 0) {
+        modoInterface = ModoInterface::INFORMACOES_REDE_WEB;
+        apresentarInformacoesRedeWeb();
+        return;
+    }
+
+    InformacoesRedeWifi rede;
+    obterInformacoesRedeWifi(rede);
+    if (!reconexaoWebDisponivel(rede)) {
+        // Sem conexão ou sem Rádio Web ativa não há o que reconectar. A
+        // própria lista mostra o motivo; nenhum comando é enviado.
+        apresentarMenuContextoWeb();
+        return;
+    }
+
+    modoInterface = ModoInterface::REPOUSO;
+    barraVolumeVisivel = false;
+    solicitarReproducaoRadio(indiceRadioAtual);
+}
+
+void apresentarInformacoesRedeWeb() {
+    InformacoesRedeWifi rede;
+    obterInformacoesRedeWifi(rede);
+
+    DadosDisplayConfiguracoes dados;
+    dados.vista = VistaConfiguracoes::LISTA;
+    strlcpy(dados.titulo, "REDE E INTERFACE", sizeof(dados.titulo));
+    strlcpy(
+        dados.indicadorTopoDireito,
+        "B: VOLTA",
+        sizeof(dados.indicadorTopoDireito)
+    );
+    dados.quantidadeItens = 4;
+
+    if (!rede.conectado) {
+        const char* estado = rede.ligado
+            ? "SEM CONEXÃO"
+            : "WI-FI DESLIGADO";
+        preencherItemConfiguracao(
+            dados.itens[0], "REDE", "SSID atual", estado
+        );
+        preencherItemConfiguracao(
+            dados.itens[1], "MAC DO AP", "BSSID", "-"
+        );
+        preencherItemConfiguracao(
+            dados.itens[2], "INTERFACE", "IP local", "-"
+        );
+        preencherItemConfiguracao(
+            dados.itens[3], "CANAL / SINAL", "Canal e RSSI", "-"
+        );
+    } else {
+        char endereco[24];
+        snprintf(
+            endereco,
+            sizeof(endereco),
+            "http://%s",
+            rede.ip
+        );
+        char canal[16];
+        snprintf(
+            canal,
+            sizeof(canal),
+            "Canal %ld",
+            static_cast<long>(rede.canal)
+        );
+        char sinal[16];
+        snprintf(
+            sinal,
+            sizeof(sinal),
+            "%ld dBm",
+            static_cast<long>(rede.rssi)
+        );
+        preencherItemConfiguracao(
+            dados.itens[0], "REDE", "SSID atual", rede.ssid
+        );
+        preencherItemConfiguracao(
+            dados.itens[1], "MAC DO AP", "BSSID", rede.bssid
+        );
+        preencherItemConfiguracao(
+            dados.itens[2], "INTERFACE", "IP local", endereco
+        );
+        preencherItemConfiguracao(
+            dados.itens[3], "CANAL / SINAL", canal, sinal
+        );
+    }
+
+    mostrarConfiguracoes(dados);
+}
+
+void processarControlesInformacoesRedeWeb(
+    const LeituraControles& leitura
+) {
+    if (!leitura.cliqueNavegacaoDetectado) {
+        return;
+    }
+
+    modoInterface = ModoInterface::MENU_CONTEXTUAL_WEB;
+    indiceItemContextoWeb = 0;
+    apresentarMenuContextoWeb();
+}
+
 void entrarListaConfiguracoes() {
     modoInterface = ModoInterface::LISTA_CONFIGURACOES;
     indiceConfiguracaoSelecionada = 0;
@@ -3508,25 +3769,72 @@ void apresentarConfiguracoes() {
     );
 
     if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
+        constexpr uint8_t QUANTIDADE_ITENS_CONFIGURACOES = 6;
         strlcpy(dados.titulo, "CONFIGURAÇÕES", sizeof(dados.titulo));
-        dados.quantidadeItens = 3;
-        preencherItemConfiguracao(
-            dados.itens[0],
-            "RELÓGIO",
-            "Hora manual e sincronização",
-            "ENTRAR"
+        const uint8_t inicio = inicioJanelaLista(
+            indiceConfiguracaoSelecionada,
+            QUANTIDADE_ITENS_CONFIGURACOES
         );
-        preencherItemConfiguracao(
-            dados.itens[1],
-            "TELA",
-            "Repouso e cor da interface",
-            "ENTRAR"
+        dados.quantidadeItens = min(
+            static_cast<uint8_t>(
+                QUANTIDADE_ITENS_CONFIGURACOES - inicio
+            ),
+            static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
         );
-        preencherItemConfiguracao(
-            dados.itens[2],
-            "SOM",
-            "Atenuação individual das fontes",
-            "ENTRAR"
+        for (uint8_t local = 0; local < dados.quantidadeItens; ++local) {
+            switch (inicio + local) {
+                case 0:
+                    preencherItemConfiguracao(
+                        dados.itens[local],
+                        "RELÓGIO",
+                        "Hora manual e sincronização",
+                        "ENTRAR"
+                    );
+                    break;
+                case 1:
+                    preencherItemConfiguracao(
+                        dados.itens[local],
+                        "TELA",
+                        "Repouso e cor da interface",
+                        "ENTRAR"
+                    );
+                    break;
+                case 2:
+                    preencherItemConfiguracao(
+                        dados.itens[local],
+                        "SOM",
+                        "Atenuação individual das fontes",
+                        "ENTRAR"
+                    );
+                    break;
+                case 3:
+                    preencherItemConfiguracao(
+                        dados.itens[local],
+                        "RÁDIO FM",
+                        "Mesmo modelo do contexto FM",
+                        "ENTRAR"
+                    );
+                    break;
+                case 4:
+                    preencherItemConfiguracao(
+                        dados.itens[local],
+                        "RÁDIO WEB",
+                        "Rede, interface e reconexão",
+                        "ENTRAR"
+                    );
+                    break;
+                default:
+                    preencherItemConfiguracao(
+                        dados.itens[local],
+                        "SISTEMA",
+                        "RTC, NTP, Wi-Fi e memória",
+                        "ENTRAR"
+                    );
+                    break;
+            }
+        }
+        dados.itemSelecionado = static_cast<uint8_t>(
+            indiceConfiguracaoSelecionada - inicio
         );
     } else if (modoInterface == ModoInterface::CONFIGURACOES_RELOGIO) {
         strlcpy(dados.titulo, "RELÓGIO", sizeof(dados.titulo));
@@ -3744,7 +4052,10 @@ void apresentarConfiguracoes() {
         }
     }
 
-    if (modoInterface != ModoInterface::CONFIGURACOES_RELOGIO) {
+    if (
+        modoInterface != ModoInterface::CONFIGURACOES_RELOGIO &&
+        modoInterface != ModoInterface::LISTA_CONFIGURACOES
+    ) {
         dados.itemSelecionado = indiceConfiguracaoSelecionada;
     }
     mostrarConfiguracoes(dados);
@@ -3765,8 +4076,14 @@ void processarControlesConfiguracoes(
         } else if (modoInterface == ModoInterface::CONFIGURACOES_RELOGIO ||
                    modoInterface == ModoInterface::CONFIGURACOES_TELA ||
                    modoInterface == ModoInterface::CONFIGURACOES_SOM) {
+            const uint8_t itemPai =
+                modoInterface == ModoInterface::CONFIGURACOES_RELOGIO
+                    ? 0
+                    : (modoInterface == ModoInterface::CONFIGURACOES_TELA
+                        ? 1
+                        : 2);
             modoInterface = ModoInterface::LISTA_CONFIGURACOES;
-            indiceConfiguracaoSelecionada = 0;
+            indiceConfiguracaoSelecionada = itemPai;
             apresentarConfiguracoes();
         } else {
             if (modoInterface == ModoInterface::CONFIGURAR_TEMA_TFT) {
@@ -3790,7 +4107,7 @@ void processarControlesConfiguracoes(
     if (emLista && leitura.deslocamentoEncoderVolume != 0) {
         const long quantidade =
             modoInterface == ModoInterface::LISTA_CONFIGURACOES
-                ? 3L
+                ? 6L
                 : modoInterface == ModoInterface::CONFIGURACOES_SOM
                     ? 3L
                     : modoInterface == ModoInterface::CONFIGURACOES_RELOGIO
@@ -3893,14 +4210,32 @@ void processarControlesConfiguracoes(
     }
 
     if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
-        if (indiceConfiguracaoSelecionada == 0) {
-            modoInterface = ModoInterface::CONFIGURACOES_RELOGIO;
-        } else if (indiceConfiguracaoSelecionada == 1) {
-            modoInterface = ModoInterface::CONFIGURACOES_TELA;
-        } else {
-            modoInterface = ModoInterface::CONFIGURACOES_SOM;
+        switch (indiceConfiguracaoSelecionada) {
+            case 0:
+                modoInterface = ModoInterface::CONFIGURACOES_RELOGIO;
+                indiceConfiguracaoSelecionada = 0;
+                break;
+            case 1:
+                modoInterface = ModoInterface::CONFIGURACOES_TELA;
+                indiceConfiguracaoSelecionada = 0;
+                break;
+            case 2:
+                modoInterface = ModoInterface::CONFIGURACOES_SOM;
+                indiceConfiguracaoSelecionada = 0;
+                break;
+            case 3:
+                retornoUtilitario = RetornoUtilitario::CONFIGURACOES;
+                entrarMenuContextoFm();
+                return;
+            case 4:
+                entrarMenuContextoWeb();
+                return;
+            default:
+                retornoUtilitario = RetornoUtilitario::CONFIGURACOES;
+                modoInterface = ModoInterface::STATUS_SISTEMA;
+                apresentarStatusSistema();
+                return;
         }
-        indiceConfiguracaoSelecionada = 0;
     } else if (modoInterface == ModoInterface::CONFIGURACOES_RELOGIO) {
         if (indiceConfiguracaoSelecionada == 0) {
             struct tm dataHora = {};

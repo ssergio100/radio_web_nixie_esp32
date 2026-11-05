@@ -424,6 +424,35 @@ bool wifiConectado() {
     return WiFi.status() == WL_CONNECTED;
 }
 
+bool obterInformacoesRedeWifi(InformacoesRedeWifi& informacoes) {
+    informacoes = InformacoesRedeWifi{};
+    informacoes.ligado = wifiLigado();
+    informacoes.conectado = wifiConectado();
+
+    if (!informacoes.conectado) {
+        return false;
+    }
+
+    strlcpy(
+        informacoes.ssid,
+        WiFi.SSID().c_str(),
+        sizeof(informacoes.ssid)
+    );
+    strlcpy(
+        informacoes.bssid,
+        WiFi.BSSIDstr().c_str(),
+        sizeof(informacoes.bssid)
+    );
+    strlcpy(
+        informacoes.ip,
+        WiFi.localIP().toString().c_str(),
+        sizeof(informacoes.ip)
+    );
+    informacoes.canal = WiFi.channel();
+    informacoes.rssi = WiFi.RSSI();
+    return true;
+}
+
 namespace {
 
 WebServer servidor(80);

@@ -1718,7 +1718,7 @@ namespace {
                 ? "B: CLIQUE VOLTA"
                 : selecao
                     ? "B: GIRA · CLIQUE OK"
-                    : "B: GIRA · CLIQUE DADOS",
+                    : "B: GIRA · CLIQUE LISTA",
             160,
             TOPO_RODAPE,
             TFT_LARGURA - 168,
