@@ -4819,11 +4819,37 @@ void processarControlesChime(const LeituraControles& leitura) {
     apresentarConfiguracaoChime();
 }
 
+bool interfaceEmEdicao() {
+    switch (modoInterface) {
+        case ModoInterface::AJUSTE_HORA:
+        case ModoInterface::CONFIGURAR_REPOUSO_TFT:
+        case ModoInterface::CONFIGURAR_TEMA_TFT:
+        case ModoInterface::CONFIGURAR_ATENUACAO_SOM:
+        case ModoInterface::EDITOR_ALARME:
+        case ModoInterface::DIAS_ALARME:
+        case ModoInterface::NOME_ALARME:
+        case ModoInterface::CONFIRMAR_EXCLUSAO_ALARME:
+        case ModoInterface::CONFIGURAR_CHIME:
+        case ModoInterface::AJUSTE_BRILHO_NIXIE:
+        case ModoInterface::FM_EDITOR_AJUSTE:
+            return true;
+        default:
+            return false;
+    }
+}
+
 void processarRepousoTft() {
     if (
         tftEmRepouso ||
         configuracoesUsuario.repousoTftMinutos == 0
     ) {
+        return;
+    }
+
+    if (interfaceEmEdicao()) {
+        // O editor nunca é descartado nem apagado por inatividade. Ao sair
+        // dele, o temporizador recomeça do zero.
+        momentoUltimaAtividadeTftMs = millis();
         return;
     }
 
@@ -5766,7 +5792,9 @@ void entrarEstadoRadioWeb() {
     finalizarPreviaChime();
 
     if (!sincronizarRadioAtualComCatalogo()) {
-        mostrarMensagem("Sem radios");
+        mostrarMensagem(
+            "NENHUMA RÁDIO CADASTRADA · USE A INTERFACE WEB"
+        );
         return;
     }
 
@@ -5993,7 +6021,9 @@ void processarAtivacaoRadioWeb() {
 
 void entrarModoSelecaoRadio() {
     if (!sincronizarRadioAtualComCatalogo()) {
-        mostrarMensagem("Sem radios");
+        mostrarMensagem(
+            "NENHUMA RÁDIO CADASTRADA · USE A INTERFACE WEB"
+        );
         return;
     }
 
