@@ -641,7 +641,7 @@ Preencher a cada fase concluída.
 | 04/11/2026 | 2.2 | `ebc64a4` | `cancelarSelecaoRadio`, `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`; build 2.638.639 bytes | Seletor Web: A só cancela, timeout 8 s |
 | 04/11/2026 | 2.2 | `d194d94` | `MENU_CONTEXTUAL_RELOGIO`, `apresentarStatusSistema`, `obterBrilhoNixie`; build 2.640.951 bytes | Contexto Relógio com 5 itens, editor de brilho e status real |
 | 04/11/2026 | 4.2–4.5 | `e15a511` | `MENU_CONTEXTUAL_FM`, `entrarGrupoAjustesFm`, `processarControlesEditorAjusteFm`, `entrarSelecaoLarguraFm`; build 2.645.919 bytes | Contexto FM em 5 itens, grupos, editor com prévia/confirmação e BW explícito |
-| 04/11/2026 | 2.2, 3.2, 8 | (pendente) | `MENU_CONTEXTUAL_WEB`, `apresentarInformacoesRedeWeb`, `obterInformacoesRedeWifi`; build 2.648.387 bytes | Web context, rede real, reconexão explícita e Configurações em 6 itens |
+| 04/11/2026 | 2.2, 3.2, 8 | `c56e8bb` | `MENU_CONTEXTUAL_WEB`, `apresentarInformacoesRedeWeb`, `obterInformacoesRedeWifi`; build 2.648.387 bytes | Web context, rede real, reconexão explícita e Configurações em 6 itens |
 | | | | | |
 | | | | | |
 
