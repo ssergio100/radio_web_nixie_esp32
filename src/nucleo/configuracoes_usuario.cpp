@@ -25,6 +25,16 @@ bool repousoValido(uint16_t minutos) {
     return false;
 }
 
+template <size_t N>
+bool opcaoValida(uint16_t valor, const uint16_t (&opcoes)[N]) {
+    for (uint16_t opcao : opcoes) {
+        if (opcao == valor) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool larguraFmValida(uint16_t larguraKHz) {
     size_t quantidade = 0;
     const uint16_t* larguras = largurasBandaFm(quantidade);
@@ -68,6 +78,24 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
     configuracoes.atenuacaoDfPlayerDb = limitarAtenuacao(
         preferencias.getUChar("att_df", 0)
     );
+    uint16_t intervaloProtecaoNixie = preferencias.getUShort(
+        "nx_int",
+        NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN
+    );
+    configuracoes.intervaloProtecaoNixieMin = opcaoValida(
+        intervaloProtecaoNixie,
+        OPCOES_INTERVALO_PROTECAO_NIXIE_MIN
+    ) ? intervaloProtecaoNixie
+      : NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN;
+    uint16_t duracaoProtecaoNixie = preferencias.getUShort(
+        "nx_dur",
+        NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS
+    );
+    configuracoes.duracaoProtecaoNixieMs = opcaoValida(
+        duracaoProtecaoNixie,
+        OPCOES_DURACAO_PROTECAO_NIXIE_MS
+    ) ? duracaoProtecaoNixie
+      : NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS;
 
     configuracoes.radioFm.sintoniaPorScanner =
         preferencias.getBool("fm_scan", true);
@@ -149,6 +177,14 @@ bool salvarConfiguracoesUsuario(
         "att_df",
         limitarAtenuacao(configuracoes.atenuacaoDfPlayerDb)
     ) == sizeof(uint8_t) && ok;
+    ok = preferencias.putUShort(
+        "nx_int",
+        configuracoes.intervaloProtecaoNixieMin
+    ) == sizeof(uint16_t) && ok;
+    ok = preferencias.putUShort(
+        "nx_dur",
+        configuracoes.duracaoProtecaoNixieMs
+    ) == sizeof(uint16_t) && ok;
     const AjustesRecepcaoRadioFm& fm = configuracoes.radioFm;
     ok = preferencias.putBool("fm_scan", fm.sintoniaPorScanner) ==
         sizeof(uint8_t) && ok;

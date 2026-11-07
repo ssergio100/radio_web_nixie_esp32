@@ -826,8 +826,8 @@ namespace {
     }
 
     void desenharRodapeAlarmes(const EstadoUiTftPoc& estado) {
-        const char* esquerda = "A: GIRAR · CAMPO";
-        const char* direita = "B: VALOR · CLIQUE VOLTA";
+        const char* esquerda = "A: GIRAR · NAVEGAR";
+        const char* direita = "A: ENTRAR · B: VOLTAR";
 
         switch (estado.vistaAlarmes) {
             case VistaAlarmesUiTft::LISTA:
@@ -836,11 +836,11 @@ namespace {
                 break;
             case VistaAlarmesUiTft::DIAS_PERSONALIZADOS:
                 esquerda = "A: GIRAR · MARCAR";
-                direita = "B: VOLTAR";
+                direita = "CONCLUIR · B: CANCELAR";
                 break;
             case VistaAlarmesUiTft::EDITAR_NOME:
-                esquerda = "A: POSIÇÃO · AVANÇA";
-                direita = "B: LETRA · VOLTAR";
+                esquerda = "A: POSIÇÃO · CONFIRMA";
+                direita = "B: LETRA · CANCELA";
                 break;
             case VistaAlarmesUiTft::CONFIRMAR_EXCLUSAO:
                 esquerda = "A: GIRAR · ESCOLHER";
@@ -848,10 +848,29 @@ namespace {
                 break;
             case VistaAlarmesUiTft::EDITOR:
                 break;
+            case VistaAlarmesUiTft::EDITOR_CAMPO:
+                esquerda = "A: CONFIRMAR";
+                direita = "B: GIRAR · CANCELAR";
+                break;
+            case VistaAlarmesUiTft::DATA_UNICA:
+                esquerda = "A: CAMPO · CONFIRMA";
+                direita = "B: DATA · CANCELA";
+                break;
+            case VistaAlarmesUiTft::CONFIRMAR_SAIDA:
+                esquerda = "A: ESCOLHER · CONFIRMAR";
+            direita = "B: DESCARTAR";
+                break;
+            case VistaAlarmesUiTft::AVISO_SALVO:
+                esquerda = "SALVO";
+                direita = "";
+                break;
         }
 
         if (estado.erroPersistenciaAlarme) {
-            esquerda = "ERRO AO SALVAR";
+            esquerda = estado.vistaAlarmes ==
+                    VistaAlarmesUiTft::DIAS_PERSONALIZADOS
+                ? "ESCOLHA AO MENOS 1 DIA"
+                : "NÃO FOI POSSÍVEL SALVAR";
         }
 
         desenharTexto(
@@ -1314,15 +1333,34 @@ namespace {
                     );
                 }
             }
+            bool concluirSelecionado =
+                atual.diaSelecionadoAlarme == 7;
+            desenharCartao(
+                92,
+                145,
+                136,
+                25,
+                4,
+                concluirSelecionado
+                    ? paletaAtual.primaria
+                    : paletaAtual.atenuada,
+                concluirSelecionado
+                    ? paletaAtual.superficie
+                    : paletaAtual.fundo
+            );
             desenharTexto(
-                "A gira e pressiona para marcar · B volta",
-                20,
+                "CONCLUÍDO",
+                96,
                 146,
-                280,
+                128,
                 22,
                 FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
+                concluirSelecionado
+                    ? paletaAtual.primaria
+                    : paletaAtual.atenuada,
+                concluirSelecionado
+                    ? paletaAtual.superficie
+                    : paletaAtual.fundo,
                 true
             );
             campos += 10;
@@ -1445,6 +1483,10 @@ namespace {
                     vistaMudou
                 );
             case VistaAlarmesUiTft::EDITOR:
+            case VistaAlarmesUiTft::EDITOR_CAMPO:
+            case VistaAlarmesUiTft::DATA_UNICA:
+            case VistaAlarmesUiTft::CONFIRMAR_SAIDA:
+            case VistaAlarmesUiTft::AVISO_SALVO:
                 return desenharEditorAlarme(
                     atual,
                     anterior,
@@ -3015,6 +3057,115 @@ namespace {
         return 1;
     }
 
+    uint32_t desenharAlarme(
+        const EstadoUiTftPoc& atual,
+        const EstadoUiTftPoc* anterior,
+        bool completo
+    ) {
+        uint32_t campos = 0;
+        const bool nomeMudou =
+            completo ||
+            strcmp(atual.mensagem, anterior->mensagem) != 0;
+        const bool volumeMudou =
+            completo ||
+            atual.volume != anterior->volume;
+
+        if (completo) {
+            desenharTexto(
+                "ALARME ATIVO",
+                10, 38, 300, 18,
+                FONTE_AA_PEQUENA,
+                paletaAtual.atenuada,
+                paletaAtual.fundo,
+                true
+            );
+            campos++;
+        }
+
+        if (nomeMudou) {
+            const char* nome = textoOuTraco(atual.mensagem);
+            desenharTexto(
+                nome,
+                10, 57, 300, 46,
+                maiorFonteTexto(nome, 300, 46),
+                paletaAtual.primaria,
+                paletaAtual.fundo,
+                true
+            );
+            campos++;
+        }
+
+        if (volumeMudou) {
+            char volume[20];
+            snprintf(
+                volume,
+                sizeof(volume),
+                "VOLUME %d/%d",
+                atual.volume,
+                VOLUME_MAXIMO
+            );
+            desenharTexto(
+                volume,
+                10, 112, 300, 34,
+                FONTE_AA_DESTAQUE,
+                paletaAtual.secundaria,
+                paletaAtual.fundo,
+                true
+            );
+            campos++;
+        }
+
+        if (completo) {
+            char soneca[32];
+            snprintf(
+                soneca,
+                sizeof(soneca),
+                "SONECA %u/%u MIN",
+                static_cast<unsigned>(atual.minutosSonecaAlarme),
+                static_cast<unsigned>(LIMITE_SONECA_ALARME_MINUTOS)
+            );
+            desenharTexto(
+                soneca,
+                10, 157, 300, 26,
+                FONTE_AA_NORMAL,
+                atual.minutosSonecaAlarme >=
+                        LIMITE_SONECA_ALARME_MINUTOS
+                    ? paletaAtual.atenuada
+                    : paletaAtual.primaria,
+                paletaAtual.fundo,
+                true
+            );
+            desenharTexto(
+                atual.minutosSonecaAlarme >=
+                        LIMITE_SONECA_ALARME_MINUTOS
+                    ? "A: LIMITE 30 MIN"
+                    : "A: SONECA +5 MIN",
+                8,
+                TOPO_RODAPE,
+                150,
+                TFT_ALTURA - TOPO_RODAPE,
+                FONTE_AA_PEQUENA,
+                paletaAtual.atenuada,
+                paletaAtual.superficie
+            );
+            desenharTexto(
+                "B: CANCELAR",
+                162,
+                TOPO_RODAPE,
+                TFT_LARGURA - 170,
+                TFT_ALTURA - TOPO_RODAPE,
+                FONTE_AA_PEQUENA,
+                paletaAtual.primaria,
+                paletaAtual.superficie,
+                false,
+                true
+            );
+            campos += 3;
+        }
+
+        return campos;
+    }
+
     uint32_t desenharConfiguracaoWifi(
         const EstadoUiTftPoc& atual,
         const EstadoUiTftPoc* anterior,
@@ -3251,8 +3402,10 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
                 completo
             );
             break;
-        case TelaUiTftPoc::MENSAGEM:
         case TelaUiTftPoc::ALARME:
+            campos += desenharAlarme(estado, &estadoAnterior, completo);
+            break;
+        case TelaUiTftPoc::MENSAGEM:
             campos += desenharMensagem(estado, &estadoAnterior, completo);
             break;
         case TelaUiTftPoc::CONFIGURACAO_WIFI:

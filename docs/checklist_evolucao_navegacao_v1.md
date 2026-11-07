@@ -88,7 +88,7 @@ Regras:
 - [x] Não criar aceleração de giro nesta versão. Evidência: `disableAcceleration()` em `iniciarRotacaoEncoder`.
 - [ ] Somar giro rápido somente enquanto o mesmo estado permanecer ativo.
 - [ ] Invalidar deltas pendentes ao mudar de estado, exceto nas regras específicas de inicialização do receptor FM.
-- [x] Ignorar pressões longas (`>= 2 s`) e não disparar clique ao soltar. Evidência: `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` e `EventoBotao::PRESSAO_LONGA`.
+- [x] Tratar pressão longa de A (`>= 3 s`) sem disparar clique ao soltar. No repouso, acorda o TFT; desligado, religa; com TFT aceso, desliga. Evidência: `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` e `EventoBotao::PRESSAO_LONGA`.
 - [ ] Garantir no máximo **uma transição lógica por evento físico**.
 
 ### 1.2 Prioridade e consumo de eventos
@@ -390,10 +390,11 @@ Regras:
 
 - [ ] Sobreposição prioritária em tela cheia com `ALARME`, nome, hora, fonte e `VOLUME n/21`.
 - [ ] `A_ROTATE` ajusta somente o volume desse alarme.
-- [ ] `A_CLICK` ou `B_CLICK` encerra.
+- [x] `A_CLICK` silencia e agenda soneca em passos de 5 min, com total máximo de 30 min.
+- [x] `B_CLICK` cancela o alarme e a soneca pendente e volta ao Relógio.
 - [ ] `B_ROTATE` não faz nada e não encerra.
-- [ ] Não implementar soneca.
-- [ ] Ao cessar, retornar à tela principal da fonte anterior.
+- [x] A tela mostra nome, volume, soneca acumulada e ações A/B.
+- [x] Soneca e cancelamento retornam ao modo Relógio.
 - [ ] Não reabrir edição antiga.
 - [ ] Não alterar permanentemente volume geral nem fonte favorita.
 - [ ] Respeitar a duração configurada.
@@ -544,7 +545,8 @@ Regras:
 | NAV-24 | Escolher FM/Web em alarme | Usa última frequência/estação, sem seletor novo | `[ ]` |
 | NAV-25 | Disparar alarme em menu/TFT apagado | Alarme toca e mostra sobreposição | `[ ]` |
 | NAV-26 | Girar A durante alarme | Ajusta volume; não encerra | `[ ]` |
-| NAV-27 | Clicar A/B durante alarme | Encerra e restaura fonte anterior | `[ ]` |
+| NAV-27 | Clicar A durante alarme | Silencia, soma 5 min de soneca e volta ao Relógio | `[x]` |
+| NAV-27B | Clicar B durante alarme | Cancela a cadeia e volta ao Relógio | `[x]` |
 | NAV-28 | Girar durante chime | Silencia chime sem navegar no mesmo evento | `[ ]` |
 | NAV-29 | Cancelar prévia de cor | Tema antigo reaparece completamente | `[ ]` |
 | NAV-30 | Cancelar editor de atenuação | Valor efetivo anterior preservado | `[ ]` |
@@ -554,7 +556,7 @@ Regras:
 | NAV-34 | B gira com TFT apagado no Web | Acorda e faz pré-seleção exatamente uma vez | `[ ]` |
 | NAV-35 | Alterar fonte durante scan/conexão | Sem telas tardias nem comandos na fonte antiga | `[ ]` |
 | NAV-36 | Lista Web sem estações | Informa ausência e mantém navegação funcional | `[ ]` |
-| NAV-37 | Long press de 2 s | Não aciona clique ao pressionar nem ao soltar | `[ ]` |
+| NAV-37 | Long press A de 3 s | Acorda repouso ou alterna desligado/Relógio sem clique residual | `[x]` |
 | NAV-38 | Percorrer menus 5 min | Sem flicker excessivo, deadlock, perda de estado ou uso irregular de heap | `[ ]` |
 
 ---

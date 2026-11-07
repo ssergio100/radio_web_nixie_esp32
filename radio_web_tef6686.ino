@@ -32,6 +32,7 @@
 #include "src/nucleo/configuracoes_usuario.h"
 
 enum class EstadoEquipamento {
+    DESLIGADO,
     RADIO_WEB,
     RADIO_FM,
     RELOGIO
@@ -43,8 +44,12 @@ enum class ModoInterface {
     SELECAO_FONTE,
     LISTA_ALARMES,
     EDITOR_ALARME,
+    EDITOR_CAMPO_ALARME,
     DIAS_ALARME,
+    DATA_ALARME,
     NOME_ALARME,
+    CONFIRMAR_SAIDA_ALARME,
+    AVISO_ALARME_SALVO,
     CONFIRMAR_EXCLUSAO_ALARME,
     LISTA_CHIME,
     CONFIGURAR_CHIME,
@@ -124,7 +129,6 @@ enum class CampoConfiguracaoChime : uint8_t {
 
 enum class CampoEditorAlarme : uint8_t {
     HORA,
-    MINUTO,
     REPETICAO,
     FONTE,
     ARQUIVO_DFPLAYER,
@@ -168,8 +172,14 @@ ConfiguracaoAlarme configuracoesAlarmes[QUANTIDADE_MAXIMA_ALARMES];
 size_t quantidadeConfiguracoesAlarmes = 0;
 size_t indiceAlarmeSelecionado = 0;
 ConfiguracaoAlarme alarmeEmEdicao;
+ConfiguracaoAlarme alarmeAntesEdicao;
+ConfiguracaoAlarme alarmeCampoEmEdicao;
 uint8_t indiceCampoAlarme = 0;
 uint8_t diaAlarmeSelecionado = 1;
+uint8_t subcampoAlarmeSelecionado = 0;
+uint8_t opcaoRepeticaoAlarme = 0;
+uint8_t opcaoSaidaAlarme = 2;
+uint32_t momentoAvisoAlarmeSalvoMs = 0;
 bool confirmarExclusaoAlarme = false;
 bool erroPersistenciaAlarme = false;
 bool alarmeNovoEmEdicao = false;
@@ -192,6 +202,7 @@ uint8_t indiceLarguraRadioFm = 0;
 uint8_t indiceAvancadoRadioFm = 0;
 unsigned long momentoUltimaAtividadeTftMs = 0;
 bool tftEmRepouso = false;
+bool sistemaDesligado = false;
 
 int volumeAtual = VOLUME_PADRAO;
 
@@ -220,6 +231,10 @@ unsigned long inicioAlarmeAtualMs = 0;
 unsigned long inicioPreparacaoFonteAlarmeMs = 0;
 unsigned long proximaTentativaAudioAlarmeMs = 0;
 unsigned long inicioPowerDownAlarmeFmMs = 0;
+bool sonecaAlarmeAgendada = false;
+uint8_t minutosSonecaAlarme = 0;
+unsigned long momentoDisparoSonecaMs = 0;
+DisparoAlarme alarmeEmSoneca;
 
 bool chimeEmExecucao = false;
 ConfiguracaoChime configuracaoChimeEmEdicao;
@@ -285,6 +300,12 @@ void processarControlesConfiguracoes(const LeituraControles& leitura);
 void processarControlesAjustesRadioFm(const LeituraControles& leitura);
 void apresentarAjustesRadioFm();
 void processarRepousoTft();
+void acordarTftDoRepouso();
+void processarSistemaDesligado(const LeituraControles& leitura);
+void colocarFontesSistemaEmStandby();
+void alternarDesligamentoSistema();
+void desligarSistemaMantendoRelogioNixie();
+void religarSistemaNoRelogio();
 void entrarEstadoRelogio();
 void entrarEstadoRadioWeb();
 void entrarEstadoRadioFm();
@@ -327,7 +348,12 @@ void ativarFonteRadioFmAlarme();
 void usarSomPadraoAposFalhaRadioFm();
 void iniciarCicloAudioAlarme();
 void processarExecucaoAlarme();
-void finalizarExecucaoAlarme(bool interrompidoPeloUsuario);
+void agendarSonecaAlarme();
+void cancelarCadeiaSonecaAlarme();
+void finalizarExecucaoAlarme(
+    bool interrompidoPeloUsuario,
+    bool voltarAoRelogio
+);
 
 // =====================================================
 // Setup
@@ -385,6 +411,10 @@ void setup() {
     iniciarSensorClima();
     configurarSincronizacaoAutomaticaRelogio(
         configuracoesUsuario.sincronizacaoAutomatica
+    );
+    configurarProtecaoCatodosNixie(
+        configuracoesUsuario.intervaloProtecaoNixieMin,
+        configuracoesUsuario.duracaoProtecaoNixieMs
     );
     iniciarNixies();
 
@@ -445,6 +475,28 @@ void loop() {
     LeituraControles leituraControles =
         lerControles();
 
+    if (
+        leituraControles.pressaoLongaVolumeDetectada &&
+        tftEmRepouso &&
+        !sistemaDesligado
+    ) {
+        // O repouso automático apaga somente o TFT. Nesse estado, a pressão
+        // longa deve acordar a interface, não transformar o repouso em
+        // desligamento lógico e obrigar o usuário a pressionar novamente.
+        acordarTftDoRepouso();
+        return;
+    }
+
+    if (leituraControles.pressaoLongaVolumeDetectada) {
+        alternarDesligamentoSistema();
+        return;
+    }
+
+    if (sistemaDesligado) {
+        processarSistemaDesligado(leituraControles);
+        return;
+    }
+
     const bool houveAtividadeInterface =
         leituraControles.deslocamentoEncoderVolume != 0 ||
         leituraControles.deslocamentoEncoderNavegacao != 0 ||
@@ -484,14 +536,19 @@ void loop() {
     processarRepousoTft();
 
     if (alarmeEmExecucao) {
-        const bool usuarioInterrompeu =
-            leituraControles.deslocamentoEncoderVolume != 0 ||
-            leituraControles.deslocamentoEncoderNavegacao != 0 ||
-            leituraControles.cliqueVolumeDetectado ||
-            leituraControles.cliqueNavegacaoDetectado;
-        if (usuarioInterrompeu) {
-            finalizarExecucaoAlarme(true);
+        if (leituraControles.cliqueNavegacaoDetectado) {
+            cancelarCadeiaSonecaAlarme();
+            finalizarExecucaoAlarme(true, true);
+        } else if (leituraControles.cliqueVolumeDetectado) {
+            agendarSonecaAlarme();
         } else {
+            if (leituraControles.deslocamentoEncoderVolume != 0) {
+                processarAjusteVolume(
+                    leituraControles.deslocamentoEncoderVolume
+                );
+            }
+            // O giro do encoder B é deliberadamente ignorado enquanto o
+            // alarme toca. Apenas o giro de A regula o volume.
             processarExecucaoAlarme();
         }
 
@@ -562,11 +619,27 @@ void loop() {
 void processarAgendamentoAlarmes() {
     DisparoAlarme disparo;
 
-    if (!verificarDisparoAlarme(disparo)) {
+    if (verificarDisparoAlarme(disparo)) {
+        cancelarCadeiaSonecaAlarme();
+        iniciarExecucaoAlarme(disparo);
         return;
     }
 
+    if (
+        !sonecaAlarmeAgendada ||
+        static_cast<int32_t>(millis() - momentoDisparoSonecaMs) < 0
+    ) {
+        return;
+    }
+
+    sonecaAlarmeAgendada = false;
+    disparo = alarmeEmSoneca;
     iniciarExecucaoAlarme(disparo);
+    Serial.printf(
+        "Soneca concluida: alarme %lu retomado apos %u minuto(s).\n",
+        static_cast<unsigned long>(disparo.id),
+        static_cast<unsigned>(minutosSonecaAlarme)
+    );
 }
 
 void processarChimeHorario() {
@@ -654,6 +727,12 @@ void finalizarChimeHorario() {
         );
     }
     pararDfPlayer();
+    if (
+        estadoEquipamento == EstadoEquipamento::DESLIGADO ||
+        estadoEquipamento == EstadoEquipamento::RELOGIO
+    ) {
+        configurarSaidaAudioStandby();
+    }
     chimeEmExecucao = false;
     Serial.println("CHIME DEBUG coordenador: chime finalizado.");
 }
@@ -759,11 +838,16 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
 
     modoInterface = ModoInterface::REPOUSO;
     barraVolumeVisivel = false;
+    if (tftEmRepouso) {
+        tftEmRepouso = false;
+        configurarTftLigado(true);
+    }
 
     prepararFonteAlarme();
     mostrarAlarme(
         alarmeAtual.nome,
-        alarmeAtual.volume
+        alarmeAtual.volume,
+        minutosSonecaAlarme
     );
 
     Serial.printf(
@@ -1034,7 +1118,8 @@ void processarExecucaoAlarme() {
         MILISSEGUNDOS_POR_MINUTO;
 
     if (agoraMs - inicioAlarmeAtualMs >= duracaoMaximaMs) {
-        finalizarExecucaoAlarme(false);
+        cancelarCadeiaSonecaAlarme();
+        finalizarExecucaoAlarme(false, false);
         return;
     }
 
@@ -1226,7 +1311,51 @@ void processarExecucaoAlarme() {
     }
 }
 
-void finalizarExecucaoAlarme(bool interrompidoPeloUsuario) {
+void cancelarCadeiaSonecaAlarme() {
+    sonecaAlarmeAgendada = false;
+    minutosSonecaAlarme = 0;
+    momentoDisparoSonecaMs = 0;
+    alarmeEmSoneca = DisparoAlarme{};
+}
+
+void agendarSonecaAlarme() {
+    if (!alarmeEmExecucao) {
+        return;
+    }
+
+    if (minutosSonecaAlarme >= LIMITE_SONECA_ALARME_MINUTOS) {
+        Serial.println(
+            "Soneca ignorada: limite acumulado de 30 minutos atingido."
+        );
+        return;
+    }
+
+    minutosSonecaAlarme = min(
+        static_cast<uint8_t>(
+            minutosSonecaAlarme + INCREMENTO_SONECA_ALARME_MINUTOS
+        ),
+        static_cast<uint8_t>(LIMITE_SONECA_ALARME_MINUTOS)
+    );
+    alarmeEmSoneca = alarmeAtual;
+    momentoDisparoSonecaMs =
+        millis() +
+        static_cast<unsigned long>(INCREMENTO_SONECA_ALARME_MINUTOS) *
+            60000UL;
+    sonecaAlarmeAgendada = true;
+
+    Serial.printf(
+        "Soneca agendada: alarme %lu, total acumulado %u/%u minuto(s).\n",
+        static_cast<unsigned long>(alarmeEmSoneca.id),
+        static_cast<unsigned>(minutosSonecaAlarme),
+        static_cast<unsigned>(LIMITE_SONECA_ALARME_MINUTOS)
+    );
+    finalizarExecucaoAlarme(true, true);
+}
+
+void finalizarExecucaoAlarme(
+    bool interrompidoPeloUsuario,
+    bool voltarAoRelogio
+) {
     if (!alarmeEmExecucao) {
         return;
     }
@@ -1239,7 +1368,7 @@ void finalizarExecucaoAlarme(bool interrompidoPeloUsuario) {
         "Alarme finalizado: %s (%s).\n",
         alarmeAtual.nome.c_str(),
         interrompidoPeloUsuario
-            ? "clique no encoder de radios"
+            ? (sonecaAlarmeAgendada ? "soneca" : "cancelado pelo usuario")
             : "limite de tempo"
     );
 
@@ -1259,11 +1388,28 @@ void finalizarExecucaoAlarme(bool interrompidoPeloUsuario) {
         alterarVolumeAudio(volumeAtual);
     }
 
-    estadoEquipamento = estadoAntesDoAlarme;
     modoInterface = ModoInterface::REPOUSO;
     barraVolumeVisivel = false;
 
+    if (voltarAoRelogio) {
+        sistemaDesligado = false;
+        estadoEquipamento = EstadoEquipamento::RELOGIO;
+        tftEmRepouso = false;
+        momentoUltimaAtividadeTftMs = millis();
+        configurarTftLigado(true);
+        entrarEstadoRelogio();
+        return;
+    }
+
+    estadoEquipamento = estadoAntesDoAlarme;
+
     switch (estadoAntesDoAlarme) {
+        case EstadoEquipamento::DESLIGADO:
+            colocarFontesSistemaEmStandby();
+            estadoEquipamento = EstadoEquipamento::DESLIGADO;
+            apagarIndicadorLed();
+            break;
+
         case EstadoEquipamento::RADIO_WEB:
             // Reutiliza a mesma transição assíncrona da interface. Assim a
             // restauração depois de um alarme nunca prende os encoders em uma
@@ -1382,8 +1528,12 @@ void processarLeituraControles(
     if (
         modoInterface == ModoInterface::LISTA_ALARMES ||
         modoInterface == ModoInterface::EDITOR_ALARME ||
+        modoInterface == ModoInterface::EDITOR_CAMPO_ALARME ||
         modoInterface == ModoInterface::DIAS_ALARME ||
+        modoInterface == ModoInterface::DATA_ALARME ||
         modoInterface == ModoInterface::NOME_ALARME ||
+        modoInterface == ModoInterface::CONFIRMAR_SAIDA_ALARME ||
+        modoInterface == ModoInterface::AVISO_ALARME_SALVO ||
         modoInterface == ModoInterface::CONFIRMAR_EXCLUSAO_ALARME
     ) {
         processarControlesAlarmes(leitura);
@@ -1504,6 +1654,61 @@ void processarLeituraControles(
 // Seleção da fonte pelo encoder de volume
 // =====================================================
 
+namespace {
+
+constexpr uint8_t LINHA_FIXA_SELECAO_LISTA = 1;
+
+uint8_t quantidadeLinhasListaFixa(size_t total) {
+    if (total == 0) {
+        return 0;
+    }
+    if (total == 1) {
+        // A primeira linha permanece vazia para conservar o foco visual na
+        // segunda linha mesmo em listas com um único item.
+        return 2;
+    }
+    return static_cast<uint8_t>(
+        total < MAXIMO_ITENS_ALARMES_VISIVEIS
+            ? total
+            : MAXIMO_ITENS_ALARMES_VISIVEIS
+    );
+}
+
+bool obterIndiceLinhaListaFixa(
+    size_t selecionado,
+    size_t total,
+    uint8_t linha,
+    size_t& indice
+) {
+    if (total == 0) {
+        return false;
+    }
+    if (total == 1) {
+        if (linha != LINHA_FIXA_SELECAO_LISTA) {
+            return false;
+        }
+        indice = 0;
+        return true;
+    }
+
+    long calculado = (
+        static_cast<long>(selecionado) +
+        static_cast<long>(linha) -
+        static_cast<long>(LINHA_FIXA_SELECAO_LISTA)
+    ) % static_cast<long>(total);
+    if (calculado < 0) {
+        calculado += static_cast<long>(total);
+    }
+    indice = static_cast<size_t>(calculado);
+    return true;
+}
+
+bool alternarBooleanoPorDetentes(bool valor, long detentes) {
+    return detentes % 2 == 0 ? valor : !valor;
+}
+
+}
+
 const char* obterNomeItemMenuPrincipal(ItemMenuPrincipal item) {
     switch (item) {
         case ItemMenuPrincipal::RELOGIO:
@@ -1525,6 +1730,7 @@ const char* obterNomeItemMenuPrincipal(ItemMenuPrincipal item) {
 
 ItemMenuPrincipal obterItemMenuDoEstadoAtual() {
     switch (estadoEquipamento) {
+        case EstadoEquipamento::DESLIGADO:
         case EstadoEquipamento::RELOGIO:
             return ItemMenuPrincipal::RELOGIO;
         case EstadoEquipamento::RADIO_FM:
@@ -1565,13 +1771,6 @@ void apresentarMenuPrincipal() {
     const uint8_t selecionado =
         indiceItemMenuPrincipal(itemMenuPrincipalEmSelecao);
 
-    uint8_t inicio = 0;
-    if (selecionado >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-        inicio = static_cast<uint8_t>(
-            selecionado - MAXIMO_ITENS_ALARMES_VISIVEIS + 1
-        );
-    }
-
     DadosDisplayConfiguracoes dados;
     dados.vista = VistaConfiguracoes::LISTA;
     snprintf(
@@ -1582,31 +1781,35 @@ void apresentarMenuPrincipal() {
         static_cast<unsigned>(QUANTIDADE_MENU_PRINCIPAL)
     );
 
-    dados.quantidadeItens = min(
-        static_cast<uint8_t>(
-            QUANTIDADE_MENU_PRINCIPAL - inicio
-        ),
-        static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
+    dados.quantidadeItens = quantidadeLinhasListaFixa(
+        QUANTIDADE_MENU_PRINCIPAL
     );
-    dados.itemSelecionado = static_cast<uint8_t>(
-        selecionado - inicio
-    );
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
 
     const ItemMenuPrincipal itemAtual =
         obterItemMenuDoEstadoAtual();
-    for (uint8_t indice = 0; indice < dados.quantidadeItens; ++indice) {
+    for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                selecionado,
+                QUANTIDADE_MENU_PRINCIPAL,
+                linha,
+                indice
+            )) {
+            continue;
+        }
         const ItemMenuPrincipal item =
-            ORDEM_MENU_PRINCIPAL[inicio + indice];
+            ORDEM_MENU_PRINCIPAL[indice];
         strlcpy(
-            dados.itens[indice].titulo,
+            dados.itens[linha].titulo,
             obterNomeItemMenuPrincipal(item),
-            sizeof(dados.itens[indice].titulo)
+            sizeof(dados.itens[linha].titulo)
         );
         if (item == itemAtual) {
             strlcpy(
-                dados.itens[indice].subtitulo,
+                dados.itens[linha].subtitulo,
                 "FONTE ATUAL",
-                sizeof(dados.itens[indice].subtitulo)
+                sizeof(dados.itens[linha].subtitulo)
             );
         }
     }
@@ -1686,6 +1889,7 @@ void confirmarSelecaoFonte() {
         !ativacaoRadioFmPendente
     ) {
         switch (estadoEquipamento) {
+            case EstadoEquipamento::DESLIGADO:
             case EstadoEquipamento::RELOGIO:
                 mostrarTelaRelogio();
                 break;
@@ -1722,6 +1926,7 @@ void cancelarSelecaoFonte() {
     barraVolumeVisivel = false;
 
     switch (estadoEquipamento) {
+        case EstadoEquipamento::DESLIGADO:
         case EstadoEquipamento::RELOGIO:
             mostrarTelaRelogio();
             break;
@@ -1787,14 +1992,6 @@ void preencherItemContextoRelogio(
 }
 
 void apresentarMenuContextoRelogio() {
-    uint8_t inicio = 0;
-    if (indiceItemContextoRelogio >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-        inicio = static_cast<uint8_t>(
-            indiceItemContextoRelogio -
-            MAXIMO_ITENS_ALARMES_VISIVEIS + 1
-        );
-    }
-
     DadosDisplayConfiguracoes dados;
     dados.vista = VistaConfiguracoes::LISTA;
     snprintf(
@@ -1810,23 +2007,27 @@ void apresentarMenuContextoRelogio() {
         sizeof(dados.indicadorTopoDireito)
     );
 
-    dados.quantidadeItens = min(
-        static_cast<uint8_t>(
-            QUANTIDADE_CONTEXTO_RELOGIO - inicio
-        ),
-        static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
+    dados.quantidadeItens = quantidadeLinhasListaFixa(
+        QUANTIDADE_CONTEXTO_RELOGIO
     );
-    dados.itemSelecionado = static_cast<uint8_t>(
-        indiceItemContextoRelogio - inicio
-    );
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
 
-    for (uint8_t indice = 0; indice < dados.quantidadeItens; ++indice) {
+    for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                indiceItemContextoRelogio,
+                QUANTIDADE_CONTEXTO_RELOGIO,
+                linha,
+                indice
+            )) {
+            continue;
+        }
         const ItemContextoRelogio item =
-            ORDEM_CONTEXTO_RELOGIO[inicio + indice];
+            ORDEM_CONTEXTO_RELOGIO[indice];
         switch (item) {
             case ItemContextoRelogio::AJUSTAR_HORA:
                 preencherItemContextoRelogio(
-                    dados.itens[indice],
+                    dados.itens[linha],
                     "AJUSTAR HORA",
                     "Hora manual sem alterar a data",
                     "ENTRAR"
@@ -1834,7 +2035,7 @@ void apresentarMenuContextoRelogio() {
                 break;
             case ItemContextoRelogio::ALARMES:
                 preencherItemContextoRelogio(
-                    dados.itens[indice],
+                    dados.itens[linha],
                     "ALARMES",
                     "Lista, criação e edição",
                     "ENTRAR"
@@ -1842,7 +2043,7 @@ void apresentarMenuContextoRelogio() {
                 break;
             case ItemContextoRelogio::CHIME:
                 preencherItemContextoRelogio(
-                    dados.itens[indice],
+                    dados.itens[linha],
                     "CHIME",
                     "Toques automáticos",
                     "ENTRAR"
@@ -1857,7 +2058,7 @@ void apresentarMenuContextoRelogio() {
                     static_cast<unsigned>(obterBrilhoNixie())
                 );
                 preencherItemContextoRelogio(
-                    dados.itens[indice],
+                    dados.itens[linha],
                     "BRILHO NIXIES",
                     "Nível volátil; 0 apaga as válvulas",
                     valor
@@ -1866,7 +2067,7 @@ void apresentarMenuContextoRelogio() {
             }
             case ItemContextoRelogio::STATUS_SISTEMA:
                 preencherItemContextoRelogio(
-                    dados.itens[indice],
+                    dados.itens[linha],
                     "STATUS DO SISTEMA",
                     "RTC, NTP, Wi-Fi e memória",
                     "ENTRAR"
@@ -2162,24 +2363,6 @@ void preencherItemConfiguracao(
     const char* valor
 );
 
-uint8_t inicioJanelaLista(uint8_t selecionado, uint8_t total) {
-    uint8_t inicio = 0;
-    if (selecionado >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-        inicio = static_cast<uint8_t>(
-            selecionado - MAXIMO_ITENS_ALARMES_VISIVEIS + 1
-        );
-    }
-    if (
-        total > MAXIMO_ITENS_ALARMES_VISIVEIS &&
-        inicio + MAXIMO_ITENS_ALARMES_VISIVEIS > total
-    ) {
-        inicio = static_cast<uint8_t>(
-            total - MAXIMO_ITENS_ALARMES_VISIVEIS
-        );
-    }
-    return inicio;
-}
-
 void formatarTempoNixie(
     uint32_t microssegundos,
     char* destino,
@@ -2245,6 +2428,54 @@ uint8_t indiceOpcaoRepouso(uint16_t minutos) {
     return 6;
 }
 
+uint16_t deslocarOpcaoCircular(
+    uint16_t valorAtual,
+    long deslocamento,
+    const uint16_t* opcoes,
+    size_t quantidade,
+    size_t indicePadrao
+) {
+    size_t indiceAtual = indicePadrao;
+    for (size_t indice = 0; indice < quantidade; ++indice) {
+        if (opcoes[indice] == valorAtual) {
+            indiceAtual = indice;
+            break;
+        }
+    }
+    long novoIndice =
+        (static_cast<long>(indiceAtual) + deslocamento) %
+        static_cast<long>(quantidade);
+    if (novoIndice < 0) {
+        novoIndice += static_cast<long>(quantidade);
+    }
+    return opcoes[novoIndice];
+}
+
+void formatarIntervaloProtecaoNixie(
+    uint16_t minutos,
+    char* destino,
+    size_t tamanho
+) {
+    if (minutos == 0) {
+        strlcpy(destino, "DESLIGADA", tamanho);
+    } else {
+        snprintf(destino, tamanho, "%u MIN", minutos);
+    }
+}
+
+void formatarDuracaoProtecaoNixie(
+    uint16_t milissegundos,
+    char* destino,
+    size_t tamanho
+) {
+    snprintf(
+        destino,
+        tamanho,
+        "%u s",
+        static_cast<unsigned>(milissegundos / 1000U)
+    );
+}
+
 void preencherItemConfiguracao(
     ItemListaAlarmesDisplay& item,
     const char* titulo,
@@ -2285,16 +2516,18 @@ void apresentarAjustesRadioFm() {
         const uint16_t* larguras = largurasBandaFm(quantidadeLarguras);
         const uint8_t total =
             static_cast<uint8_t>(quantidadeLarguras);
-        const uint8_t inicio = inicioJanelaLista(
-            indiceLarguraRadioFm,
-            total
-        );
-        for (
-            uint8_t indice = inicio;
-            indice < total &&
-                dados.quantidadeItens < MAXIMO_ITENS_ALARMES_VISIVEIS;
-            ++indice
-        ) {
+        dados.quantidadeItens = quantidadeLinhasListaFixa(total);
+        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
+        for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
+            size_t indice = 0;
+            if (!obterIndiceLinhaListaFixa(
+                    indiceLarguraRadioFm,
+                    total,
+                    linha,
+                    indice
+                )) {
+                continue;
+            }
             char titulo[24];
             if (larguras[indice] == 0) {
                 strlcpy(titulo, "AUTOMÁTICA", sizeof(titulo));
@@ -2307,13 +2540,12 @@ void apresentarAjustesRadioFm() {
                 );
             }
             preencherItemConfiguracao(
-                dados.itens[dados.quantidadeItens++],
+                dados.itens[linha],
                 titulo,
                 "Filtro de canal do TEF6686",
                 indice == indiceLarguraRadioFm ? "ATIVA" : ""
             );
         }
-        dados.itemSelecionado = indiceLarguraRadioFm - inicio;
         mostrarConfiguracoes(dados);
         return;
     }
@@ -2325,23 +2557,26 @@ void apresentarAjustesRadioFm() {
             "A: ITEM · B: AJUSTA/VOLTA",
             sizeof(dados.indicadorTopoDireito)
         );
-        const uint8_t inicio = inicioJanelaLista(
-            indiceAvancadoRadioFm,
+        dados.quantidadeItens = quantidadeLinhasListaFixa(
             QUANTIDADE_AJUSTES_AVANCADOS_RADIO_FM
         );
-        for (
-            uint8_t indice = inicio;
-            indice < QUANTIDADE_AJUSTES_AVANCADOS_RADIO_FM &&
-                dados.quantidadeItens < MAXIMO_ITENS_ALARMES_VISIVEIS;
-            ++indice
-        ) {
+        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
+        for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
+            size_t indice = 0;
+            if (!obterIndiceLinhaListaFixa(
+                    indiceAvancadoRadioFm,
+                    QUANTIDADE_AJUSTES_AVANCADOS_RADIO_FM,
+                    linha,
+                    indice
+                )) {
+                continue;
+            }
             preencherAjusteAvancadoRadioFm(
                 indice,
                 configuracoesUsuario.radioFm,
-                dados.itens[dados.quantidadeItens++]
+                dados.itens[linha]
             );
         }
-        dados.itemSelecionado = indiceAvancadoRadioFm - inicio;
         mostrarConfiguracoes(dados);
         return;
     }
@@ -2352,23 +2587,26 @@ void apresentarAjustesRadioFm() {
         "A: ITEM · B: AJUSTA/VOLTA",
         sizeof(dados.indicadorTopoDireito)
     );
-    const uint8_t inicio = inicioJanelaLista(
-        indiceAjusteRadioFm,
+    dados.quantidadeItens = quantidadeLinhasListaFixa(
         QUANTIDADE_AJUSTES_RADIO_FM
     );
-    for (
-        uint8_t indice = inicio;
-        indice < QUANTIDADE_AJUSTES_RADIO_FM &&
-            dados.quantidadeItens < MAXIMO_ITENS_ALARMES_VISIVEIS;
-        ++indice
-    ) {
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
+    for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                indiceAjusteRadioFm,
+                QUANTIDADE_AJUSTES_RADIO_FM,
+                linha,
+                indice
+            )) {
+            continue;
+        }
         preencherAjustePrincipalRadioFm(
             indice,
             configuracoesUsuario.radioFm,
-            dados.itens[dados.quantidadeItens++]
+            dados.itens[linha]
         );
     }
-    dados.itemSelecionado = indiceAjusteRadioFm - inicio;
     mostrarConfiguracoes(dados);
 }
 
@@ -2439,34 +2677,57 @@ void processarControlesAjustesRadioFm(
             switch (indiceAjusteRadioFm) {
                 case 0:
                     configuracoesUsuario.radioFm.sintoniaPorScanner =
-                        deslocamento < 0;
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm
+                                .sintoniaPorScanner,
+                            deslocamento
+                        );
                     aplicarDriver = false;
                     break;
                 case 2:
                     ajuste = AjusteRadioFm::STEREO_AUTOMATICO;
                     configuracoesUsuario.radioFm.stereoAutomatico =
-                        deslocamento > 0;
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm
+                                .stereoAutomatico,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.stereoAutomatico;
                     break;
                 case 3:
                     ajuste = AjusteRadioFm::MULTIPATH;
-                    configuracoesUsuario.radioFm.multipath = deslocamento > 0;
+                    configuracoesUsuario.radioFm.multipath =
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm.multipath,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.multipath;
                     break;
                 case 4:
                     ajuste = AjusteRadioFm::NOISE_BLANKER;
                     configuracoesUsuario.radioFm.noiseBlanker =
-                        deslocamento > 0;
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm.noiseBlanker,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.noiseBlanker;
                     break;
                 case 5:
                     ajuste = AjusteRadioFm::SOFTMUTE;
-                    configuracoesUsuario.radioFm.softmute = deslocamento > 0;
+                    configuracoesUsuario.radioFm.softmute =
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm.softmute,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.softmute;
                     break;
                 case 6:
                     ajuste = AjusteRadioFm::HIGHCUT;
-                    configuracoesUsuario.radioFm.highcut = deslocamento > 0;
+                    configuracoesUsuario.radioFm.highcut =
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm.highcut,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.highcut;
                     break;
                 case 7:
@@ -2492,19 +2753,31 @@ void processarControlesAjustesRadioFm(
                     break;
                 case 8:
                     ajuste = AjusteRadioFm::RDS;
-                    configuracoesUsuario.radioFm.rds = deslocamento > 0;
+                    configuracoesUsuario.radioFm.rds =
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm.rds,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.rds;
                     break;
                 case 9:
                     ajuste = AjusteRadioFm::CHANNEL_EQUALIZER;
                     configuracoesUsuario.radioFm.channelEqualizer =
-                        deslocamento > 0;
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm
+                                .channelEqualizer,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.channelEqualizer;
                     break;
                 case 10:
                     ajuste = AjusteRadioFm::DEEMPHASIS;
                     configuracoesUsuario.radioFm.deemphasisUs =
-                        deslocamento > 0 ? 75 : 50;
+                        deslocamento % 2 == 0
+                            ? configuracoesUsuario.radioFm.deemphasisUs
+                            : configuracoesUsuario.radioFm.deemphasisUs == 50
+                                ? 75
+                                : 50;
                     valor = configuracoesUsuario.radioFm.deemphasisUs;
                     break;
                 default:
@@ -2529,13 +2802,20 @@ void processarControlesAjustesRadioFm(
                 case 1:
                     ajuste = AjusteRadioFm::STEREO_BLEND;
                     configuracoesUsuario.radioFm.stereoBlend =
-                        deslocamento > 0;
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm.stereoBlend,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.stereoBlend;
                     break;
                 case 2:
                     ajuste = AjusteRadioFm::STEREO_HIGH_BLEND;
                     configuracoesUsuario.radioFm.stereoHighBlend =
-                        deslocamento > 0;
+                        alternarBooleanoPorDetentes(
+                            configuracoesUsuario.radioFm
+                                .stereoHighBlend,
+                            deslocamento
+                        );
                     valor = configuracoesUsuario.radioFm.stereoHighBlend;
                     break;
                 case 3:
@@ -2973,7 +3253,10 @@ void alterarItemFm(
 ) {
     switch (item) {
         case ItemAjusteFm::MODO_SINTONIA:
-            fm.sintoniaPorScanner = deslocamento < 0;
+            fm.sintoniaPorScanner = alternarBooleanoPorDetentes(
+                fm.sintoniaPorScanner,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::PASSO_SINTONIA: {
             const uint8_t passos[] = {5, 10, 20};
@@ -2989,22 +3272,36 @@ void alterarItemFm(
             break;
         }
         case ItemAjusteFm::ESTEREO:
-            fm.stereoAutomatico = !fm.stereoAutomatico;
+            fm.stereoAutomatico = alternarBooleanoPorDetentes(
+                fm.stereoAutomatico,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::SOFTMUTE:
-            fm.softmute = !fm.softmute;
+            fm.softmute = alternarBooleanoPorDetentes(
+                fm.softmute,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::HIGHCUT:
-            fm.highcut = !fm.highcut;
+            fm.highcut = alternarBooleanoPorDetentes(
+                fm.highcut,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::DEENFASE:
-            fm.deemphasisUs = fm.deemphasisUs == 50 ? 75 : 50;
+            if (deslocamento % 2 != 0) {
+                fm.deemphasisUs = fm.deemphasisUs == 50 ? 75 : 50;
+            }
             break;
         case ItemAjusteFm::NOISE_BLANKER:
-            fm.noiseBlanker = !fm.noiseBlanker;
+            fm.noiseBlanker = alternarBooleanoPorDetentes(
+                fm.noiseBlanker,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::RDS:
-            fm.rds = !fm.rds;
+            fm.rds = alternarBooleanoPorDetentes(fm.rds, deslocamento);
             break;
         case ItemAjusteFm::RF_AGC:
             fm.rfAgcDecimosDbuv = static_cast<uint16_t>(constrain(
@@ -3015,16 +3312,28 @@ void alterarItemFm(
             ));
             break;
         case ItemAjusteFm::MULTIPATH:
-            fm.multipath = !fm.multipath;
+            fm.multipath = alternarBooleanoPorDetentes(
+                fm.multipath,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::CHANNEL_EQUALIZER:
-            fm.channelEqualizer = !fm.channelEqualizer;
+            fm.channelEqualizer = alternarBooleanoPorDetentes(
+                fm.channelEqualizer,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::STEREO_BLEND:
-            fm.stereoBlend = !fm.stereoBlend;
+            fm.stereoBlend = alternarBooleanoPorDetentes(
+                fm.stereoBlend,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::STEREO_HIGH_BLEND:
-            fm.stereoHighBlend = !fm.stereoHighBlend;
+            fm.stereoHighBlend = alternarBooleanoPorDetentes(
+                fm.stereoHighBlend,
+                deslocamento
+            );
             break;
         case ItemAjusteFm::LEVEL_OFFSET:
             fm.levelOffsetDecimosDb = static_cast<int16_t>(constrain(
@@ -3060,23 +3369,22 @@ void apresentarMenuContextoFm() {
         static_cast<unsigned>(QUANTIDADE_CONTEXTO_FM)
     );
 
-    uint8_t inicio = 0;
-    if (indiceItemContextoFm >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-        inicio = static_cast<uint8_t>(
-            indiceItemContextoFm - MAXIMO_ITENS_ALARMES_VISIVEIS + 1
-        );
-    }
-    dados.quantidadeItens = min(
-        static_cast<uint8_t>(QUANTIDADE_CONTEXTO_FM - inicio),
-        static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
+    dados.quantidadeItens = quantidadeLinhasListaFixa(
+        QUANTIDADE_CONTEXTO_FM
     );
-    dados.itemSelecionado = static_cast<uint8_t>(
-        indiceItemContextoFm - inicio
-    );
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
 
     for (uint8_t local = 0; local < dados.quantidadeItens; ++local) {
         char largura[12] = "AUTO";
-        const uint8_t indice = inicio + local;
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                indiceItemContextoFm,
+                QUANTIDADE_CONTEXTO_FM,
+                local,
+                indice
+            )) {
+            continue;
+        }
         switch (static_cast<ItemContextoFm>(indice)) {
             case ItemContextoFm::SINTONIA:
                 preencherLinhaFm(
@@ -3220,13 +3528,6 @@ void apresentarListaGrupoFm() {
     const ItemAjusteFm* itens =
         itensDoGrupoFm(grupoAjustesFmAtual, quantidade);
 
-    uint8_t inicio = 0;
-    if (indiceItemGrupoFm >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-        inicio = static_cast<uint8_t>(
-            indiceItemGrupoFm - MAXIMO_ITENS_ALARMES_VISIVEIS + 1
-        );
-    }
-
     DadosDisplayConfiguracoes dados;
     dados.vista = VistaConfiguracoes::LISTA;
     strlcpy(
@@ -3234,16 +3535,20 @@ void apresentarListaGrupoFm() {
         nomeGrupoFm(grupoAjustesFmAtual),
         sizeof(dados.titulo)
     );
-    dados.quantidadeItens = min(
-        static_cast<uint8_t>(quantidade - inicio),
-        static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
-    );
-    dados.itemSelecionado = static_cast<uint8_t>(
-        indiceItemGrupoFm - inicio
-    );
+    dados.quantidadeItens = quantidadeLinhasListaFixa(quantidade);
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
     for (uint8_t local = 0; local < dados.quantidadeItens; ++local) {
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                indiceItemGrupoFm,
+                quantidade,
+                local,
+                indice
+            )) {
+            continue;
+        }
         preencherItemAjusteFm(
-            itens[inicio + local],
+            itens[indice],
             configuracoesUsuario.radioFm,
             dados.itens[local]
         );
@@ -3432,26 +3737,22 @@ void apresentarSelecaoLarguraFm() {
     size_t quantidade = 0;
     const uint16_t* larguras = largurasBandaFm(quantidade);
 
-    uint8_t inicio = 0;
-    if (indiceLarguraRadioFm >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-        inicio = static_cast<uint8_t>(
-            indiceLarguraRadioFm - MAXIMO_ITENS_ALARMES_VISIVEIS + 1
-        );
-    }
-
     DadosDisplayConfiguracoes dados;
     dados.vista = VistaConfiguracoes::LISTA;
     strlcpy(dados.titulo, "LARGURA FM", sizeof(dados.titulo));
-    dados.quantidadeItens = min(
-        static_cast<uint8_t>(quantidade - inicio),
-        static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
-    );
-    dados.itemSelecionado = static_cast<uint8_t>(
-        indiceLarguraRadioFm - inicio
-    );
+    dados.quantidadeItens = quantidadeLinhasListaFixa(quantidade);
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
 
     for (uint8_t local = 0; local < dados.quantidadeItens; ++local) {
-        const uint8_t indice = inicio + local;
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                indiceLarguraRadioFm,
+                quantidade,
+                local,
+                indice
+            )) {
+            continue;
+        }
         const uint16_t largura = larguras[indice];
         char titulo[16] = "AUTO";
         char valor[12] = {};
@@ -3574,23 +3875,37 @@ void apresentarMenuContextoWeb() {
         "A: ENTRA · B: VOLTA",
         sizeof(dados.indicadorTopoDireito)
     );
-    dados.quantidadeItens = QUANTIDADE_CONTEXTO_WEB;
-    dados.itemSelecionado = indiceItemContextoWeb;
-
-    preencherItemConfiguracao(
-        dados.itens[0],
-        "REDE E INTERFACE",
-        "SSID, BSSID, IP, canal e sinal",
-        "ENTRAR"
-    );
-
     const bool podeReconectar = reconexaoWebDisponivel(rede);
-    preencherItemConfiguracao(
-        dados.itens[1],
-        "RECONECTAR ESTAÇÃO ATUAL",
-        situacaoReconexaoWeb(rede),
-        podeReconectar ? "AGORA" : "INDISPONÍVEL"
+    dados.quantidadeItens = quantidadeLinhasListaFixa(
+        QUANTIDADE_CONTEXTO_WEB
     );
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
+    for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                indiceItemContextoWeb,
+                QUANTIDADE_CONTEXTO_WEB,
+                linha,
+                indice
+            )) {
+            continue;
+        }
+        if (indice == 0) {
+            preencherItemConfiguracao(
+                dados.itens[linha],
+                "REDE E INTERFACE",
+                "SSID, BSSID, IP, canal e sinal",
+                "ENTRAR"
+            );
+        } else {
+            preencherItemConfiguracao(
+                dados.itens[linha],
+                "RECONECTAR ESTAÇÃO ATUAL",
+                situacaoReconexaoWeb(rede),
+                podeReconectar ? "AGORA" : "INDISPONÍVEL"
+            );
+        }
+    }
 
     mostrarConfiguracoes(dados);
 }
@@ -3771,18 +4086,21 @@ void apresentarConfiguracoes() {
     if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
         constexpr uint8_t QUANTIDADE_ITENS_CONFIGURACOES = 6;
         strlcpy(dados.titulo, "CONFIGURAÇÕES", sizeof(dados.titulo));
-        const uint8_t inicio = inicioJanelaLista(
-            indiceConfiguracaoSelecionada,
+        dados.quantidadeItens = quantidadeLinhasListaFixa(
             QUANTIDADE_ITENS_CONFIGURACOES
         );
-        dados.quantidadeItens = min(
-            static_cast<uint8_t>(
-                QUANTIDADE_ITENS_CONFIGURACOES - inicio
-            ),
-            static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS)
-        );
+        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
         for (uint8_t local = 0; local < dados.quantidadeItens; ++local) {
-            switch (inicio + local) {
+            size_t item = 0;
+            if (!obterIndiceLinhaListaFixa(
+                    indiceConfiguracaoSelecionada,
+                    QUANTIDADE_ITENS_CONFIGURACOES,
+                    local,
+                    item
+                )) {
+                continue;
+            }
+            switch (item) {
                 case 0:
                     preencherItemConfiguracao(
                         dados.itens[local],
@@ -3833,20 +4151,13 @@ void apresentarConfiguracoes() {
                     break;
             }
         }
-        dados.itemSelecionado = static_cast<uint8_t>(
-            indiceConfiguracaoSelecionada - inicio
-        );
     } else if (modoInterface == ModoInterface::CONFIGURACOES_RELOGIO) {
         strlcpy(dados.titulo, "RELÓGIO", sizeof(dados.titulo));
-        constexpr uint8_t QUANTIDADE_ITENS_RELOGIO = 5;
-        const uint8_t inicio = inicioJanelaLista(
-            indiceConfiguracaoSelecionada,
+        constexpr uint8_t QUANTIDADE_ITENS_RELOGIO = 7;
+        dados.quantidadeItens = quantidadeLinhasListaFixa(
             QUANTIDADE_ITENS_RELOGIO
         );
-        dados.quantidadeItens = min(
-            static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_VISIVEIS),
-            static_cast<uint8_t>(QUANTIDADE_ITENS_RELOGIO - inicio)
-        );
+        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
         struct tm dataHora = {};
         char horario[12] = "--:--";
         char tempoNixie[16];
@@ -3865,7 +4176,15 @@ void apresentarConfiguracoes() {
             local < dados.quantidadeItens;
             local++
         ) {
-            const uint8_t item = inicio + local;
+            size_t item = 0;
+            if (!obterIndiceLinhaListaFixa(
+                    indiceConfiguracaoSelecionada,
+                    QUANTIDADE_ITENS_RELOGIO,
+                    local,
+                    item
+                )) {
+                continue;
+            }
             if (item == 0) {
                 preencherItemConfiguracao(
                     dados.itens[local],
@@ -3882,17 +4201,41 @@ void apresentarConfiguracoes() {
                         ? "LIGADA"
                         : "DESLIG."
                 );
+            } else if (item == 2) {
+                formatarIntervaloProtecaoNixie(
+                    configuracoesUsuario.intervaloProtecaoNixieMin,
+                    tempoNixie,
+                    sizeof(tempoNixie)
+                );
+                preencherItemConfiguracao(
+                    dados.itens[local],
+                    "PROTEÇÃO DOS CÁTODOS",
+                    "Intervalo do efeito caça-níqueis",
+                    tempoNixie
+                );
+            } else if (item == 3) {
+                formatarDuracaoProtecaoNixie(
+                    configuracoesUsuario.duracaoProtecaoNixieMs,
+                    tempoNixie,
+                    sizeof(tempoNixie)
+                );
+                preencherItemConfiguracao(
+                    dados.itens[local],
+                    "DURAÇÃO DA PROTEÇÃO",
+                    "Tempo percorrendo os algarismos",
+                    tempoNixie
+                );
             } else {
                 uint32_t valorAtual = 0;
                 uint32_t valorPadrao = 0;
                 const char* titulo = nullptr;
                 const char* explicacao = nullptr;
-                if (item == 2) {
+                if (item == 4) {
                     titulo = "VÁLVULA ACESA";
                     explicacao = "Período ligado real";
                     valorAtual = obterTempoAcesoNixieUs();
                     valorPadrao = NIXIE_TEMPO_ACESO_US;
-                } else if (item == 3) {
+                } else if (item == 5) {
                     titulo = "TODAS APAGADAS";
                     explicacao = "Período desligado real";
                     valorAtual = obterTempoApagadoNixieUs();
@@ -3923,34 +4266,63 @@ void apresentarConfiguracoes() {
                 );
             }
         }
-        dados.itemSelecionado =
-            indiceConfiguracaoSelecionada - inicio;
     } else if (modoInterface == ModoInterface::CONFIGURACOES_TELA) {
         strlcpy(dados.titulo, "TELA", sizeof(dados.titulo));
-        dados.quantidadeItens = 2;
+        constexpr uint8_t QUANTIDADE_ITENS_TELA = 2;
+        dados.quantidadeItens = quantidadeLinhasListaFixa(
+            QUANTIDADE_ITENS_TELA
+        );
+        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
         char repouso[12];
         formatarRepousoTft(
             configuracoesUsuario.repousoTftMinutos,
             repouso,
             sizeof(repouso)
         );
-        preencherItemConfiguracao(
-            dados.itens[0],
-            "REPOUSO DO TFT",
-            "Som e alarmes continuam ativos",
-            repouso
-        );
-        preencherItemConfiguracao(
-            dados.itens[1],
-            "COR DA INTERFACE",
-            "Paleta aplicada a todas as telas",
-            nomeTemaTftCurto(configuracoesUsuario.temaTft)
-        );
+        for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
+            size_t item = 0;
+            if (!obterIndiceLinhaListaFixa(
+                    indiceConfiguracaoSelecionada,
+                    QUANTIDADE_ITENS_TELA,
+                    linha,
+                    item
+                )) {
+                continue;
+            }
+            if (item == 0) {
+                preencherItemConfiguracao(
+                    dados.itens[linha],
+                    "REPOUSO DO TFT",
+                    "Som e alarmes continuam ativos",
+                    repouso
+                );
+            } else {
+                preencherItemConfiguracao(
+                    dados.itens[linha],
+                    "COR DA INTERFACE",
+                    "Paleta aplicada a todas as telas",
+                    nomeTemaTftCurto(configuracoesUsuario.temaTft)
+                );
+            }
+        }
     } else if (modoInterface == ModoInterface::CONFIGURACOES_SOM) {
         strlcpy(dados.titulo, "SOM", sizeof(dados.titulo));
-        dados.quantidadeItens = 3;
+        constexpr uint8_t QUANTIDADE_ITENS_SOM = 3;
+        dados.quantidadeItens = quantidadeLinhasListaFixa(
+            QUANTIDADE_ITENS_SOM
+        );
+        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
         char atenuacao[12];
-        for (uint8_t indice = 0; indice < 3; indice++) {
+        for (uint8_t linha = 0; linha < dados.quantidadeItens; linha++) {
+            size_t indice = 0;
+            if (!obterIndiceLinhaListaFixa(
+                    indiceConfiguracaoSelecionada,
+                    QUANTIDADE_ITENS_SOM,
+                    linha,
+                    indice
+                )) {
+                continue;
+            }
             formatarAtenuacaoFonte(
                 obterAtenuacaoFonte(
                     configuracoesUsuario,
@@ -3960,7 +4332,7 @@ void apresentarConfiguracoes() {
                 sizeof(atenuacao)
             );
             preencherItemConfiguracao(
-                dados.itens[indice],
+                dados.itens[linha],
                 nomeFonteAtenuacao(
                     static_cast<FonteAtenuacao>(indice)
                 ),
@@ -4052,12 +4424,6 @@ void apresentarConfiguracoes() {
         }
     }
 
-    if (
-        modoInterface != ModoInterface::CONFIGURACOES_RELOGIO &&
-        modoInterface != ModoInterface::LISTA_CONFIGURACOES
-    ) {
-        dados.itemSelecionado = indiceConfiguracaoSelecionada;
-    }
     mostrarConfiguracoes(dados);
 }
 
@@ -4111,7 +4477,7 @@ void processarControlesConfiguracoes(
                 : modoInterface == ModoInterface::CONFIGURACOES_SOM
                     ? 3L
                     : modoInterface == ModoInterface::CONFIGURACOES_RELOGIO
-                        ? 5L
+                        ? 7L
                         : 2L;
         long novo =
             (static_cast<long>(indiceConfiguracaoSelecionada) +
@@ -4135,7 +4501,10 @@ void processarControlesConfiguracoes(
     ) {
         if (indiceConfiguracaoSelecionada == 1) {
             const bool novaSincronizacao =
-                !configuracoesUsuario.sincronizacaoAutomatica;
+                alternarBooleanoPorDetentes(
+                    configuracoesUsuario.sincronizacaoAutomatica,
+                    leitura.deslocamentoEncoderNavegacao
+                );
             if (
                 novaSincronizacao !=
                 configuracoesUsuario.sincronizacaoAutomatica
@@ -4148,14 +4517,44 @@ void processarControlesConfiguracoes(
                 salvarPreferenciasInterface();
             }
         } else if (indiceConfiguracaoSelecionada == 2) {
+            configuracoesUsuario.intervaloProtecaoNixieMin =
+                deslocarOpcaoCircular(
+                    configuracoesUsuario.intervaloProtecaoNixieMin,
+                    leitura.deslocamentoEncoderNavegacao,
+                    OPCOES_INTERVALO_PROTECAO_NIXIE_MIN,
+                    sizeof(OPCOES_INTERVALO_PROTECAO_NIXIE_MIN) /
+                        sizeof(OPCOES_INTERVALO_PROTECAO_NIXIE_MIN[0]),
+                    3
+                );
+            configurarProtecaoCatodosNixie(
+                configuracoesUsuario.intervaloProtecaoNixieMin,
+                configuracoesUsuario.duracaoProtecaoNixieMs
+            );
+            salvarPreferenciasInterface();
+        } else if (indiceConfiguracaoSelecionada == 3) {
+            configuracoesUsuario.duracaoProtecaoNixieMs =
+                deslocarOpcaoCircular(
+                    configuracoesUsuario.duracaoProtecaoNixieMs,
+                    leitura.deslocamentoEncoderNavegacao,
+                    OPCOES_DURACAO_PROTECAO_NIXIE_MS,
+                    sizeof(OPCOES_DURACAO_PROTECAO_NIXIE_MS) /
+                        sizeof(OPCOES_DURACAO_PROTECAO_NIXIE_MS[0]),
+                    1
+                );
+            configurarProtecaoCatodosNixie(
+                configuracoesUsuario.intervaloProtecaoNixieMin,
+                configuracoesUsuario.duracaoProtecaoNixieMs
+            );
+            salvarPreferenciasInterface();
+        } else if (indiceConfiguracaoSelecionada == 4) {
             ajustarTempoAcesoNixie(
                 leitura.deslocamentoEncoderNavegacao
             );
-        } else if (indiceConfiguracaoSelecionada == 3) {
+        } else if (indiceConfiguracaoSelecionada == 5) {
             ajustarTempoApagadoNixie(
                 leitura.deslocamentoEncoderNavegacao
             );
-        } else if (indiceConfiguracaoSelecionada == 4) {
+        } else if (indiceConfiguracaoSelecionada == 6) {
             ajustarIntervaloBcdNixie(
                 leitura.deslocamentoEncoderNavegacao
             );
@@ -4497,38 +4896,25 @@ void apresentarConfiguracaoChime() {
 
     if (modoInterface == ModoInterface::LISTA_CHIME) {
         dados.vista = VistaConfiguracoes::LISTA;
-        uint8_t inicio = 0;
-        if (indiceChimeSelecionado >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-            inicio = static_cast<uint8_t>(
-                indiceChimeSelecionado -
-                MAXIMO_ITENS_ALARMES_VISIVEIS + 1
-            );
-        }
-        if (
-            inicio + MAXIMO_ITENS_ALARMES_VISIVEIS >
+        dados.quantidadeItens = quantidadeLinhasListaFixa(
             QUANTIDADE_CAMPOS_CHIME
-        ) {
-            inicio = static_cast<uint8_t>(
-                QUANTIDADE_CAMPOS_CHIME -
-                MAXIMO_ITENS_ALARMES_VISIVEIS
-            );
-        }
-
-        for (
-            uint8_t indice = inicio;
-            indice < QUANTIDADE_CAMPOS_CHIME &&
-                dados.quantidadeItens <
-                    MAXIMO_ITENS_ALARMES_VISIVEIS;
-            indice++
-        ) {
+        );
+        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
+        for (uint8_t linha = 0; linha < dados.quantidadeItens; linha++) {
+            size_t indice = 0;
+            if (!obterIndiceLinhaListaFixa(
+                    indiceChimeSelecionado,
+                    QUANTIDADE_CAMPOS_CHIME,
+                    linha,
+                    indice
+                )) {
+                continue;
+            }
             preencherItemChime(
-                dados.itens[dados.quantidadeItens++],
+                dados.itens[linha],
                 CAMPOS_CHIME[indice]
             );
         }
-        dados.itemSelecionado = static_cast<uint8_t>(
-            indiceChimeSelecionado - inicio
-        );
     } else {
         dados.vista = VistaConfiguracoes::VALOR;
         char arquivo[24];
@@ -4709,7 +5095,11 @@ void processarControlesChime(const LeituraControles& leitura) {
         const long passo = leitura.deslocamentoEncoderNavegacao;
         switch (campoChimeEmEdicao) {
             case CampoConfiguracaoChime::ATIVO:
-                configuracaoChimeEmEdicao.ativo = passo > 0;
+                configuracaoChimeEmEdicao.ativo =
+                    alternarBooleanoPorDetentes(
+                        configuracaoChimeEmEdicao.ativo,
+                        passo
+                    );
                 break;
             case CampoConfiguracaoChime::PERIODICIDADE:
             {
@@ -4761,7 +5151,11 @@ void processarControlesChime(const LeituraControles& leitura) {
                 }
                 break;
             case CampoConfiguracaoChime::SILENCIO_NOTURNO:
-                configuracaoChimeEmEdicao.silencioNoturno = passo > 0;
+                configuracaoChimeEmEdicao.silencioNoturno =
+                    alternarBooleanoPorDetentes(
+                        configuracaoChimeEmEdicao.silencioNoturno,
+                        passo
+                    );
                 break;
             case CampoConfiguracaoChime::INICIO_SILENCIO:
             {
@@ -4826,8 +5220,12 @@ bool interfaceEmEdicao() {
         case ModoInterface::CONFIGURAR_TEMA_TFT:
         case ModoInterface::CONFIGURAR_ATENUACAO_SOM:
         case ModoInterface::EDITOR_ALARME:
+        case ModoInterface::EDITOR_CAMPO_ALARME:
         case ModoInterface::DIAS_ALARME:
+        case ModoInterface::DATA_ALARME:
         case ModoInterface::NOME_ALARME:
+        case ModoInterface::CONFIRMAR_SAIDA_ALARME:
+        case ModoInterface::AVISO_ALARME_SALVO:
         case ModoInterface::CONFIRMAR_EXCLUSAO_ALARME:
         case ModoInterface::CONFIGURAR_CHIME:
         case ModoInterface::AJUSTE_BRILHO_NIXIE:
@@ -4865,11 +5263,26 @@ void processarRepousoTft() {
     configurarTftLigado(false);
 }
 
+void acordarTftDoRepouso() {
+    if (!tftEmRepouso || sistemaDesligado) {
+        return;
+    }
+
+    tftEmRepouso = false;
+    momentoUltimaAtividadeTftMs = millis();
+    configurarTftLigado(true);
+    // Garante resposta também no modo de contingência sem tarefa dedicada.
+    processarDisplay();
+    Serial.println("TFT acordado por pressao longa do botao A.");
+}
+
 // =====================================================
 // Interface local de alarmes — editor por foco
 // =====================================================
 
 namespace {
+
+void encerrarPreviaAlarme();
 
 const char* nomeFonteAlarme(FonteAlarmeConfiguravel fonte) {
     switch (fonte) {
@@ -4945,7 +5358,6 @@ uint8_t montarCamposEditorAlarme(
     };
 
     adicionar(CampoEditorAlarme::HORA);
-    adicionar(CampoEditorAlarme::MINUTO);
     adicionar(CampoEditorAlarme::REPETICAO);
     adicionar(CampoEditorAlarme::FONTE);
     if (
@@ -4956,9 +5368,11 @@ uint8_t montarCamposEditorAlarme(
     }
     adicionar(CampoEditorAlarme::VOLUME);
     adicionar(CampoEditorAlarme::DURACAO);
-    adicionar(CampoEditorAlarme::ATIVO);
     adicionar(CampoEditorAlarme::NOME);
-    adicionar(CampoEditorAlarme::EXCLUIR);
+    adicionar(CampoEditorAlarme::ATIVO);
+    if (!alarmeNovoEmEdicao) {
+        adicionar(CampoEditorAlarme::EXCLUIR);
+    }
     return quantidade;
 }
 
@@ -4976,6 +5390,148 @@ CampoEditorAlarme campoEditorAlarmeAtual() {
         static_cast<uint8_t>(quantidade - 1)
     );
     return campos[indiceCampoAlarme];
+}
+
+bool configuracoesAlarmeIguais(
+    const ConfiguracaoAlarme& esquerda,
+    const ConfiguracaoAlarme& direita
+) {
+    return
+        esquerda.id == direita.id &&
+        strcmp(esquerda.nome, direita.nome) == 0 &&
+        esquerda.ativo == direita.ativo &&
+        esquerda.execucaoUnica == direita.execucaoUnica &&
+        esquerda.hora == direita.hora &&
+        esquerda.minuto == direita.minuto &&
+        esquerda.diasSemana == direita.diasSemana &&
+        esquerda.ano == direita.ano &&
+        esquerda.mes == direita.mes &&
+        esquerda.dia == direita.dia &&
+        esquerda.fonte == direita.fonte &&
+        esquerda.radioId == direita.radioId &&
+        esquerda.usarUltimaEstacaoWeb ==
+            direita.usarUltimaEstacaoWeb &&
+        esquerda.somDfPlayer == direita.somDfPlayer &&
+        esquerda.volume == direita.volume &&
+        esquerda.duracaoMinutos == direita.duracaoMinutos;
+}
+
+uint8_t opcaoRepeticaoAtual(const ConfiguracaoAlarme& alarme) {
+    if (alarme.execucaoUnica) {
+        return 4;
+    }
+    if (alarme.diasSemana == 0b00111110) {
+        return 0;
+    }
+    if (alarme.diasSemana == 0b01000001) {
+        return 1;
+    }
+    if (alarme.diasSemana == 0b01111111) {
+        return 2;
+    }
+    return 3;
+}
+
+uint8_t diasNoMesAlarme(uint16_t ano, uint8_t mes) {
+    static constexpr uint8_t DIAS_POR_MES[] = {
+        31, 28, 31, 30, 31, 30,
+        31, 31, 30, 31, 30, 31
+    };
+    uint8_t dias = DIAS_POR_MES[constrain(mes, 1, 12) - 1];
+    const bool bissexto =
+        ano % 400 == 0 ||
+        (ano % 4 == 0 && ano % 100 != 0);
+    if (mes == 2 && bissexto) {
+        dias = 29;
+    }
+    return dias;
+}
+
+bool prepararDataUnicaAlarme() {
+    if (
+        alarmeCampoEmEdicao.execucaoUnica &&
+        alarmeCampoEmEdicao.ano >= 2024 &&
+        alarmeCampoEmEdicao.mes >= 1 &&
+        alarmeCampoEmEdicao.mes <= 12 &&
+        alarmeCampoEmEdicao.dia >= 1 &&
+        alarmeCampoEmEdicao.dia <= diasNoMesAlarme(
+            alarmeCampoEmEdicao.ano,
+            alarmeCampoEmEdicao.mes
+        )
+    ) {
+        return true;
+    }
+
+    struct tm agora = {};
+    if (!obterDataHoraLocal(agora)) {
+        return false;
+    }
+    struct tm candidata = agora;
+    candidata.tm_sec = 0;
+    candidata.tm_hour = alarmeCampoEmEdicao.hora;
+    candidata.tm_min = alarmeCampoEmEdicao.minuto;
+    candidata.tm_isdst = -1;
+    time_t instanteAgora = mktime(&agora);
+    time_t instanteCandidato = mktime(&candidata);
+    if (instanteCandidato <= instanteAgora) {
+        candidata.tm_mday++;
+        mktime(&candidata);
+    }
+    alarmeCampoEmEdicao.ano = candidata.tm_year + 1900;
+    alarmeCampoEmEdicao.mes = candidata.tm_mon + 1;
+    alarmeCampoEmEdicao.dia = candidata.tm_mday;
+    return true;
+}
+
+bool dataUnicaAlarmeFutura(const ConfiguracaoAlarme& alarme) {
+    struct tm agora = {};
+    if (!obterDataHoraLocal(agora)) {
+        return false;
+    }
+    struct tm candidata = {};
+    candidata.tm_year = alarme.ano - 1900;
+    candidata.tm_mon = alarme.mes - 1;
+    candidata.tm_mday = alarme.dia;
+    candidata.tm_hour = alarme.hora;
+    candidata.tm_min = alarme.minuto;
+    candidata.tm_sec = 0;
+    candidata.tm_isdst = -1;
+    time_t instanteCandidato = mktime(&candidata);
+    time_t instanteAgora = mktime(&agora);
+    return
+        instanteCandidato > instanteAgora &&
+        candidata.tm_year == alarme.ano - 1900 &&
+        candidata.tm_mon == alarme.mes - 1 &&
+        candidata.tm_mday == alarme.dia;
+}
+
+bool campoMantemPreviaDfPlayerAlarme(CampoEditorAlarme campo) {
+    return
+        campo == CampoEditorAlarme::ARQUIVO_DFPLAYER ||
+        campo == CampoEditorAlarme::VOLUME;
+}
+
+void confirmarRascunhoCampoAlarme() {
+    const CampoEditorAlarme campoConfirmado = campoEditorAlarmeAtual();
+    if (!configuracoesAlarmeIguais(
+            alarmeEmEdicao,
+            alarmeCampoEmEdicao
+        )) {
+        alarmeEmEdicao = alarmeCampoEmEdicao;
+    }
+    alarmeAlterado = !configuracoesAlarmeIguais(
+        alarmeEmEdicao,
+        alarmeAntesEdicao
+    );
+    erroPersistenciaAlarme = false;
+    if (
+        alarmeEmEdicao.fonte != FonteAlarmeConfiguravel::DFPLAYER ||
+        !campoMantemPreviaDfPlayerAlarme(campoConfirmado)
+    ) {
+        encerrarPreviaAlarme();
+    }
+    modoInterface = ModoInterface::EDITOR_ALARME;
+    apresentarEditorAlarme();
 }
 
 void registrarEventoInterfaceAlarmes(uint32_t momentoUs) {
@@ -5048,12 +5604,20 @@ void encerrarPreviaAlarme() {
 }
 
 void reproduzirPreviaArquivoAlarme() {
+    const bool usandoRascunhoCampo =
+        modoInterface == ModoInterface::EDITOR_CAMPO_ALARME ||
+        modoInterface == ModoInterface::DIAS_ALARME ||
+        modoInterface == ModoInterface::DATA_ALARME ||
+        modoInterface == ModoInterface::NOME_ALARME;
+    const ConfiguracaoAlarme& configuracao = usandoRascunhoCampo
+        ? alarmeCampoEmEdicao
+        : alarmeEmEdicao;
     CatalogoSonsDfPlayer catalogo = obterCatalogoSonsDfPlayer();
     if (
         !catalogo.disponivel ||
         catalogo.quantidade == 0 ||
-        alarmeEmEdicao.somDfPlayer == 0 ||
-        alarmeEmEdicao.somDfPlayer > catalogo.quantidade
+        configuracao.somDfPlayer == 0 ||
+        configuracao.somDfPlayer > catalogo.quantidade
     ) {
         return;
     }
@@ -5069,8 +5633,8 @@ void reproduzirPreviaArquivoAlarme() {
         pararDfPlayer();
     }
     reproduzirSomDfPlayer(
-        alarmeEmEdicao.somDfPlayer,
-        alarmeEmEdicao.volume,
+        configuracao.somDfPlayer,
+        configuracao.volume,
         UsoDfPlayer::PREVIA
     );
 }
@@ -5104,11 +5668,74 @@ void abrirAlarmeSelecionado() {
         alarmeEmEdicao =
             configuracoesAlarmes[indiceAlarmeSelecionado];
     }
+    alarmeAntesEdicao = alarmeEmEdicao;
 
     indiceCampoAlarme = 0;
     diaAlarmeSelecionado = 1;
     modoInterface = ModoInterface::EDITOR_ALARME;
     apresentarEditorAlarme();
+}
+
+void iniciarEditorCampoAlarme(CampoEditorAlarme campo) {
+    alarmeCampoEmEdicao = alarmeEmEdicao;
+    subcampoAlarmeSelecionado = 0;
+    erroPersistenciaAlarme = false;
+
+    if (campo == CampoEditorAlarme::NOME) {
+        prepararEdicaoNomeAlarme(
+            editorNomeAlarme,
+            alarmeCampoEmEdicao.nome
+        );
+        modoInterface = ModoInterface::NOME_ALARME;
+    } else {
+        if (campo == CampoEditorAlarme::REPETICAO) {
+            opcaoRepeticaoAlarme = opcaoRepeticaoAtual(
+                alarmeCampoEmEdicao
+            );
+        }
+        modoInterface = ModoInterface::EDITOR_CAMPO_ALARME;
+    }
+    if (
+        alarmeCampoEmEdicao.fonte ==
+            FonteAlarmeConfiguravel::DFPLAYER &&
+        campoMantemPreviaDfPlayerAlarme(campo)
+    ) {
+        EstadoDfPlayer estado = obterEstadoDfPlayer();
+        if (estado.uso == UsoDfPlayer::PREVIA) {
+            definirVolumeDfPlayer(alarmeCampoEmEdicao.volume);
+        } else {
+            reproduzirPreviaArquivoAlarme();
+        }
+    }
+    apresentarEditorAlarme();
+}
+
+void voltarListaAposEdicaoAlarme() {
+    quantidadeConfiguracoesAlarmes = listarConfiguracoesAlarmes(
+        configuracoesAlarmes,
+        QUANTIDADE_MAXIMA_ALARMES
+    );
+    if (quantidadeConfiguracoesAlarmes > 0) {
+        size_t indiceEncontrado = 0;
+        for (
+            size_t indice = 0;
+            indice < quantidadeConfiguracoesAlarmes;
+            indice++
+        ) {
+            if (
+                configuracoesAlarmes[indice].id ==
+                alarmeEmEdicao.id
+            ) {
+                indiceEncontrado = indice;
+                break;
+            }
+        }
+        indiceAlarmeSelecionado = indiceEncontrado;
+    } else {
+        indiceAlarmeSelecionado = 0;
+    }
+    modoInterface = ModoInterface::LISTA_ALARMES;
+    apresentarListaAlarmes();
 }
 
 }
@@ -5119,7 +5746,8 @@ void entrarListaAlarmes() {
         configuracoesAlarmes,
         QUANTIDADE_MAXIMA_ALARMES
     );
-    size_t quantidadeItens = quantidadeConfiguracoesAlarmes + 1;
+    size_t quantidadeItens = quantidadeConfiguracoesAlarmes +
+        (quantidadeConfiguracoesAlarmes < QUANTIDADE_MAXIMA_ALARMES ? 1 : 0);
     if (indiceAlarmeSelecionado >= quantidadeItens) {
         indiceAlarmeSelecionado = quantidadeItens - 1;
     }
@@ -5137,27 +5765,23 @@ void apresentarListaAlarmes() {
     dados.sequenciaEventoEncoder = sequenciaEventoInterfaceAlarmes;
     dados.momentoEventoEncoderUs = momentoEventoInterfaceAlarmesUs;
 
-    const size_t total = quantidadeConfiguracoesAlarmes + 1;
-    size_t inicio = 0;
-    if (indiceAlarmeSelecionado >= MAXIMO_ITENS_ALARMES_VISIVEIS) {
-        inicio = indiceAlarmeSelecionado -
-            MAXIMO_ITENS_ALARMES_VISIVEIS + 1;
-    }
-    if (
-        total > MAXIMO_ITENS_ALARMES_VISIVEIS &&
-        inicio + MAXIMO_ITENS_ALARMES_VISIVEIS > total
-    ) {
-        inicio = total - MAXIMO_ITENS_ALARMES_VISIVEIS;
-    }
-
-    for (
-        size_t indice = inicio;
-        indice < total &&
-            dados.quantidadeItens < MAXIMO_ITENS_ALARMES_VISIVEIS;
-        indice++
-    ) {
-        ItemListaAlarmesDisplay& item =
-            dados.itens[dados.quantidadeItens++];
+    const bool podeCriar =
+        quantidadeConfiguracoesAlarmes < QUANTIDADE_MAXIMA_ALARMES;
+    const size_t total = quantidadeConfiguracoesAlarmes +
+        (podeCriar ? 1 : 0);
+    dados.quantidadeItens = quantidadeLinhasListaFixa(total);
+    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
+    for (uint8_t linha = 0; linha < dados.quantidadeItens; linha++) {
+        size_t indice = 0;
+        if (!obterIndiceLinhaListaFixa(
+                indiceAlarmeSelecionado,
+                total,
+                linha,
+                indice
+            )) {
+            continue;
+        }
+        ItemListaAlarmesDisplay& item = dados.itens[linha];
         if (indice == quantidadeConfiguracoesAlarmes) {
             strlcpy(
                 item.titulo,
@@ -5198,10 +5822,6 @@ void apresentarListaAlarmes() {
             sizeof(item.valor)
         );
     }
-
-    dados.itemSelecionado = static_cast<uint8_t>(
-        indiceAlarmeSelecionado - inicio
-    );
     mostrarConfiguracaoAlarmes(dados);
 }
 
@@ -5217,12 +5837,28 @@ void apresentarEditorAlarme() {
     );
     CampoEditorAlarme campo = campos[indiceCampoAlarme];
 
+    const bool editandoCampo =
+        modoInterface == ModoInterface::EDITOR_CAMPO_ALARME ||
+        modoInterface == ModoInterface::DIAS_ALARME ||
+        modoInterface == ModoInterface::DATA_ALARME;
+    const ConfiguracaoAlarme& alarmeExibido = editandoCampo
+        ? alarmeCampoEmEdicao
+        : alarmeEmEdicao;
+
     DadosDisplayConfiguracaoAlarmes dados;
     dados.vista =
         modoInterface == ModoInterface::DIAS_ALARME
             ? VistaConfiguracaoAlarmes::DIAS_PERSONALIZADOS
+            : modoInterface == ModoInterface::DATA_ALARME
+                ? VistaConfiguracaoAlarmes::DATA_UNICA
             : modoInterface == ModoInterface::NOME_ALARME
                 ? VistaConfiguracaoAlarmes::EDITAR_NOME
+            : modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
+                ? VistaConfiguracaoAlarmes::EDITOR_CAMPO
+            : modoInterface == ModoInterface::CONFIRMAR_SAIDA_ALARME
+                ? VistaConfiguracaoAlarmes::CONFIRMAR_SAIDA
+            : modoInterface == ModoInterface::AVISO_ALARME_SALVO
+                ? VistaConfiguracaoAlarmes::AVISO_SALVO
             : modoInterface ==
                     ModoInterface::CONFIRMAR_EXCLUSAO_ALARME
                 ? VistaConfiguracaoAlarmes::CONFIRMAR_EXCLUSAO
@@ -5231,39 +5867,183 @@ void apresentarEditorAlarme() {
     preencherResumoEditor(dados);
     dados.campoAtual = indiceCampoAlarme;
     dados.quantidadeCampos = quantidadeCampos;
-    dados.mascaraDias = alarmeEmEdicao.diasSemana;
+    dados.mascaraDias = alarmeExibido.diasSemana;
     dados.diaSelecionado = diaAlarmeSelecionado;
     dados.confirmarExclusao = confirmarExclusaoAlarme;
     dados.erroPersistencia = erroPersistenciaAlarme;
     dados.sequenciaEventoEncoder = sequenciaEventoInterfaceAlarmes;
     dados.momentoEventoEncoderUs = momentoEventoInterfaceAlarmesUs;
 
+    if (modoInterface == ModoInterface::CONFIRMAR_SAIDA_ALARME) {
+        static constexpr const char* OPCOES[] = {
+            "SALVAR",
+            "DESCARTAR",
+            "CONTINUAR EDITANDO"
+        };
+        strlcpy(
+            dados.rotuloCampo,
+            "ALTERAÇÕES PENDENTES",
+            sizeof(dados.rotuloCampo)
+        );
+        strlcpy(
+            dados.valorCampo,
+            OPCOES[opcaoSaidaAlarme],
+            sizeof(dados.valorCampo)
+        );
+        strlcpy(
+            dados.ajudaCampo,
+            erroPersistenciaAlarme
+                ? "NÃO FOI POSSÍVEL SALVAR · RASCUNHO MANTIDO"
+                : "A gira: opção · A confirma · B descarta",
+            sizeof(dados.ajudaCampo)
+        );
+        mostrarConfiguracaoAlarmes(dados);
+        return;
+    }
+
+    if (modoInterface == ModoInterface::AVISO_ALARME_SALVO) {
+        strlcpy(
+            dados.rotuloCampo,
+            "ALARME",
+            sizeof(dados.rotuloCampo)
+        );
+        strlcpy(
+            dados.valorCampo,
+            "SALVO",
+            sizeof(dados.valorCampo)
+        );
+        strlcpy(
+            dados.ajudaCampo,
+            "Alterações gravadas",
+            sizeof(dados.ajudaCampo)
+        );
+        mostrarConfiguracaoAlarmes(dados);
+        return;
+    }
+
+    if (modoInterface == ModoInterface::DATA_ALARME) {
+        strlcpy(
+            dados.rotuloCampo,
+            "DATA ÚNICA",
+            sizeof(dados.rotuloCampo)
+        );
+        if (subcampoAlarmeSelecionado == 0) {
+            snprintf(
+                dados.valorCampo,
+                sizeof(dados.valorCampo),
+                "[%02u]/%02u/%04u",
+                alarmeCampoEmEdicao.dia,
+                alarmeCampoEmEdicao.mes,
+                alarmeCampoEmEdicao.ano
+            );
+        } else if (subcampoAlarmeSelecionado == 1) {
+            snprintf(
+                dados.valorCampo,
+                sizeof(dados.valorCampo),
+                "%02u/[%02u]/%04u",
+                alarmeCampoEmEdicao.dia,
+                alarmeCampoEmEdicao.mes,
+                alarmeCampoEmEdicao.ano
+            );
+        } else {
+            snprintf(
+                dados.valorCampo,
+                sizeof(dados.valorCampo),
+                "%02u/%02u/[%04u]",
+                alarmeCampoEmEdicao.dia,
+                alarmeCampoEmEdicao.mes,
+                alarmeCampoEmEdicao.ano
+            );
+        }
+        strlcpy(
+            dados.ajudaCampo,
+            erroPersistenciaAlarme
+                ? "DATA/HORA DEVE ESTAR NO FUTURO"
+                : "A gira: campo · B altera · A confirma",
+            sizeof(dados.ajudaCampo)
+        );
+        mostrarConfiguracaoAlarmes(dados);
+        return;
+    }
+
     switch (campo) {
         case CampoEditorAlarme::HORA:
-            strlcpy(dados.rotuloCampo, "HORAS", sizeof(dados.rotuloCampo));
-            snprintf(dados.valorCampo, sizeof(dados.valorCampo), "%02u", alarmeEmEdicao.hora);
-            strlcpy(dados.ajudaCampo, "B gira para ajustar", sizeof(dados.ajudaCampo));
-            break;
-        case CampoEditorAlarme::MINUTO:
-            strlcpy(dados.rotuloCampo, "MINUTOS", sizeof(dados.rotuloCampo));
-            snprintf(dados.valorCampo, sizeof(dados.valorCampo), "%02u", alarmeEmEdicao.minuto);
-            strlcpy(dados.ajudaCampo, "B gira para ajustar", sizeof(dados.ajudaCampo));
+            strlcpy(dados.rotuloCampo, "HORÁRIO", sizeof(dados.rotuloCampo));
+            if (modoInterface == ModoInterface::EDITOR_CAMPO_ALARME) {
+                snprintf(
+                    dados.valorCampo,
+                    sizeof(dados.valorCampo),
+                    subcampoAlarmeSelecionado == 0
+                        ? "[%02u]:%02u"
+                        : "%02u:[%02u]",
+                    alarmeExibido.hora,
+                    alarmeExibido.minuto
+                );
+                strlcpy(
+                    dados.ajudaCampo,
+                    "A gira: campo · B altera · A confirma",
+                    sizeof(dados.ajudaCampo)
+                );
+            } else {
+                snprintf(
+                    dados.valorCampo,
+                    sizeof(dados.valorCampo),
+                    "%02u:%02u",
+                    alarmeExibido.hora,
+                    alarmeExibido.minuto
+                );
+                strlcpy(
+                    dados.ajudaCampo,
+                    "A pressiona para editar",
+                    sizeof(dados.ajudaCampo)
+                );
+            }
             break;
         case CampoEditorAlarme::REPETICAO:
             strlcpy(dados.rotuloCampo, "REPETIÇÃO", sizeof(dados.rotuloCampo));
-            resumirDiasAlarme(alarmeEmEdicao, dados.valorCampo, sizeof(dados.valorCampo));
-            strlcpy(dados.ajudaCampo, "B gira: predefinições · A: personalizar", sizeof(dados.ajudaCampo));
+            if (modoInterface == ModoInterface::EDITOR_CAMPO_ALARME) {
+                static constexpr const char* OPCOES[] = {
+                    "SEG-SEX",
+                    "SÁB-DOM",
+                    "TODOS",
+                    "PERSONALIZADO",
+                    "DATA ÚNICA"
+                };
+                strlcpy(
+                    dados.valorCampo,
+                    OPCOES[opcaoRepeticaoAlarme],
+                    sizeof(dados.valorCampo)
+                );
+                strlcpy(
+                    dados.ajudaCampo,
+                    "B gira: opção · A confirma · B clique cancela",
+                    sizeof(dados.ajudaCampo)
+                );
+            } else {
+                resumirDiasAlarme(
+                    alarmeExibido,
+                    dados.valorCampo,
+                    sizeof(dados.valorCampo)
+                );
+                strlcpy(
+                    dados.ajudaCampo,
+                    "A pressiona para editar",
+                    sizeof(dados.ajudaCampo)
+                );
+            }
             break;
         case CampoEditorAlarme::FONTE:
             strlcpy(dados.rotuloCampo, "FONTE", sizeof(dados.rotuloCampo));
-            strlcpy(dados.valorCampo, nomeFonteAlarme(alarmeEmEdicao.fonte), sizeof(dados.valorCampo));
+            strlcpy(dados.valorCampo, nomeFonteAlarme(alarmeExibido.fonte), sizeof(dados.valorCampo));
             strlcpy(
                 dados.ajudaCampo,
-                alarmeEmEdicao.fonte == FonteAlarmeConfiguravel::RADIO_FM
+                modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
+                    ? "B gira: fonte · A confirma · B clique cancela"
+                    : alarmeExibido.fonte == FonteAlarmeConfiguravel::RADIO_FM
                     ? "Usará a última frequência FM"
-                    : alarmeEmEdicao.fonte == FonteAlarmeConfiguravel::RADIO_WEB
+                    : alarmeExibido.fonte == FonteAlarmeConfiguravel::RADIO_WEB
                         ? "Usará a última estação Web"
-                        : "Arquivo local do DFPlayer",
+                        : "A pressiona para editar",
                 sizeof(dados.ajudaCampo)
             );
             break;
@@ -5271,7 +6051,7 @@ void apresentarEditorAlarme() {
         {
             strlcpy(dados.rotuloCampo, "ARQUIVO DFPLAYER", sizeof(dados.rotuloCampo));
             SomDfPlayer som;
-            if (obterSomDfPlayer(alarmeEmEdicao.somDfPlayer, som)) {
+            if (obterSomDfPlayer(alarmeExibido.somDfPlayer, som)) {
                 snprintf(
                     dados.valorCampo,
                     sizeof(dados.valorCampo),
@@ -5281,28 +6061,53 @@ void apresentarEditorAlarme() {
             } else {
                 strlcpy(dados.valorCampo, "INDISPONÍVEL", sizeof(dados.valorCampo));
             }
-            strlcpy(dados.ajudaCampo, "B gira: troca e reproduz a prévia", sizeof(dados.ajudaCampo));
+            strlcpy(
+                dados.ajudaCampo,
+                modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
+                    ? "B gira: prévia · A confirma · B clique cancela"
+                    : "A pressiona para editar",
+                sizeof(dados.ajudaCampo)
+            );
             break;
         }
         case CampoEditorAlarme::VOLUME:
-        {
             strlcpy(dados.rotuloCampo, "VOLUME DO ALARME", sizeof(dados.rotuloCampo));
-            int percentual =
-                (alarmeEmEdicao.volume * 100 + VOLUME_MAXIMO / 2) /
-                VOLUME_MAXIMO;
-            snprintf(dados.valorCampo, sizeof(dados.valorCampo), "%d%%", percentual);
-            strlcpy(dados.ajudaCampo, "Escala real preservada", sizeof(dados.ajudaCampo));
+            snprintf(
+                dados.valorCampo,
+                sizeof(dados.valorCampo),
+                "%u / %u",
+                alarmeExibido.volume,
+                VOLUME_MAXIMO
+            );
+            strlcpy(
+                dados.ajudaCampo,
+                modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
+                    ? "B gira: volume · A confirma · B clique cancela"
+                    : "A pressiona para editar",
+                sizeof(dados.ajudaCampo)
+            );
             break;
-        }
         case CampoEditorAlarme::DURACAO:
             strlcpy(dados.rotuloCampo, "TEMPO MÁXIMO", sizeof(dados.rotuloCampo));
-            snprintf(dados.valorCampo, sizeof(dados.valorCampo), "%u MIN", alarmeEmEdicao.duracaoMinutos);
-            strlcpy(dados.ajudaCampo, "Encerramento automático do alarme", sizeof(dados.ajudaCampo));
+            snprintf(dados.valorCampo, sizeof(dados.valorCampo), "%u MIN", alarmeExibido.duracaoMinutos);
+            strlcpy(
+                dados.ajudaCampo,
+                modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
+                    ? "B gira: duração · A confirma · B clique cancela"
+                    : "A pressiona para editar",
+                sizeof(dados.ajudaCampo)
+            );
             break;
         case CampoEditorAlarme::ATIVO:
-            strlcpy(dados.rotuloCampo, "ESTADO", sizeof(dados.rotuloCampo));
-            strlcpy(dados.valorCampo, alarmeEmEdicao.ativo ? "LIGADO" : "DESLIGADO", sizeof(dados.valorCampo));
-            strlcpy(dados.ajudaCampo, "B gira ou A pressiona", sizeof(dados.ajudaCampo));
+            strlcpy(dados.rotuloCampo, "ATIVO", sizeof(dados.rotuloCampo));
+            strlcpy(dados.valorCampo, alarmeExibido.ativo ? "SIM" : "NÃO", sizeof(dados.valorCampo));
+            strlcpy(
+                dados.ajudaCampo,
+                modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
+                    ? "B gira: SIM/NÃO · A confirma · B clique cancela"
+                    : "A pressiona para editar",
+                sizeof(dados.ajudaCampo)
+            );
             break;
         case CampoEditorAlarme::NOME:
             strlcpy(dados.rotuloCampo, "NOME", sizeof(dados.rotuloCampo));
@@ -5314,18 +6119,18 @@ void apresentarEditorAlarme() {
                 );
                 strlcpy(
                     dados.ajudaCampo,
-                    "A: posição/avança · B gira: letra · B botão: volta",
+                    "A gira: posição · B gira: letra · A confirma",
                     sizeof(dados.ajudaCampo)
                 );
             } else {
                 strlcpy(
                     dados.valorCampo,
-                    alarmeEmEdicao.nome,
+                    alarmeExibido.nome,
                     sizeof(dados.valorCampo)
                 );
                 strlcpy(
                     dados.ajudaCampo,
-                    "A pressiona para editar o nome",
+                    "A pressiona para editar",
                     sizeof(dados.ajudaCampo)
                 );
             }
@@ -5366,26 +6171,36 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
         momentoUltimaAtividadeSelecaoMs = millis();
     }
 
+    if (modoInterface == ModoInterface::AVISO_ALARME_SALVO) {
+        if (millis() - momentoAvisoAlarmeSalvoMs >= 1200) {
+            voltarListaAposEdicaoAlarme();
+        }
+        return;
+    }
+
     if (modoInterface == ModoInterface::LISTA_ALARMES) {
-        // No equipamento, o encoder A e o encoder de volume/funcoes.
-        // Seu giro navega e seu clique entra no item. O encoder B e o
-        // encoder de radios; dentro dos alarmes, seu botao sempre volta.
         if (leitura.cliqueNavegacaoDetectado) {
             encerrarInterfaceAlarmes();
             return;
         }
         if (leitura.deslocamentoEncoderVolume != 0) {
-            long total = static_cast<long>(
-                quantidadeConfiguracoesAlarmes + 1
+            const long total = static_cast<long>(
+                quantidadeConfiguracoesAlarmes +
+                (quantidadeConfiguracoesAlarmes <
+                        QUANTIDADE_MAXIMA_ALARMES
+                    ? 1
+                    : 0)
             );
-            long novo =
-                (static_cast<long>(indiceAlarmeSelecionado) +
-                    leitura.deslocamentoEncoderVolume) % total;
-            if (novo < 0) {
-                novo += total;
+            if (total > 0) {
+                long novo =
+                    (static_cast<long>(indiceAlarmeSelecionado) +
+                        leitura.deslocamentoEncoderVolume) % total;
+                if (novo < 0) {
+                    novo += total;
+                }
+                indiceAlarmeSelecionado = static_cast<size_t>(novo);
+                apresentarListaAlarmes();
             }
-            indiceAlarmeSelecionado = static_cast<size_t>(novo);
-            apresentarListaAlarmes();
         }
         if (leitura.cliqueVolumeDetectado) {
             abrirAlarmeSelecionado();
@@ -5395,6 +6210,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
 
     if (modoInterface == ModoInterface::DIAS_ALARME) {
         if (leitura.cliqueNavegacaoDetectado) {
+            erroPersistenciaAlarme = false;
             modoInterface = ModoInterface::EDITOR_ALARME;
             apresentarEditorAlarme();
             return;
@@ -5402,40 +6218,117 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
         if (leitura.deslocamentoEncoderVolume != 0) {
             long novo =
                 (static_cast<long>(diaAlarmeSelecionado) +
-                    leitura.deslocamentoEncoderVolume) % 7;
+                    leitura.deslocamentoEncoderVolume) % 8;
             if (novo < 0) {
-                novo += 7;
+                novo += 8;
             }
             diaAlarmeSelecionado = static_cast<uint8_t>(novo);
+            erroPersistenciaAlarme = false;
+            apresentarEditorAlarme();
         }
         if (leitura.cliqueVolumeDetectado) {
-            uint8_t bit = 1U << diaAlarmeSelecionado;
-            uint8_t novaMascara = alarmeEmEdicao.diasSemana ^ bit;
-            if (novaMascara != 0) {
-                alarmeEmEdicao.diasSemana = novaMascara;
-                alarmeEmEdicao.execucaoUnica = false;
-                alarmeAlterado = true;
+            if (diaAlarmeSelecionado == 7) {
+                alarmeCampoEmEdicao.execucaoUnica = false;
+                confirmarRascunhoCampoAlarme();
+                return;
             }
+            const uint8_t bit = 1U << diaAlarmeSelecionado;
+            const uint8_t novaMascara =
+                alarmeCampoEmEdicao.diasSemana ^ bit;
+            if (novaMascara == 0) {
+                erroPersistenciaAlarme = true;
+            } else {
+                alarmeCampoEmEdicao.diasSemana = novaMascara;
+                erroPersistenciaAlarme = false;
+            }
+            apresentarEditorAlarme();
         }
-        apresentarEditorAlarme();
+        return;
+    }
+
+    if (modoInterface == ModoInterface::DATA_ALARME) {
+        if (leitura.cliqueNavegacaoDetectado) {
+            erroPersistenciaAlarme = false;
+            modoInterface = ModoInterface::EDITOR_ALARME;
+            apresentarEditorAlarme();
+            return;
+        }
+        if (leitura.deslocamentoEncoderVolume != 0) {
+            long novo =
+                (static_cast<long>(subcampoAlarmeSelecionado) +
+                    leitura.deslocamentoEncoderVolume) % 3;
+            if (novo < 0) {
+                novo += 3;
+            }
+            subcampoAlarmeSelecionado = static_cast<uint8_t>(novo);
+            erroPersistenciaAlarme = false;
+            apresentarEditorAlarme();
+        }
+        if (leitura.deslocamentoEncoderNavegacao != 0) {
+            const long passo = leitura.deslocamentoEncoderNavegacao;
+            if (subcampoAlarmeSelecionado == 0) {
+                const long limite = diasNoMesAlarme(
+                    alarmeCampoEmEdicao.ano,
+                    alarmeCampoEmEdicao.mes
+                );
+                long dia =
+                    (static_cast<long>(alarmeCampoEmEdicao.dia) - 1 +
+                        passo) % limite;
+                if (dia < 0) {
+                    dia += limite;
+                }
+                alarmeCampoEmEdicao.dia = static_cast<uint8_t>(dia + 1);
+            } else if (subcampoAlarmeSelecionado == 1) {
+                long mes =
+                    (static_cast<long>(alarmeCampoEmEdicao.mes) - 1 +
+                        passo) % 12;
+                if (mes < 0) {
+                    mes += 12;
+                }
+                alarmeCampoEmEdicao.mes = static_cast<uint8_t>(mes + 1);
+                alarmeCampoEmEdicao.dia = min(
+                    alarmeCampoEmEdicao.dia,
+                    diasNoMesAlarme(
+                        alarmeCampoEmEdicao.ano,
+                        alarmeCampoEmEdicao.mes
+                    )
+                );
+            } else {
+                alarmeCampoEmEdicao.ano = static_cast<uint16_t>(constrain(
+                    static_cast<long>(alarmeCampoEmEdicao.ano) + passo,
+                    2024L,
+                    9999L
+                ));
+                alarmeCampoEmEdicao.dia = min(
+                    alarmeCampoEmEdicao.dia,
+                    diasNoMesAlarme(
+                        alarmeCampoEmEdicao.ano,
+                        alarmeCampoEmEdicao.mes
+                    )
+                );
+            }
+            erroPersistenciaAlarme = false;
+            apresentarEditorAlarme();
+        }
+        if (leitura.cliqueVolumeDetectado) {
+            alarmeCampoEmEdicao.execucaoUnica = true;
+            alarmeCampoEmEdicao.diasSemana = 0;
+            if (!dataUnicaAlarmeFutura(alarmeCampoEmEdicao)) {
+                erroPersistenciaAlarme = true;
+                apresentarEditorAlarme();
+                return;
+            }
+            confirmarRascunhoCampoAlarme();
+        }
         return;
     }
 
     if (modoInterface == ModoInterface::NOME_ALARME) {
         if (leitura.cliqueNavegacaoDetectado) {
-            if (finalizarEdicaoNomeAlarme(
-                    editorNomeAlarme,
-                    alarmeEmEdicao.nome,
-                    sizeof(alarmeEmEdicao.nome)
-                )) {
-                alarmeAlterado = true;
-            }
             modoInterface = ModoInterface::EDITOR_ALARME;
             apresentarEditorAlarme();
             return;
         }
-
-        bool alterouInterface = false;
         if (leitura.deslocamentoEncoderVolume != 0) {
             long novo =
                 (static_cast<long>(editorNomeAlarme.cursor) +
@@ -5445,25 +6338,68 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
                 novo += TAMANHO_NOME_ALARME_UI;
             }
             editorNomeAlarme.cursor = static_cast<uint8_t>(novo);
-            alterouInterface = true;
+            apresentarEditorAlarme();
         }
         if (leitura.deslocamentoEncoderNavegacao != 0) {
             alterarCaractereNomeAlarme(
                 editorNomeAlarme,
                 leitura.deslocamentoEncoderNavegacao
             );
-            alterouInterface = true;
-        }
-        if (leitura.cliqueVolumeDetectado) {
-            editorNomeAlarme.cursor = static_cast<uint8_t>(
-                (editorNomeAlarme.cursor + 1) %
-                TAMANHO_NOME_ALARME_UI
-            );
-            alterouInterface = true;
-        }
-        if (alterouInterface) {
             apresentarEditorAlarme();
         }
+        if (leitura.cliqueVolumeDetectado) {
+            finalizarEdicaoNomeAlarme(
+                editorNomeAlarme,
+                alarmeCampoEmEdicao.nome,
+                sizeof(alarmeCampoEmEdicao.nome)
+            );
+            confirmarRascunhoCampoAlarme();
+        }
+        return;
+    }
+
+    if (modoInterface == ModoInterface::CONFIRMAR_SAIDA_ALARME) {
+        if (leitura.cliqueNavegacaoDetectado) {
+            encerrarPreviaAlarme();
+            erroPersistenciaAlarme = false;
+            alarmeNovoEmEdicao = false;
+            alarmeAlterado = false;
+            entrarListaAlarmes();
+            return;
+        }
+        if (leitura.deslocamentoEncoderVolume != 0) {
+            long novo =
+                (static_cast<long>(opcaoSaidaAlarme) +
+                    leitura.deslocamentoEncoderVolume) % 3;
+            if (novo < 0) {
+                novo += 3;
+            }
+            opcaoSaidaAlarme = static_cast<uint8_t>(novo);
+            apresentarEditorAlarme();
+        }
+        if (!leitura.cliqueVolumeDetectado) {
+            return;
+        }
+        if (opcaoSaidaAlarme == 2) {
+            erroPersistenciaAlarme = false;
+            modoInterface = ModoInterface::EDITOR_ALARME;
+            apresentarEditorAlarme();
+            return;
+        }
+        encerrarPreviaAlarme();
+        if (opcaoSaidaAlarme == 0) {
+            if (!salvarEdicaoAlarme()) {
+                apresentarEditorAlarme();
+                return;
+            }
+            momentoAvisoAlarmeSalvoMs = millis();
+            modoInterface = ModoInterface::AVISO_ALARME_SALVO;
+            apresentarEditorAlarme();
+            return;
+        }
+        alarmeNovoEmEdicao = false;
+        alarmeAlterado = false;
+        entrarListaAlarmes();
         return;
     }
 
@@ -5477,7 +6413,10 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
             return;
         }
         if (leitura.deslocamentoEncoderVolume != 0) {
-            confirmarExclusaoAlarme = !confirmarExclusaoAlarme;
+            confirmarExclusaoAlarme = alternarBooleanoPorDetentes(
+                confirmarExclusaoAlarme,
+                leitura.deslocamentoEncoderVolume
+            );
             apresentarEditorAlarme();
         }
         if (leitura.cliqueVolumeDetectado) {
@@ -5503,39 +6442,210 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
         return;
     }
 
+    if (modoInterface == ModoInterface::EDITOR_CAMPO_ALARME) {
+        const CampoEditorAlarme campo = campoEditorAlarmeAtual();
+        if (leitura.cliqueNavegacaoDetectado) {
+            encerrarPreviaAlarme();
+            erroPersistenciaAlarme = false;
+            modoInterface = ModoInterface::EDITOR_ALARME;
+            apresentarEditorAlarme();
+            return;
+        }
+        if (
+            campo == CampoEditorAlarme::HORA &&
+            leitura.deslocamentoEncoderVolume != 0
+        ) {
+            long novoSubcampo = (
+                static_cast<long>(subcampoAlarmeSelecionado) +
+                leitura.deslocamentoEncoderVolume
+            ) % 2L;
+            if (novoSubcampo < 0) {
+                novoSubcampo += 2L;
+            }
+            subcampoAlarmeSelecionado =
+                static_cast<uint8_t>(novoSubcampo);
+            apresentarEditorAlarme();
+        }
+        if (leitura.cliqueVolumeDetectado) {
+            if (campo == CampoEditorAlarme::REPETICAO) {
+                static constexpr uint8_t PREDEFINICOES[] = {
+                    0b00111110,
+                    0b01000001,
+                    0b01111111
+                };
+                if (opcaoRepeticaoAlarme < 3) {
+                    alarmeCampoEmEdicao.execucaoUnica = false;
+                    alarmeCampoEmEdicao.diasSemana =
+                        PREDEFINICOES[opcaoRepeticaoAlarme];
+                    confirmarRascunhoCampoAlarme();
+                    return;
+                }
+                if (opcaoRepeticaoAlarme == 3) {
+                    if (
+                        alarmeCampoEmEdicao.execucaoUnica ||
+                        alarmeCampoEmEdicao.diasSemana == 0
+                    ) {
+                        alarmeCampoEmEdicao.diasSemana = 0b00111110;
+                    }
+                    alarmeCampoEmEdicao.execucaoUnica = false;
+                    diaAlarmeSelecionado = 0;
+                    modoInterface = ModoInterface::DIAS_ALARME;
+                    apresentarEditorAlarme();
+                    return;
+                }
+                if (!prepararDataUnicaAlarme()) {
+                    erroPersistenciaAlarme = true;
+                    apresentarEditorAlarme();
+                    return;
+                }
+                subcampoAlarmeSelecionado = 0;
+                modoInterface = ModoInterface::DATA_ALARME;
+                apresentarEditorAlarme();
+                return;
+            }
+            confirmarRascunhoCampoAlarme();
+            return;
+        }
+
+        const long passo = leitura.deslocamentoEncoderNavegacao;
+        if (passo == 0) {
+            return;
+        }
+        switch (campo) {
+            case CampoEditorAlarme::HORA:
+                if (subcampoAlarmeSelecionado == 0) {
+                    alarmeCampoEmEdicao.hora = static_cast<uint8_t>(
+                        (alarmeCampoEmEdicao.hora + passo % 24 + 24) % 24
+                    );
+                } else {
+                    alarmeCampoEmEdicao.minuto = static_cast<uint8_t>(
+                        (alarmeCampoEmEdicao.minuto + passo % 60 + 60) % 60
+                    );
+                }
+                break;
+            case CampoEditorAlarme::REPETICAO:
+            {
+                long nova =
+                    (static_cast<long>(opcaoRepeticaoAlarme) + passo) % 5;
+                if (nova < 0) {
+                    nova += 5;
+                }
+                opcaoRepeticaoAlarme = static_cast<uint8_t>(nova);
+                break;
+            }
+            case CampoEditorAlarme::FONTE:
+            {
+                int atual = alarmeCampoEmEdicao.fonte ==
+                        FonteAlarmeConfiguravel::RADIO_WEB
+                    ? 1
+                    : alarmeCampoEmEdicao.fonte ==
+                            FonteAlarmeConfiguravel::DFPLAYER
+                        ? 2
+                        : 0;
+                int nova = (atual + passo) % 3;
+                if (nova < 0) {
+                    nova += 3;
+                }
+                if (nova != 2) {
+                    encerrarPreviaAlarme();
+                }
+                alarmeCampoEmEdicao.fonte = nova == 0
+                    ? FonteAlarmeConfiguravel::RADIO_FM
+                    : nova == 1
+                        ? FonteAlarmeConfiguravel::RADIO_WEB
+                        : FonteAlarmeConfiguravel::DFPLAYER;
+                alarmeCampoEmEdicao.radioId = 0;
+                alarmeCampoEmEdicao.usarUltimaEstacaoWeb = nova == 1;
+                if (nova == 2) {
+                    CatalogoSonsDfPlayer catalogo =
+                        obterCatalogoSonsDfPlayer();
+                    if (
+                        catalogo.disponivel &&
+                        catalogo.quantidade > 0 &&
+                        (
+                            alarmeCampoEmEdicao.somDfPlayer == 0 ||
+                            alarmeCampoEmEdicao.somDfPlayer >
+                                catalogo.quantidade
+                        )
+                    ) {
+                        alarmeCampoEmEdicao.somDfPlayer = 1;
+                    }
+                    reproduzirPreviaArquivoAlarme();
+                }
+                break;
+            }
+            case CampoEditorAlarme::ARQUIVO_DFPLAYER:
+            {
+                CatalogoSonsDfPlayer catalogo = obterCatalogoSonsDfPlayer();
+                if (!catalogo.disponivel || catalogo.quantidade == 0) {
+                    return;
+                }
+                long novo =
+                    (static_cast<long>(alarmeCampoEmEdicao.somDfPlayer) -
+                        1 + passo) % catalogo.quantidade;
+                if (novo < 0) {
+                    novo += catalogo.quantidade;
+                }
+                alarmeCampoEmEdicao.somDfPlayer =
+                    static_cast<uint8_t>(novo + 1);
+                reproduzirPreviaArquivoAlarme();
+                break;
+            }
+            case CampoEditorAlarme::VOLUME:
+                alarmeCampoEmEdicao.volume = static_cast<uint8_t>(constrain(
+                    static_cast<long>(alarmeCampoEmEdicao.volume) + passo,
+                    1L,
+                    static_cast<long>(VOLUME_MAXIMO)
+                ));
+                if (obterEstadoDfPlayer().uso == UsoDfPlayer::PREVIA) {
+                    definirVolumeDfPlayer(alarmeCampoEmEdicao.volume);
+                }
+                break;
+            case CampoEditorAlarme::DURACAO:
+                alarmeCampoEmEdicao.duracaoMinutos =
+                    static_cast<uint8_t>(constrain(
+                        static_cast<long>(
+                            alarmeCampoEmEdicao.duracaoMinutos
+                        ) + passo,
+                        1L,
+                        static_cast<long>(
+                            DURACAO_MAXIMA_CONFIGURAVEL_ALARME_MINUTOS
+                        )
+                    ));
+                break;
+            case CampoEditorAlarme::ATIVO:
+                alarmeCampoEmEdicao.ativo =
+                    alternarBooleanoPorDetentes(
+                        alarmeCampoEmEdicao.ativo,
+                        passo
+                    );
+                break;
+            case CampoEditorAlarme::NOME:
+            case CampoEditorAlarme::EXCLUIR:
+                return;
+        }
+        apresentarEditorAlarme();
+        return;
+    }
+
     if (modoInterface != ModoInterface::EDITOR_ALARME) {
         return;
     }
 
     if (leitura.cliqueNavegacaoDetectado) {
         encerrarPreviaAlarme();
-        if (!salvarEdicaoAlarme()) {
-            apresentarEditorAlarme();
+        if (!alarmeAlterado) {
+            if (alarmeNovoEmEdicao) {
+                alarmeNovoEmEdicao = false;
+                entrarListaAlarmes();
+            } else {
+                voltarListaAposEdicaoAlarme();
+            }
             return;
         }
-        quantidadeConfiguracoesAlarmes = listarConfiguracoesAlarmes(
-            configuracoesAlarmes,
-            QUANTIDADE_MAXIMA_ALARMES
-        );
-        if (quantidadeConfiguracoesAlarmes > 0) {
-            size_t indiceEncontrado = 0;
-            for (
-                size_t indice = 0;
-                indice < quantidadeConfiguracoesAlarmes;
-                indice++
-            ) {
-                if (
-                    configuracoesAlarmes[indice].id ==
-                    alarmeEmEdicao.id
-                ) {
-                    indiceEncontrado = indice;
-                    break;
-                }
-            }
-            indiceAlarmeSelecionado = indiceEncontrado;
-        }
-        modoInterface = ModoInterface::LISTA_ALARMES;
-        apresentarListaAlarmes();
+        opcaoSaidaAlarme = 1;
+        modoInterface = ModoInterface::CONFIRMAR_SAIDA_ALARME;
+        apresentarEditorAlarme();
         return;
     }
 
@@ -5557,8 +6667,8 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
         indiceCampoAlarme = static_cast<uint8_t>(novo);
         CampoEditorAlarme campoNovo = campoEditorAlarmeAtual();
         if (
-            campoAnterior == CampoEditorAlarme::VOLUME &&
-            campoNovo != CampoEditorAlarme::VOLUME
+            campoMantemPreviaDfPlayerAlarme(campoAnterior) &&
+            !campoMantemPreviaDfPlayerAlarme(campoNovo)
         ) {
             encerrarPreviaAlarme();
         }
@@ -5568,208 +6678,37 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
 
     CampoEditorAlarme campo = campoEditorAlarmeAtual();
     if (leitura.cliqueVolumeDetectado) {
-        if (campo == CampoEditorAlarme::REPETICAO) {
-            if (alarmeEmEdicao.execucaoUnica) {
-                alarmeEmEdicao.execucaoUnica = false;
-                alarmeEmEdicao.diasSemana = 0b00111110;
-                alarmeAlterado = true;
-            }
-            modoInterface = ModoInterface::DIAS_ALARME;
-            apresentarEditorAlarme();
-        } else if (campo == CampoEditorAlarme::ATIVO) {
-            alarmeEmEdicao.ativo = !alarmeEmEdicao.ativo;
-            alarmeAlterado = true;
-            apresentarEditorAlarme();
-        } else if (campo == CampoEditorAlarme::NOME) {
-            prepararEdicaoNomeAlarme(
-                editorNomeAlarme,
-                alarmeEmEdicao.nome
-            );
-            modoInterface = ModoInterface::NOME_ALARME;
-            apresentarEditorAlarme();
-        } else if (campo == CampoEditorAlarme::EXCLUIR) {
+        if (campo == CampoEditorAlarme::EXCLUIR) {
             confirmarExclusaoAlarme = false;
             modoInterface =
                 ModoInterface::CONFIRMAR_EXCLUSAO_ALARME;
             apresentarEditorAlarme();
+        } else {
+            iniciarEditorCampoAlarme(campo);
         }
         return;
     }
-
-    long passo = leitura.deslocamentoEncoderNavegacao;
-    if (passo == 0) {
-        return;
-    }
-
-    switch (campo) {
-        case CampoEditorAlarme::HORA:
-            alarmeEmEdicao.hora = static_cast<uint8_t>(
-                (alarmeEmEdicao.hora + passo % 24 + 24) % 24
-            );
-            break;
-        case CampoEditorAlarme::MINUTO:
-            alarmeEmEdicao.minuto = static_cast<uint8_t>(
-                (alarmeEmEdicao.minuto + passo % 60 + 60) % 60
-            );
-            break;
-        case CampoEditorAlarme::REPETICAO:
-        {
-            static constexpr uint8_t PREDEFINICOES[] = {
-                0b00111110,
-                0b01000001,
-                0b01111111
-            };
-            int atual = -1;
-            if (!alarmeEmEdicao.execucaoUnica) {
-                for (uint8_t indice = 0; indice < 3; indice++) {
-                    if (
-                        alarmeEmEdicao.diasSemana ==
-                        PREDEFINICOES[indice]
-                    ) {
-                        atual = indice;
-                        break;
-                    }
-                }
-            }
-            int novo = (atual + passo) % 4;
-            if (novo < 0) {
-                novo += 4;
-            }
-            alarmeEmEdicao.execucaoUnica = false;
-            if (novo == 3) {
-                if (alarmeEmEdicao.diasSemana == 0) {
-                    alarmeEmEdicao.diasSemana = 0b00111110;
-                }
-                modoInterface = ModoInterface::DIAS_ALARME;
-            } else {
-                alarmeEmEdicao.diasSemana = PREDEFINICOES[novo];
-            }
-            break;
-        }
-        case CampoEditorAlarme::FONTE:
-        {
-            int atual = 0;
-            if (
-                alarmeEmEdicao.fonte ==
-                FonteAlarmeConfiguravel::RADIO_WEB
-            ) {
-                atual = 1;
-            } else if (
-                alarmeEmEdicao.fonte ==
-                FonteAlarmeConfiguravel::DFPLAYER
-            ) {
-                atual = 2;
-            }
-            int novo = (atual + passo) % 3;
-            if (novo < 0) {
-                novo += 3;
-            }
-            if (novo != 2) {
-                encerrarPreviaAlarme();
-            }
-            alarmeEmEdicao.fonte =
-                novo == 0
-                    ? FonteAlarmeConfiguravel::RADIO_FM
-                    : novo == 1
-                        ? FonteAlarmeConfiguravel::RADIO_WEB
-                        : FonteAlarmeConfiguravel::DFPLAYER;
-            alarmeEmEdicao.radioId = 0;
-            alarmeEmEdicao.usarUltimaEstacaoWeb = novo == 1;
-            if (novo == 2) {
-                CatalogoSonsDfPlayer catalogo =
-                    obterCatalogoSonsDfPlayer();
-                if (catalogo.disponivel && catalogo.quantidade > 0) {
-                    // Ao escolher DFPlayer como nova fonte, a navegação dos
-                    // sons sempre começa de forma previsível em 001.mp3 e a
-                    // primeira prévia é disparada imediatamente.
-                    alarmeEmEdicao.somDfPlayer = 1;
-                }
-                reproduzirPreviaArquivoAlarme();
-            }
-            break;
-        }
-        case CampoEditorAlarme::ARQUIVO_DFPLAYER:
-        {
-            CatalogoSonsDfPlayer catalogo =
-                obterCatalogoSonsDfPlayer();
-            if (!catalogo.disponivel || catalogo.quantidade == 0) {
-                return;
-            }
-            long novo =
-                (static_cast<long>(alarmeEmEdicao.somDfPlayer) - 1 +
-                    passo) % catalogo.quantidade;
-            if (novo < 0) {
-                novo += catalogo.quantidade;
-            }
-            alarmeEmEdicao.somDfPlayer =
-                static_cast<uint8_t>(novo + 1);
-            reproduzirPreviaArquivoAlarme();
-            break;
-        }
-        case CampoEditorAlarme::VOLUME:
-            alarmeEmEdicao.volume = static_cast<uint8_t>(constrain(
-                static_cast<long>(alarmeEmEdicao.volume) + passo,
-                1L,
-                static_cast<long>(VOLUME_MAXIMO)
-            ));
-            if (obterEstadoDfPlayer().uso == UsoDfPlayer::PREVIA) {
-                definirVolumeDfPlayer(alarmeEmEdicao.volume);
-            }
-            break;
-        case CampoEditorAlarme::DURACAO:
-            alarmeEmEdicao.duracaoMinutos =
-                static_cast<uint8_t>(constrain(
-                    static_cast<long>(
-                        alarmeEmEdicao.duracaoMinutos
-                    ) + passo,
-                    1L,
-                    static_cast<long>(
-                        DURACAO_MAXIMA_CONFIGURAVEL_ALARME_MINUTOS
-                    )
-                ));
-            break;
-        case CampoEditorAlarme::ATIVO:
-            alarmeEmEdicao.ativo = passo > 0;
-            break;
-        case CampoEditorAlarme::NOME:
-        case CampoEditorAlarme::EXCLUIR:
-            return;
-    }
-
-    alarmeAlterado = true;
-    apresentarEditorAlarme();
 }
 
 // =====================================================
 // Estados do equipamento
 // =====================================================
 
-void entrarEstadoRelogio() {
-    if (chimeEmExecucao) {
-        finalizarChimeHorario();
-    }
-    finalizarPreviaChime();
-
-    bool saindoDoRadioFm =
-        estadoEquipamento == EstadoEquipamento::RADIO_FM;
-
+void colocarFontesSistemaEmStandby() {
     ativacaoRadioPendente = false;
     ativacaoRadioFmPendente = false;
     navegacaoFmDurantePowerDown = 0;
     momentoNavegacaoFmDurantePowerDownUs = 0;
     sequenciaNavegacaoFmDurantePowerDown = 0;
-    estadoEquipamento = EstadoEquipamento::RELOGIO;
-    modoInterface = ModoInterface::REPOUSO;
-    barraVolumeVisivel = false;
 
     configurarSaidaAudioStandby();
 
-    // A troca visual acontece antes do desligamento dos serviços para que o
-    // clique tenha resposta imediata no TFT.
-    mostrarTelaRelogio();
-    apagarIndicadorLed();
-
-    if (saindoDoRadioFm) {
+    const StatusRadioFm statusFm = obterStatusRadioFm();
+    if (
+        estadoEquipamento == EstadoEquipamento::RADIO_FM ||
+        statusFm.estado == EstadoRadioFm::ATIVO ||
+        statusFm.estado == EstadoRadioFm::BUSCANDO
+    ) {
         desativarRadioFm();
     }
 
@@ -5781,6 +6720,176 @@ void entrarEstadoRelogio() {
 
     desativarServidorWeb();
     desligarWifi();
+    apagarIndicadorLed();
+}
+
+void alternarDesligamentoSistema() {
+    if (sistemaDesligado) {
+        religarSistemaNoRelogio();
+    } else {
+        desligarSistemaMantendoRelogioNixie();
+    }
+}
+
+void processarSistemaDesligado(const LeituraControles& leitura) {
+    const bool solicitouSilencioChime =
+        leitura.deslocamentoEncoderNavegacao != 0 ||
+        leitura.cliqueVolumeDetectado ||
+        leitura.cliqueNavegacaoDetectado;
+
+    // RTC, Nixies, alarmes e chimes formam o núcleo que continua ativo. O
+    // DFPlayer precisa ser processado para que o BUSY encerre corretamente um
+    // chime, e os alarmes podem acordar temporariamente a fonte configurada.
+    processarDfPlayer();
+    processarRelogio();
+    processarNixies();
+    processarAgendamentoAlarmes();
+    processarChimeHorario();
+
+    // Desligado continua sendo um modo de relógio. Fora de um alarme, o giro
+    // de A ajusta diretamente as Nixies sem acordar ou renderizar o TFT.
+    if (
+        !alarmeEmExecucao &&
+        leitura.deslocamentoEncoderVolume != 0
+    ) {
+        ajustarBrilhoNixie(
+            leitura.deslocamentoEncoderVolume
+        );
+    }
+
+    if (alarmeEmExecucao) {
+        if (leitura.cliqueNavegacaoDetectado) {
+            cancelarCadeiaSonecaAlarme();
+            finalizarExecucaoAlarme(true, true);
+        } else if (leitura.cliqueVolumeDetectado) {
+            agendarSonecaAlarme();
+        } else {
+            if (leitura.deslocamentoEncoderVolume != 0) {
+                processarAjusteVolume(
+                    leitura.deslocamentoEncoderVolume
+                );
+            }
+            processarExecucaoAlarme();
+        }
+
+        if (alarmeEmExecucao) {
+            if (alarmeAtualUsaRadioWeb()) {
+                supervisionarWifi();
+            } else if (alarmeAtualUsaRadioFm()) {
+                processarRadioFm();
+            }
+            atualizarIndicadorEstadoAudio();
+            return;
+        }
+    }
+
+    // A ou B durante o alarme pode religar o equipamento no modo Relógio.
+    // Nesse caso, não execute o fechamento normal do modo Desligado abaixo.
+    if (!sistemaDesligado) {
+        return;
+    }
+
+    if (chimeEmExecucao) {
+        if (solicitouSilencioChime) {
+            finalizarChimeHorario();
+        } else {
+            return;
+        }
+    }
+
+    // Um evento pode ter acordado Rádio Web/FM apenas durante sua execução.
+    // Depois que ele termina, as fontes voltam ao standby sem passar pelo
+    // estado nem pela interface do Relógio.
+    if (
+        estadoEquipamento != EstadoEquipamento::DESLIGADO ||
+        ativacaoRadioPendente ||
+        ativacaoRadioFmPendente
+    ) {
+        colocarFontesSistemaEmStandby();
+        estadoEquipamento = EstadoEquipamento::DESLIGADO;
+        modoInterface = ModoInterface::REPOUSO;
+        barraVolumeVisivel = false;
+    }
+    apagarIndicadorLed();
+    tftEmRepouso = true;
+    configurarTftLigado(false);
+}
+
+void desligarSistemaMantendoRelogioNixie() {
+    if (sistemaDesligado) {
+        return;
+    }
+
+    sistemaDesligado = true;
+    tftEmRepouso = true;
+    configurarTftLigado(false);
+    // Garante a aplicação também quando a tarefa dedicada do display não
+    // pôde ser criada e o firmware opera no modo de contingência pelo loop.
+    processarDisplay();
+
+    // Um alarme em curso continua tocando, mas ao terminar deve retornar ao
+    // estado Desligado em vez de restaurar a fonte anterior.
+    if (alarmeEmExecucao) {
+        estadoAntesDoAlarme = EstadoEquipamento::DESLIGADO;
+    }
+
+    // Um alarme conserva seu caminho até o fim. O chime usa saída direta do
+    // DFPlayer, portanto as fontes normais podem entrar em standby sem
+    // interrompê-lo.
+    if (!alarmeEmExecucao) {
+        if (!chimeEmExecucao) {
+            finalizarPreviaChime();
+        }
+        colocarFontesSistemaEmStandby();
+        estadoEquipamento = EstadoEquipamento::DESLIGADO;
+        modoInterface = ModoInterface::REPOUSO;
+        barraVolumeVisivel = false;
+    }
+    Serial.println(
+        "Sistema desligado; RTC e relogio Nixie permanecem ativos."
+    );
+}
+
+void religarSistemaNoRelogio() {
+    if (!sistemaDesligado) {
+        return;
+    }
+
+    sistemaDesligado = false;
+    if (alarmeEmExecucao) {
+        estadoAntesDoAlarme = EstadoEquipamento::RELOGIO;
+        tftEmRepouso = false;
+        momentoUltimaAtividadeTftMs = millis();
+        configurarTftLigado(true);
+        processarDisplay();
+        Serial.println("Sistema religado durante alarme.");
+        return;
+    }
+    modoInterface = ModoInterface::REPOUSO;
+    estadoEquipamento = EstadoEquipamento::RELOGIO;
+    barraVolumeVisivel = false;
+    tftEmRepouso = false;
+    momentoUltimaAtividadeTftMs = millis();
+    configurarTftLigado(true);
+    mostrarTelaRelogio();
+    processarDisplay();
+    Serial.println("Sistema religado no modo Relogio.");
+}
+
+void entrarEstadoRelogio() {
+    if (chimeEmExecucao) {
+        finalizarChimeHorario();
+    }
+    finalizarPreviaChime();
+
+    modoInterface = ModoInterface::REPOUSO;
+    barraVolumeVisivel = false;
+
+    // A troca visual acontece antes do desligamento dos serviços para que o
+    // clique tenha resposta imediata no TFT.
+    mostrarTelaRelogio();
+    colocarFontesSistemaEmStandby();
+    estadoEquipamento = EstadoEquipamento::RELOGIO;
 
     Serial.println("Estado do equipamento: Relogio.");
 }
@@ -6099,22 +7208,50 @@ void processarAjusteVolume(
     int volumeAjustado = static_cast<int>(novoVolume);
 
     if (alarmeEmExecucao) {
-        // O cadastro persistido permanece intacto. A partir do primeiro
-        // ajuste, o volume ouvido no alarme também se torna o volume geral
-        // que será conservado depois da restauração.
+        // O ajuste vale somente para esta execução. O volume geral e o
+        // cadastro persistido permanecem intactos para a restauração.
         alarmeAtual.volume = static_cast<uint8_t>(volumeAjustado);
+        if (alarmeAtualUsaRadioFm()) {
+            ajustarVolumeRadioFm(volumeAjustado);
+        } else if (alarmeAtualUsaDfPlayer()) {
+            definirVolumeDfPlayer(volumeAjustado);
+        } else {
+            alterarVolumeAudio(volumeAjustado);
+        }
+
+        const bool muteMudou =
+            (volumeAnterior <= VOLUME_MINIMO) !=
+            (volumeAjustado <= VOLUME_MINIMO);
+        if (muteMudou) {
+            const bool mutar = volumeAjustado <= VOLUME_MINIMO;
+            if (alarmeAtualUsaRadioFm()) {
+                if (faseAlarme == FaseAlarme::TOCANDO) {
+                    configurarSaidaAudioFm(mutar);
+                } else {
+                    configurarSaidaAudioStandby();
+                }
+            } else if (alarmeAtualUsaDfPlayer()) {
+                definirVolumeDfPlayer(volumeAjustado);
+            } else {
+                configurarSaidaAudioDac(mutar);
+            }
+        }
+
+        mostrarAlarme(
+            alarmeAtual.nome,
+            volumeAjustado,
+            minutosSonecaAlarme
+        );
+        Serial.printf(
+            "Volume desta execução do alarme: %d\n",
+            volumeAjustado
+        );
+        return;
     }
 
     volumeAtual = volumeAjustado;
 
-    if (alarmeEmExecucao && alarmeAtualUsaRadioFm()) {
-        ajustarVolumeRadioFm(volumeAjustado);
-    } else if (alarmeEmExecucao && alarmeAtualUsaDfPlayer()) {
-        definirVolumeDfPlayer(volumeAjustado);
-    } else if (
-        alarmeEmExecucao ||
-        estadoEquipamento == EstadoEquipamento::RADIO_WEB
-    ) {
+    if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
         alterarVolumeAudio(volumeAjustado);
     } else if (
         estadoEquipamento == EstadoEquipamento::RADIO_FM
@@ -6128,37 +7265,11 @@ void processarAjusteVolume(
     if (muteMudou) {
         const bool mutar = volumeAjustado <= VOLUME_MINIMO;
 
-        if (alarmeEmExecucao && alarmeAtualUsaRadioFm()) {
-            if (faseAlarme == FaseAlarme::TOCANDO) {
-                configurarSaidaAudioFm(mutar);
-            } else {
-                configurarSaidaAudioStandby();
-            }
-        } else if (
-            alarmeEmExecucao && alarmeAtualUsaDfPlayer()
-        ) {
-            definirVolumeDfPlayer(volumeAjustado);
-        } else if (
-            alarmeEmExecucao ||
-            estadoEquipamento == EstadoEquipamento::RADIO_WEB
-        ) {
+        if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
             configurarSaidaAudioDac(mutar);
         } else if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
             configurarSaidaAudioFm(mutar);
         }
-    }
-
-    if (alarmeEmExecucao) {
-        mostrarAlarme(
-            alarmeAtual.nome,
-            volumeAjustado
-        );
-
-        Serial.printf(
-            "Volume do alarme e geral: %d\n",
-            volumeAjustado
-        );
-        return;
     }
 
     const bool exibirJanelaVolume =

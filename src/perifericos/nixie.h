@@ -3,6 +3,9 @@
 
 #include <Arduino.h>
 
+constexpr uint16_t NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN = 15;
+constexpr uint16_t NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS = 2000;
+
 // Inicializa as quatro linhas BCD e os quatro chaveamentos ativos em HIGH.
 // As válvulas permanecem apagadas até existir uma hora local válida.
 bool iniciarNixies();
@@ -10,6 +13,17 @@ bool iniciarNixies();
 // Atualiza o quadro HH:MM a partir do relógio do sistema. A multiplexação
 // continua inteiramente no temporizador e não depende da velocidade do loop.
 void processarNixies();
+
+// Configura o efeito caça-níqueis que percorre todos os cátodos. Intervalo
+// zero desliga a execução automática. A rotina é cooperativa e não bloqueia
+// o loop nem altera a temporização da ISR de multiplexação.
+void configurarProtecaoCatodosNixie(
+    uint16_t intervaloMinutos,
+    uint16_t duracaoMs
+);
+uint16_t obterIntervaloProtecaoCatodosNixieMin();
+uint16_t obterDuracaoProtecaoCatodosNixieMs();
+bool protecaoCatodosNixieEmExecucao();
 
 // Interface mínima reutilizável para futuras telas, testes e efeitos.
 // A ordem acompanha a multiplexação física: GPIO14, 13, 12 e 11.

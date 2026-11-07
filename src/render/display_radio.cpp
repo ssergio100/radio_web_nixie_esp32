@@ -110,6 +110,7 @@ namespace {
     String enderecoConfiguracaoWifi = "192.168.4.1";
     String nomeAlarmeAtual;
     int volumeAlarmeAtual = VOLUME_PADRAO;
+    uint8_t minutosSonecaAlarmeAtual = 0;
     DadosDisplayConfiguracaoAlarmes dadosConfiguracaoAlarmesAtual;
     DadosDisplayConfiguracoes dadosConfiguracoesAtual;
 
@@ -501,14 +502,13 @@ namespace {
             case TelaDisplay::ALARME:
                 estado.tela = TelaUiTftPoc::ALARME;
                 copiarTextoTft(estado.titulo, sizeof(estado.titulo), "ALARME");
-                snprintf(
+                copiarTextoTft(
                     estado.mensagem,
                     sizeof(estado.mensagem),
-                    "%s  |  VOLUME %d/%d",
-                    nomeAlarmeAtual.c_str(),
-                    volumeAlarmeAtual,
-                    VOLUME_MAXIMO
+                    nomeAlarmeAtual
                 );
+                estado.volume = volumeAlarmeAtual;
+                estado.minutosSonecaAlarme = minutosSonecaAlarmeAtual;
                 break;
 
             case TelaDisplay::CONFIGURACAO_ALARMES:
@@ -1184,7 +1184,11 @@ void mostrarTelaRelogio() {
     solicitarApresentacao();
 }
 
-void mostrarAlarme(const String& nome, int volume) {
+void mostrarAlarme(
+    const String& nome,
+    int volume,
+    uint8_t minutosSoneca
+) {
     BloqueioDisplay bloqueio;
 
     if (!bloqueio.foiAdquirido()) {
@@ -1197,6 +1201,7 @@ void mostrarAlarme(const String& nome, int volume) {
 
     nomeAlarmeAtual = nome;
     volumeAlarmeAtual = volume;
+    minutosSonecaAlarmeAtual = minutosSoneca;
     telaAtual = TelaDisplay::ALARME;
     exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();

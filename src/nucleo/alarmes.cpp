@@ -485,6 +485,38 @@ void escreverDiasSemana(JsonArray dias, uint8_t mascara) {
     }
 }
 
+bool dataExecucaoUnicaValida(
+    const ConfiguracaoAlarme& configuracao
+) {
+    if (!configuracao.execucaoUnica) {
+        return true;
+    }
+    if (
+        configuracao.ano < 2024 ||
+        configuracao.mes < 1 ||
+        configuracao.mes > 12 ||
+        configuracao.dia < 1
+    ) {
+        return false;
+    }
+
+    static constexpr uint8_t DIAS_POR_MES[] = {
+        31, 28, 31, 30, 31, 30,
+        31, 31, 30, 31, 30, 31
+    };
+    uint8_t limite = DIAS_POR_MES[configuracao.mes - 1];
+    const bool bissexto =
+        configuracao.ano % 400 == 0 ||
+        (
+            configuracao.ano % 4 == 0 &&
+            configuracao.ano % 100 != 0
+        );
+    if (configuracao.mes == 2 && bissexto) {
+        limite = 29;
+    }
+    return configuracao.dia <= limite;
+}
+
 void escreverConfiguracao(
     JsonObject destino,
     const ConfiguracaoAlarme& configuracao
@@ -598,7 +630,8 @@ bool salvarConfiguracaoAlarme(
         configuracao.duracaoMinutos < 1 ||
         configuracao.duracaoMinutos >
             DURACAO_MAXIMA_CONFIGURAVEL_ALARME_MINUTOS ||
-        (!configuracao.execucaoUnica && configuracao.diasSemana == 0)
+        (!configuracao.execucaoUnica && configuracao.diasSemana == 0) ||
+        !dataExecucaoUnicaValida(configuracao)
     ) {
         return false;
     }

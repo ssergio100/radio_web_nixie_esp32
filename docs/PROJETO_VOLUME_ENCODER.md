@@ -20,8 +20,9 @@ porta serial conectada.
    abre a seleção e aplica o deslocamento no mesmo ciclo.
 4. Um clique curto no encoder 2 abre a seleção quando ela está fechada e
    confirma a estação quando ela está aberta.
-5. No Relógio, o encoder 2 não executa ação. Durante um alarme, seu clique
-   continua encerrando o alarme.
+5. Durante um alarme, o giro do encoder 1 ajusta o volume e seu clique agenda
+   soneca em passos de 5 minutos, até o total de 30 minutos. O clique do
+   encoder 2 cancela o alarme e qualquer soneca pendente e volta ao Relógio.
 6. Pressões longas são reconhecidas e descartadas; não viram clique ao soltar.
 
 ## Ligações em uso

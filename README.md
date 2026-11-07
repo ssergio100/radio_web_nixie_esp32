@@ -87,7 +87,7 @@ As opções que normalmente precisam ser adaptadas ficam em
 | `VOLUME_PADRAO` | Volume aplicado ao iniciar | 10 |
 | `TEMPO_BARRA_VOLUME_MS` | Permanência do volume na barra inferior | 2000 ms |
 | `TEMPO_INATIVIDADE_SELECAO_MS` | Tempo para cancelar a seleção inativa | 10000 ms |
-| `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` | Duração máxima aceita como clique curto | 2000 ms |
+| `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` | Duração máxima aceita como clique curto | 3000 ms |
 | `INTERVALO_SERVICO_DISPLAY_MS` | Cadência da tarefa do TFT | 10 ms |
 | `INTERVALO_PISCA_LED_CONEXAO_WIFI_MS` | Intervalo da piscada azul durante a conexão | 100 ms |
 | `INTERVALO_TELEMETRIA_SERIAL_MS` | Intervalo entre diagnósticos na serial | 5000 ms |
@@ -134,6 +134,14 @@ não pelo barramento SPI do ESP32. O driver das Nixies usa
 `GPIO4/6/7/5` para BCD A/B/C/D e `GPIO11/12/13/14` para chavear, em nível HIGH, os optoacopladores
 das quatro válvulas.
 
+O driver também executa um efeito caça-níqueis para proteção dos cátodos. O
+início de cada válvula recebe uma fase aleatória, mas a sequência percorre
+todos os algarismos antes de parar progressivamente da esquerda para a direita.
+Em **Configurações > Relógio**, `Proteção dos cátodos` define o intervalo
+persistente (`desligada`, 5, 10, 15, 30 ou 60 minutos) e `Duração da proteção`
+define por quanto tempo o efeito permanece ativo (1, 2, 3, 5 ou 10 segundos).
+Os padrões são 15 minutos e 2 segundos.
+
 O teste independente
 `examples/teste_dfplayer_encoder_volume/teste_dfplayer_encoder_volume.ino`
 conta os arquivos da pasta `/01` do cartão e usa cada detente do encoder de
@@ -176,8 +184,8 @@ fica responsável por:
 - apresentação do estado publicado pelo serviço de áudio;
 - telemetria periódica.
 
-O equipamento possui três estados operacionais: `Rádio Web`, `Rádio FM` e
-`Relógio`. O boot sempre termina em `Relógio`, usado como standby: Wi-Fi,
+O equipamento possui quatro estados operacionais: `Desligado`, `Rádio Web`,
+`Rádio FM` e `Relógio`. O boot sempre termina em `Relógio`, usado como standby: Wi-Fi,
 servidor HTTP, decoder e I2S ficam desligados, e o TEF6686 permanece sem
 alimentação (`GPA4=LOW`). Em
 `Rádio Web`, os serviços de rede funcionam normalmente. Em `Relógio`, o stream
@@ -186,6 +194,27 @@ apagado. Em `Rádio FM`, rede e áudio web permanecem suspensos, `GPA4` sobe e o
 TEF6686 é inicializado. O encoder de volume abre a seleção de fontes; seu giro percorre
 `Relógio → Rádio FM → Rádio Web → Relógio` e o clique confirma. A volta ao
 Rádio Web usa reconexão assíncrona para não bloquear os controles.
+
+Manter o botão A pressionado por três segundos alterna o desligamento lógico
+do equipamento. Ao desligar, TFT, fontes de áudio, amplificadores, TEF6686,
+Wi-Fi e servidor ficam normalmente suspensos. RTC, Nixies, alarmes e chimes
+continuam ativos; um disparo acorda temporariamente somente o caminho de áudio
+necessário e, ao terminar, o equipamento retorna ao desligamento. Outra
+pressão de três segundos religa a interface no modo Relógio, sem iniciar rádio
+ou rede automaticamente.
+
+Quando apenas o repouso automático do TFT estiver ativo, uma pressão longa em
+A acorda a tela sem desligar o restante do equipamento. O desligamento lógico
+só é iniciado por pressão longa com o TFT já aceso; isso evita que a primeira
+tentativa de acordar mantenha a interface escura.
+
+`Desligado` não é uma passagem visual pelo modo Relógio. A rotina de standby
+das fontes é independente da interface: primeiro o TFT é apagado e depois
+Rádio Web/FM, DAC/I²S, amplificadores e rede são encerrados silenciosamente.
+O modo Relógio reutiliza a mesma rotina elétrica quando selecionado, mas mantém
+sua própria apresentação no TFT. Enquanto `Desligado`, girar o encoder A
+continua ajustando o brilho das Nixies sem acordar o TFT; durante um alarme, o
+mesmo controle ajusta prioritariamente o volume do evento.
 
 Para reduzir a espera ao selecionar Rádio Web, o firmware tenta primeiro uma
 associação direta com as credenciais persistidas, sem varredura prévia. A
@@ -220,17 +249,20 @@ Esse limite permite atualizar protocolo, patch, RDS ou critérios de busca do
 receptor sem levar regras de display, encoders, Wi-Fi ou alarmes para o firmware
 do rádio. A busca FM avança cooperativamente, uma etapa por passagem do loop.
 
-Os alarmes são uma sobreposição temporária aos três estados. Um alarme usa uma
-estação ou o som padrão até o clique curto no encoder 2 ou o
-limite de 30 minutos e então restaura o estado anterior. Um novo disparo substitui
-definitivamente o alarme em execução. Quando vários coincidem no mesmo minuto,
+Os alarmes são uma sobreposição temporária aos estados do equipamento. Um
+alarme usa uma estação ou o som padrão até atingir seu limite, receber soneca
+no botão A ou ser cancelado pelo botão B. A soneca avança em passos de 5
+minutos até o total de 30; B cancela também a soneca pendente. As duas ações
+voltam ao modo Relógio. Um novo disparo substitui definitivamente o alarme em
+execução. Quando vários coincidem no mesmo minuto,
 vence o cadastro de maior `id`. O som padrão desliga o Wi-Fi; alarmes Rádio Web
 mantêm a rede e sua supervisão, sempre com o servidor HTTP suspenso.
 Durante a execução, o encoder de volume parte do nível efetivamente aplicado
 ao alarme. O ajuste não altera o cadastro, mas passa a ser também o novo volume
 geral do equipamento e permanece depois da restauração. Sem movimento nesse
 encoder, o volume geral anterior é restaurado. A tela do alarme apresenta o
-valor efetivo de `0/21` a `21/21`.
+valor efetivo de `0/21` a `21/21`, o nome do alarme, a soneca acumulada e as
+ações dos botões A/B.
 
 O serviço de áudio publica estados explícitos (`conectando`,
 `bufferizando`, `tocando`, `degradado`, `reconectando` e `erro`) e usa
@@ -286,7 +318,10 @@ O encoder 1 usa `DT=GPIO2`, `CLK=GPIO1` e `SW=GPIO42`:
 - na seleção de fonte, o giro percorre Relógio, Rádio FM e Rádio Web, e o
   clique confirma;
 - no Relógio, o primeiro giro já abre a seleção e aplica o deslocamento;
-- durante alarmes, o giro altera o volume efetivo e o clique é ignorado.
+- durante alarmes, o giro altera o volume efetivo e o clique agenda mais
+  5 minutos de soneca, até o total máximo de 30 minutos;
+- manter o botão pressionado por três segundos desliga ou religa o sistema,
+  preservando RTC, relógio Nixie, alarmes e chimes durante o desligamento.
 
 O encoder 2 usa `DT=GPIO41`, `CLK=GPIO40` e `SW=GPIO39`:
 
@@ -297,11 +332,13 @@ O encoder 2 usa `DT=GPIO41`, `CLK=GPIO40` e `SW=GPIO39`:
   não bloqueante e movimentos acumulados não são descartados;
 - depois de dez segundos sem atividade, a seleção é cancelada;
 - no Relógio, giro e clique não executam ação;
-- durante um alarme, o clique curto encerra a reprodução.
+- durante um alarme, o clique curto cancela a reprodução e qualquer soneca
+  pendente e retorna ao modo Relógio.
 
 Cada encoder tem sua própria ISR. `encoderChanged()` entrega o deslocamento
 assinado acumulado, a aceleração fica desativada e não há o antigo limite
-artificial de 10 mil passos. Pressões de dois segundos ou mais são descartadas.
+artificial de 10 mil passos. A pressão longa do botão B continua descartada;
+a do botão A é reservada ao desligamento lógico.
 O contrato detalhado e o roteiro de validação física estão em
 [`docs/PROJETO_VOLUME_ENCODER.md`](docs/PROJETO_VOLUME_ENCODER.md).
 

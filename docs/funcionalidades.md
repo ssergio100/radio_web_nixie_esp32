@@ -39,7 +39,9 @@ com botão:
 Regras físicas:
 
 - Giro entrega deslocamento assinado acumulado; não há aceleração.
-- Clique curto: até 2 s. Pressões de 2 s ou mais são descartadas.
+- Clique curto: menos de 3 s. A pressão de 3 s em A acorda o TFT em repouso,
+  desliga com o TFT aceso ou religa o sistema no Relógio. Em B, a pressão
+  longa é descartada.
 - As telas usam as letras **A** e **B** nas dicas de rodapé com o sentido acima.
 - Em vários ajustes do tipo liga/desliga (FM, chime e estado do alarme), o
   **sentido** do giro define o valor: um sentido liga, o sentido oposto
@@ -557,15 +559,15 @@ Três fontes com atenuação independente:
 
 ### 11.2 Alarme tocando
 
-- Sobreposição de tela cheia com título "ALARME" e o texto
-  `<nome> | VOLUME <n>/21`.
+- Sobreposição de tela cheia com título "ALARME", nome, volume, soneca
+  acumulada e as ações A/B.
 - Encerra pelo tempo máximo configurado no alarme ou por interação do usuário.
-- **Comportamento atual:** qualquer giro ou clique de qualquer um dos dois
-  encoders encerra o alarme imediatamente. Depois disso, o equipamento volta
-  ao estado anterior (Relógio, Web ou FM) em repouso; o menu que estivesse
-  aberto não é restaurado.
-- O ajuste de volume durante o alarme previsto no código não é alcançável na
-  prática, porque a interação encerra o alarme antes.
+- O giro de A ajusta somente o volume da execução atual.
+- Cada clique em A silencia e agenda novo toque em 5 minutos. O total da cadeia
+  cresce em passos de 5 até 30 minutos; no limite, A não reagenda.
+- O clique em B cancela o alarme e qualquer soneca pendente. Soneca e
+  cancelamento retornam ao modo Relógio.
+- O giro de B é ignorado durante o alarme.
 
 ### 11.3 Mensagens de estado
 

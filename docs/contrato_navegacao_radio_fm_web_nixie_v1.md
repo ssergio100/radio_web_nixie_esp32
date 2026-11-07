@@ -1,6 +1,6 @@
 # CONTRATO FUNCIONAL E DE NAVEGAÇÃO — RÁDIO FM / WEB / RELÓGIO NIXIE
 
-**Versão:** 1.0 — 03/11/2026  
+**Versão:** 1.3 — 05/11/2026
 **Destino:** agente de implementação (Codex)  
 **Hardware:** ESP32-S3, TEF6686, TFT ST7789 horizontal 320 × 240, relógio Nixie, RTC DS3231, dois encoders com botão, DFPlayer, sensores já integrados.  
 **Natureza:** especificação de comportamento. **Não** autoriza redesenhar livremente telas, ícones ou alterar o circuito eletrônico.
@@ -20,7 +20,7 @@
 - **B** = função da fonte: sintonizar/selecionar na tela principal; editar valores ou voltar em menus.
 - Ações são definidas **por estado**. O rodapé nunca deve mostrar uma instrução que não corresponda àquele estado.
 - Cada evento físico provoca **no máximo uma transição lógica de interface**. Um clique não pode fechar uma tela e abrir outra simultaneamente.
-- Não existe ação obrigatória escondida em clique longo, duplo clique ou gesto combinado. A v1 aceita somente giro por detente e clique curto; pressões longas (>= 2 s, como no firmware de origem) são ignoradas e não disparam clique ao soltar.
+- A única ação de pressão longa é manter **A** pressionado por 3 s. Com o TFT aceso, ela desliga logicamente o sistema; no repouso automático, apenas acorda a tela; com o sistema desligado, religa no Relógio. Ela dispara ao completar o tempo e não gera clique ao soltar. Pressão longa em **B**, duplo clique e gestos combinados continuam sem ação.
 - A seleção deve ser visível, com pelo menos quatro linhas por página nas telas de lista. Não usar menus com uma única opção central sem indicar os vizinhos.
 - **A clica = entrar/confirmar; B clica = voltar/cancelar**, em menus e editores. Exceções exclusivas das telas de operação e do seletor rápido Web são descritas explicitamente neste documento.
 - Editores nunca persistem uma alteração sem confirmação; prévias são reversíveis. Ações destrutivas exigem confirmação separada.
@@ -35,7 +35,19 @@
 
 **Eventos canônicos:** `A_ROTATE(±n)`, `A_CLICK`, `B_ROTATE(±n)`, `B_CLICK`, `SCREEN_WAKE`, `TIMER`, `ALARM_START`, `ALARM_STOP`, `CHIME_START`, `SOURCE_READY`, `SOURCE_ERROR`. Descartar ruído e cliques duplicados com o debounce já adotado; não criar aceleração nesta versão. Giro rápido é somado apenas enquanto o mesmo estado permanece ativo. Ao mudar de estado, invalidar deltas pendentes, exceto nas regras específicas de inicialização do receptor FM.
 
-### 2.1 Prioridade de eventos
+### 2.1 Navegação circular (360° lógicos)
+
+- Toda **lista ou menu finito** é circular nos dois sentidos: avançar depois do último item retorna ao primeiro; recuar antes do primeiro retorna ao último. Nenhuma extremidade pode consumir detentes sem alterar o foco.
+- Em **todas** as telas de menu/lista, independentemente da quantidade de itens, a faixa visual de seleção permanece fixa na segunda das quatro linhas visíveis. O giro do encoder desloca os itens por baixo dessa faixa; a marcação nunca percorre fisicamente as linhas.
+- Ao abrir uma lista, o item inicialmente focado deve ser posicionado imediatamente na faixa fixa. Cada detente desloca o conteúdo em uma linha lógica e mantém o novo item focado na mesma posição visual.
+- Listas com menos de quatro itens seguem a mesma regra, sem repetir itens apenas para preencher a tela: cada item aparece no máximo uma vez e as linhas restantes ficam vazias. A circulação lógica continua funcionando entre os itens existentes.
+- A seleção fixa aplica-se a menus e listas de linhas, incluindo Menu principal, contextos, alarmes, chime, configurações, grupos FM, BW e seletores Web. Editores de valor e modais que não usam lista de linhas mantêm sua apresentação específica.
+- Todo **editor de opções enumeradas** também é circular nos dois sentidos. Isso inclui `SIM/NÃO`, `ON/OFF`, `AUTO/MONO`, fontes, recorrências, temas, repouso do TFT, periodicidades, passos, larguras e modais com opções.
+- Em seletores booleanos com duas opções, **qualquer detente válido**, horário ou anti-horário, alterna para a outra opção. Portanto, `SIM` nunca exige um sentido específico para chegar a `NÃO`, nem o inverso.
+- Valores numéricos ordenados e potencialmente sensíveis — volume, brilho, duração, atenuação, RF AGC, Level Offset e temporizações Nixie — permanecem limitados no mínimo/máximo e **não** saltam automaticamente entre extremos. Hora, minuto, dia, mês e outros campos que este contrato declara com `wrap` continuam circulares.
+- O giro deve aplicar todos os detentes recebidos ao estado atual usando módulo pela quantidade de opções; deltas negativos devem produzir o mesmo comportamento circular no sentido inverso.
+
+### 2.2 Prioridade de eventos
 
 1. Alarme disparado (sobreposição modal e áudio).
 2. Chime em execução (interação silencia o chime, sem navegar).
@@ -98,8 +110,8 @@ Se houver edição aberta, **não apagar TFT por inatividade**. A tela pode most
 ## 4. Layout funcional do TFT — sem criar nova identidade visual
 
 - Resolução lógica e orientação: **320 × 240 horizontal**.
-- Menus/listas: cabeçalho **y=0..31**, área de itens **y=32..203** (4 linhas de **43 px**), rodapé **y=204..239**. Recalcular largura de texto conforme a fonte real; não cortar conteúdo em controles.
-- Um item selecionado apresenta destaque claro; o nome e valor atual devem caber ou usar truncamento explícito `…`. Haverá indicação de rolagem/posição (`2/7` ou barra discreta).
+- Menus/listas: cabeçalho **y=0..31**, área de itens **y=32..203** (4 linhas de **43 px**), rodapé **y=204..239**. A **segunda linha** é sempre a faixa fixa de seleção; os itens são reposicionados circularmente sob ela. Recalcular largura de texto conforme a fonte real; não cortar conteúdo em controles.
+- O destaque da segunda linha permanece visualmente estável; o nome e valor do item que passa por ela devem caber ou usar truncamento explícito `…`. Haverá indicação da posição lógica (`2/7` ou barra discreta), nunca baseada apenas na linha física fixa.
 - Títulos de tela e ações do rodapé derivam do estado real (`A: SELECIONA / CONFIRMA`, `B: VOLTA`, etc.). Nunca deixar rodapé de tela anterior após transição.
 - Telas principais **preservam sua composição, bitmaps e paleta atualmente aprovada**. A navegação pode usar lista sobreposta sem redesenhar toda a tela principal.
 - Não substituir ícones de sino, calendário, Wi-Fi ou estrelas por desenhos genéricos. Reutilizar bitmaps existentes; se faltarem, registrar dependência e não improvisar.
@@ -114,9 +126,9 @@ Se houver edição aberta, **não apagar TFT por inatividade**. A tela pode most
 | FM_HOME / modo MANUAL | Volume 0..21 | Menu principal | Avança/recua passo de 50/100/200 kHz | Contexto FM |
 | WEB_HOME | Volume 0..21 | Menu principal | Abre seletor rápido e desloca destaque | Abre seletor rápido sem deslocamento |
 | WEB_QUICK_SELECTOR | Volume 0..21 | Cancela seletor (não abre Menu no mesmo clique) | Muda destaque sem trocar o áudio | Confirma estação destacada |
-| MENU/LISTA | Seleciona item | Entra/confirma | Sem ação | Volta |
+| MENU/LISTA | Desloca itens sob a seleção fixa | Entra/confirma | Sem ação | Volta |
 | VALUE_EDITOR | Campo (se houver) | Confirma valor/edição | Altera o valor | Cancela a edição |
-| ALARM_ACTIVE | Ajusta volume do alarme 1..21 | Encerra alarme | Sem ação | Encerra alarme |
+| ALARM_ACTIVE | Ajusta volume do alarme 0..21 | Soneca +5 min (máx. 30) | Sem ação | Cancela e volta ao Relógio |
 | CHIME_ACTIVE | Silencia chime | Silencia chime | Silencia chime | Silencia chime |
 
 ### 5.1 MENU PRINCIPAL
@@ -199,11 +211,11 @@ Preservar frequência, `STEREO/MONO/BUSCANDO`, nome RDS PS, Radiotext, nível `d
 | Level Offset | −48,0 a +15,0 dB, passo 1,0 |
 | Bandwidth Options | IIR / DE-ÊNFASE / FIR |
 
-**Política de edição:** na lista FM `A gira = navega; A clica = abre editor; B clica = volta`. No editor `B gira = prévia (quando reversível)`, `A clica = aplica e persiste`, `B clica = cancela e restaura valor anterior`. Nunca persistir uma opção FM a cada detente no modo de navegação. Para parâmetros que não admitam reversão imediata no driver, **não aplicar prévia**: aplicar apenas ao confirmar. Sinalizar indisponibilidade técnica sem fingir sucesso.
+**Política de edição:** na lista FM `A gira = navega; A clica = abre editor; B clica = volta`. No editor `B gira = prévia (quando reversível)`, `A clica = aplica e persiste`, `B clica = cancela e restaura valor anterior`. Listas e opções enumeradas FM seguem a navegação circular da seção 2.1; booleanos e pares como `AUTO/MONO` ou `50/75 µs` alternam com qualquer sentido de giro. Nunca persistir uma opção FM a cada detente no modo de navegação. Para parâmetros que não admitam reversão imediata no driver, **não aplicar prévia**: aplicar apenas ao confirmar. Sinalizar indisponibilidade técnica sem fingir sucesso.
 
 ### BW
 
-O seletor BW é uma lista com `AUTO` seguido dos 16 valores. `A gira` percorre, `A clica` confirma e salva, `B clica` cancela sem deixar a largura de teste persistida. Na lista principal não executar alteração apenas por focar um item.
+O seletor BW é uma lista circular com `AUTO` seguido dos 16 valores. `A gira` percorre em 360° lógicos, `A clica` confirma e salva, `B clica` cancela sem deixar a largura de teste persistida. Na lista principal não executar alteração apenas por focar um item.
 
 ### Informações técnicas FM
 
@@ -227,7 +239,7 @@ Mostrar até 4 linhas visíveis com `HH:MM · nome`, recorrência, fonte e estad
 8. **Ativo** (`SIM/NÃO`).
 9. **Excluir** (apenas alarmes já persistidos, com confirmação).
 
-Comportamento: `A gira` foca campo; `A clica` abre editor desse campo; `B gira` ajusta o valor dentro do editor; `A clica` confirma o **rascunho** do campo e volta; `B clica` cancela o campo. No editor principal `B clica` abre o modal de saída **somente se houver mudanças**, com opções `Salvar / Descartar / Continuar editando`; se não houver mudanças, volta à lista. Ao salvar mostrar `SALVO` ou mensagem de erro e manter rascunho em caso de falha.
+Comportamento: `A gira` foca campo; `A clica` abre editor desse campo; `B gira` ajusta o valor dentro do editor; `A clica` confirma o **rascunho** do campo e volta; `B clica` cancela o campo. Campos enumerados seguem a circulação da seção 2.1. Em **Ativo**, qualquer detente de `B`, em qualquer sentido, alterna `SIM ↔ NÃO`; não existe sentido exclusivo para ativar ou desativar. No editor principal, `B clica` descarta imediatamente um rascunho novo sem alterações e volta à lista. Havendo alterações, o primeiro `B clica` abre o modal circular `Salvar / Descartar / Continuar editando`, inicialmente em **Descartar**; o segundo `B clica` descarta o rascunho e volta à lista, sem exigir que o usuário procure uma opção. `A gira` e `A clica` continuam permitindo escolher e confirmar qualquer opção do modal. Ao salvar mostrar `SALVO` ou mensagem de erro e manter rascunho em caso de falha.
 
 ### Repetição
 
@@ -238,27 +250,27 @@ Comportamento: `A gira` foca campo; `A clica` abre editor desse campo; `B gira` 
 ### Fonte sonora de alarme
 
 - FM toca **última frequência efetivamente utilizada**; Web toca **última estação efetivamente selecionada**. O editor **não** introduz seleção de emissora/URL.
-- DFPlayer permite escolher arquivo e ouvir prévia; ao cancelar, restaurar áudio/arquivo anterior e encerrar prévia.
+- DFPlayer permite escolher arquivo e ouvir prévia. A prévia deve permanecer ativa ao confirmar **Arquivo DFPlayer** e continuar durante o editor de **Volume**; ao abrir diretamente o volume de um alarme DFPlayer, iniciar a prévia do arquivo selecionado. Encerrar a prévia ao cancelar qualquer um desses campos, ao sair do conjunto `Arquivo/Volume` ou ao abandonar o editor do alarme, restaurando o áudio/arquivo anterior.
 - `Som padrão` já funciona como fallback automático no firmware de origem; não inventar arquivo ou mecanismo novo. Seleção direta só deve aparecer após comprovação de suporte ao mesmo mecanismo.
 - Falha na fonte escolhida aciona o fallback existente, com aviso; se nem fallback existir, mostrar falha de alarme sem travar relógio/navegação.
 
 ### ALARM_ACTIVE
 
-Sobreposição prioritária em tela cheia: `ALARME`, nome, hora, fonte e `VOLUME n/21`. `A gira` ajusta **somente o volume desse alarme**; `A clica` ou `B clica` encerra; `B gira` não faz nada e **não** encerra. Não implementar soneca. Ao cessar, retornar à tela principal da fonte anterior; não reabrir edição antiga nem alterar permanentemente volume geral/fonte favorita. Respeitar duração configurada. O alarme deve ocorrer mesmo com TFT apagado, durante FM/Web ou com menus abertos.
+Sobreposição prioritária em tela cheia: `ALARME`, nome, `VOLUME n/21`, soneca acumulada e ações dos botões. `A gira` ajusta **somente o volume desse alarme**. `A clica` silencia o toque, soma 5 minutos à cadeia de soneca e retorna ao Relógio; o total acumulado é limitado a 30 minutos. Ao atingir 30 minutos, A não agenda nova soneca. `B clica` cancela o alarme e qualquer soneca pendente e retorna ao Relógio. `B gira` não faz nada e **não** encerra. Não reabrir edição antiga nem alterar permanentemente volume geral/fonte favorita. Respeitar duração configurada. O alarme deve ocorrer mesmo com TFT apagado, durante FM/Web ou com menus abertos.
 
 ## 10. Chime
 
 **Lista exata:** Chime ativo (SIM/NÃO); Periodicidade (1/5/15/30/60 min); Arquivo DFPlayer (catálogo real); Volume (1..21); Silêncio noturno (SIM/NÃO); Início silêncio (00:00..23:00 em hora cheia); Fim silêncio (00:00..23:00 em hora cheia).
 
 - Lista: A gira destaca, A clica abre editor, B clica volta.
-- Editor: B gira altera valor; A clica confirma, aplica e persiste; B clica cancela restaurando valor original.
+- Editor: B gira altera valor; A clica confirma, aplica e persiste; B clica cancela restaurando valor original. Campos enumerados são circulares; em `Chime ativo` e `Silêncio noturno`, qualquer sentido de giro alterna `SIM ↔ NÃO`.
 - Prévia de som/volume só durante edição pertinente; parar ao cancelar ou sair para outro campo que não seja volume/arquivo. Não interromper o rádio permanentemente após prévia.
 - Início igual a fim significa **janela desabilitada**, mesmo que silêncio noturno esteja marcado; texto explicita `SEM JANELA DE SILÊNCIO`.
 - Qualquer giro ou clique durante a execução do **chime** apenas silencia o chime, consumindo o evento. Não navegar nem mudar parâmetro no mesmo evento. Alarme programado preempta chime.
 
 ## 11. Configurações
 
-**Lista principal v1, ordem:** Relógio; Tela; Som; Rádio FM; Rádio Web; Sistema. Alguns itens são apenas agrupamentos/atalhos para capacidades existentes; **não** adicionar controles de hardware não comprovados.
+**Lista principal v1, ordem:** Relógio; Tela; Som; Rádio FM; Rádio Web; Sistema. A lista e todas as sublistas são circulares conforme a seção 2.1. Alguns itens são apenas agrupamentos/atalhos para capacidades existentes; **não** adicionar controles de hardware não comprovados.
 
 ### Relógio
 
@@ -297,6 +309,9 @@ Sobreposição prioritária em tela cheia: `ALARME`, nome, hora, fonte e `VOLUME
 ## 12. Repouso do TFT, modo relógio e boot
 
 - TFT apagado **não** significa fonte desligada. Web/FM, alarmes, RTC, Nixies e chime seguem com a política existente.
+- O desligamento lógico é um estado distinto do repouso do TFT: com o TFT aceso, pressão longa em A encerra as fontes de uso normal e desliga TFT/Wi-Fi/servidor, preservando RTC, Nixies, alarmes e chime. Se somente o repouso automático do TFT estiver ativo, a pressão longa apenas acorda a tela; não inicia o desligamento lógico. Quando o sistema estiver efetivamente desligado, outra pressão longa religa no modo Relógio.
+- A entrada em `Desligado` não navega nem renderiza `CLOCK_HOME`: o TFT apaga diretamente da tela atual e uma rotina de standby independente encerra silenciosamente as fontes. `CLOCK_HOME` apenas reutiliza essa rotina elétrica quando o usuário seleciona Relógio.
+- Em `Desligado`, `A_ROTATE` continua ajustando o brilho Nixie sem acordar o TFT. Se um alarme estiver em execução, a prioridade de `A_ROTATE` passa temporariamente ao volume do alarme e retorna ao brilho quando o evento termina.
 - Os tempos de repouso são os da seção 11. Não apagar enquanto houver editor não salvo, alerta crítico ou alarme tocando.
 - Com o TFT apagado: `A_ROTATE` em Relógio altera brilho sem acender; outros eventos acordam e executam sua ação uma vez. Em FM/Web `A_ROTATE` acorda e altera volume; `B_ROTATE` acorda e realiza sintonia/pré-seleção. Um evento não deve ser aplicado duas vezes.
 - Boot: Splash não bloqueia indefinidamente. Estado inicial `CLOCK_HOME`. Sem Wi-Fi configurado, mostrar aviso de configuração com SSID/IP do modo de provisionamento **somente se o serviço realmente estiver ativo**, mas relógio/RTC/alarmes permanecem utilizáveis; não deixar o usuário preso num aviso enquanto não configurar rede.
@@ -343,7 +358,8 @@ Sobreposição prioritária em tela cheia: `ALARME`, nome, hora, fonte e `VOLUME
 | NAV-24 | Escolher FM/Web em alarme | Usa última frequência/estação, sem seletor novo |
 | NAV-25 | Disparar alarme em menu/TFT apagado | Alarme toca e mostra sobreposição |
 | NAV-26 | Girar A durante alarme | Ajusta volume; não encerra |
-| NAV-27 | Clicar A/B durante alarme | Encerra e restaura fonte anterior |
+| NAV-27 | Clicar A durante alarme | Silencia, soma 5 min de soneca e volta ao Relógio |
+| NAV-27B | Clicar B durante alarme | Cancela a cadeia e volta ao Relógio |
 | NAV-28 | Girar durante chime | Silencia chime sem navegar no mesmo evento |
 | NAV-29 | Cancelar prévia de cor | Tema antigo reaparece completamente |
 | NAV-30 | Cancelar editor de atenuação | Valor efetivo anterior preservado |
@@ -353,8 +369,12 @@ Sobreposição prioritária em tela cheia: `ALARME`, nome, hora, fonte e `VOLUME
 | NAV-34 | B gira com TFT apagado no Web | Acorda e faz pré-seleção exatamente uma vez |
 | NAV-35 | Alterar fonte durante scan/conexão | Sem telas tardias nem comandos na fonte antiga |
 | NAV-36 | Lista Web sem estações | Informa ausência e mantém navegação funcional |
-| NAV-37 | Long press de 2 s | Não aciona clique ao pressionar nem ao soltar |
+| NAV-37 | Long press A de 3 s | Acorda o TFT em repouso ou alterna sistema desligado/Relógio; não gera clique ao soltar |
 | NAV-38 | Percorrer menus 5 min | Sem flicker excessivo, deadlock, perda de estado ou uso irregular de heap |
+| NAV-39 | Confirmar arquivo DFPlayer e ajustar volume do alarme | Prévia permanece audível entre Arquivo e Volume; cancelar ou sair desse conjunto encerra e restaura o áudio anterior |
+| NAV-40 | Girar nos dois sentidos em listas e opções finitas, incluindo `Ativo` do alarme | Listas dão a volta entre primeiro/último; booleanos alternam em qualquer sentido; nenhum detente fica travado na extremidade |
+| NAV-41 | Percorrer listas longas e curtas | A faixa de seleção permanece fixa na segunda linha; os itens se movem circularmente sob ela, sem duplicação para preencher linhas vazias |
+| NAV-42 | Abandonar criação/edição de alarme com B | Sem alterações, `B` volta direto à lista; com alterações, o primeiro `B` abre a confirmação e o segundo `B` descarta e sai, sem navegar pelas opções |
 
 ## 15. Extensões maduras TEF6686 — **NÃO implementar na migração v1**
 
@@ -379,7 +399,7 @@ A inclusão futura desses recursos usa o mesmo contrato de A/B e as mesmas regra
 3. **Centralizar o dispatcher:** introduzir uma camada de eventos/estados reutilizando o controle de render já existente. Não criar novos donos do TFT nem acessar driver a partir de telas.
 4. **Implementar na ordem:** menu principal/pilha → menus contextuais → Web quick selector → FM → Relógio → Chime → Alarmes → Configurações → overlays/repouso.
 5. **Manter compatibilidade de dados:** configurações, JSON de alarmes, rádios Web e último FM/Web; não eliminar campos usados pela interface Web existente.
-6. **Testes de aceitação:** executar NAV-01..NAV-38; para testes que dependam de hardware, registrar `PENDENTE DE HARDWARE`, não marcar como aprovado por inspeção de código.
+6. **Testes de aceitação:** executar NAV-01..NAV-42; para testes que dependam de hardware, registrar `PENDENTE DE HARDWARE`, não marcar como aprovado por inspeção de código.
 7. **Entrega:** fornecer changelog por arquivo, matriz de rastreabilidade, evidências de teste, limitações verificadas e lista de pendências reais. Não afirmar implementação de memórias/AF/DX se não foi feita.
 
 **Proibição expressa:** não redesenhar ícones, temas, tamanhos de fonte e telas principais por iniciativa própria. Não reinterpretar `A`/`B`, salvar dados silenciosamente, criar controles sem backend ou remover funções existentes para simplificar o fluxo.

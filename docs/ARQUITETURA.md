@@ -249,7 +249,8 @@ O firmware possui `RADIO_WEB`, `RADIO_FM` e `RELOGIO`. O boot termina sempre em
 TEF6686 em repouso. O clique curto no encoder de volume abre a seleção de fonte;
 o giro percorre circularmente `Relógio → Rádio FM → Rádio Web → Relógio` e outro
 clique confirma. No Relógio, o primeiro giro já abre essa seleção e aplica todos
-os passos recebidos. Durante um alarme, o clique continua ignorado.
+os passos recebidos. Durante um alarme, o giro de A ajusta o volume e seu clique
+agenda a soneca.
 
 Cada transição responde primeiro no TFT e depois administra os recursos da
 fonte. Rádio Web mantém Wi-Fi, servidor e `AudioService`; Rádio FM destrói o
@@ -275,17 +276,16 @@ execução ou histórico persistido. Alarmes únicos vencidos são desativados.
 O arquivo principal coordena a execução sem criar outro estado permanente. O
 alarme interrompe Rádio Web, Rádio FM, Relógio ou outro alarme e usa a mesma fila e a mesma
 instância de `Audio`. MP3 e WAV recomeçam depois do EOF; uma estação permanece
-no ar. Todas as fontes encerram no clique curto do encoder principal ou no
-limite configurado de 30 minutos. Um disparo posterior substitui o atual e
-reinicia o limite; se vários
-coincidirem no mesmo minuto, vence o maior `id`. Somente ao fim da cadeia o
-estado anterior é restaurado e o servidor permanece suspenso durante a cadeia.
+no ar. A gira ajusta o volume; A clica silencia e agenda novo disparo em cinco
+minutos, acumulando até 30 minutos; B clica cancela a cadeia. Soneca e
+cancelamento retornam ao Relógio. Um disparo posterior substitui o atual e
+reinicia o limite; se vários coincidirem no mesmo minuto, vence o maior `id`.
 O encoder de volume parte do nível efetivamente aplicado ao disparo. Cada
 ajuste altera a cópia em RAM e também `volumeAtual`, acompanha repetições e
 fallback e permanece como volume geral depois da restauração, sem regravar o
 cadastro. Se não houver movimento durante o alarme, `volumeAtual` não muda e o
-nível geral anterior é restaurado. O encoder principal não altera volume nesse
-estado; seu clique curto continua encerrando o alarme.
+nível geral anterior é restaurado. O encoder B não altera o volume nesse
+estado; seu clique curto cancela o alarme e a soneca pendente.
 
 Uma fonte local espera qualquer stream publicar `PARADO`, desliga completamente
 o Wi-Fi e só então abre o arquivo. Uma fonte Rádio Web mantém ou restabelece a

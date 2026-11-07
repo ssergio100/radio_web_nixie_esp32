@@ -285,10 +285,14 @@ constexpr uint8_t ATENUACAO_MAXIMA_DB = 30;
 // depois desse desligamento, sem bloquear o loop nem a leitura dos encoders.
 constexpr uint32_t TEMPO_POWER_DOWN_PCM5102A_MS = 1100;
 
-// O arquivo do alarme recomeça até o clique curto no encoder principal ou este
-// limite.
+// O arquivo do alarme recomeça até uma ação do usuário ou este limite.
 // Um novo alarme sempre substitui o que estiver em execução.
 constexpr uint32_t DURACAO_MAXIMA_ALARME_MINUTOS = 30;
+
+// Cada clique no botão A adia o alarme por mais cinco minutos. O total da
+// cadeia de soneca é limitado a 30 minutos a partir do primeiro disparo.
+constexpr uint8_t INCREMENTO_SONECA_ALARME_MINUTOS = 5;
+constexpr uint8_t LIMITE_SONECA_ALARME_MINUTOS = 30;
 
 // Uma fonte Rádio Web aguarda rede ou stream por este tempo antes do som padrão.
 constexpr uint32_t TEMPO_LIMITE_CONEXAO_RADIO_ALARME_MS = 20000;
@@ -304,9 +308,10 @@ constexpr unsigned long TEMPO_INATIVIDADE_SELECAO_RADIO_MS = 8000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS = 15000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS = 20000;
 
-// Duração máxima aceita como clique curto nos dois encoders. Uma pressão mais
-// longa é descartada. Reduza para exigir um toque mais rápido.
-constexpr unsigned long TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS = 2000;
+// Duração máxima aceita como clique curto nos dois encoders. Ao atingir esse
+// tempo, o botão A acorda o TFT em repouso ou alterna o desligamento lógico;
+// no botão B a pressão longa apenas deixa de gerar clique ao soltar.
+constexpr unsigned long TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS = 3000;
 
 // O LED alterna entre azul e apagado a cada intervalo.
 // Diminua o valor para piscar mais rápido; aumente para piscar mais devagar.

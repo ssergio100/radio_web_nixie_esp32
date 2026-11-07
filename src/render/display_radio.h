@@ -134,6 +134,10 @@ void mostrarVolume(int volume);
 enum class VistaConfiguracaoAlarmes : uint8_t {
     LISTA,
     EDITOR,
+    EDITOR_CAMPO,
+    DATA_UNICA,
+    CONFIRMAR_SAIDA,
+    AVISO_SALVO,
     DIAS_PERSONALIZADOS,
     EDITAR_NOME,
     CONFIRMAR_EXCLUSAO
@@ -203,7 +207,11 @@ void configurarTftLigado(bool ligado);
 void mostrarTelaRelogio();
 
 // Sobrepõe temporariamente a interface enquanto um alarme está tocando.
-void mostrarAlarme(const String& nome, int volume);
+void mostrarAlarme(
+    const String& nome,
+    int volume,
+    uint8_t minutosSoneca
+);
 
 /*
  * Mantém compatibilidade como caminho de contingência no loop(). Quando o
@@ -229,6 +237,10 @@ enum class TelaUiTftPoc : uint8_t {
 enum class VistaAlarmesUiTft : uint8_t {
     LISTA,
     EDITOR,
+    EDITOR_CAMPO,
+    DATA_UNICA,
+    CONFIRMAR_SAIDA,
+    AVISO_SALVO,
     DIAS_PERSONALIZADOS,
     EDITAR_NOME,
     CONFIRMAR_EXCLUSAO
@@ -249,6 +261,7 @@ struct EstadoUiTftPoc {
     char titulo[24] = {};
     char indicadorTopoDireito[32] = {};
     char mensagem[96] = {};
+    uint8_t minutosSonecaAlarme = 0;
     char estacao[64] = {};
     char faixa[128] = {};
     char codec[16] = {};

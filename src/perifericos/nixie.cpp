@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <esp32-hal-timer.h>
+#include <esp_system.h>
 #include <soc/gpio_reg.h>
 #include <soc/soc.h>
 
@@ -16,6 +17,7 @@ constexpr uint8_t NIVEL_BRILHO_MAXIMO = 15;
 constexpr uint8_t NIVEIS_FISICOS_BRILHO =
     NIVEL_BRILHO_MAXIMO - NIVEIS_BAIXOS_ADICIONAIS;
 constexpr uint32_t INTERVALO_ATUALIZACAO_HORA_MS = 1000;
+constexpr uint32_t INTERVALO_QUADRO_PROTECAO_CATODOS_MS = 50;
 constexpr uint8_t DIGITO_APAGADO = 0xFF;
 
 static_assert(
@@ -82,6 +84,14 @@ DRAM_ATTR volatile uint32_t intervaloBcdNixieUs =
     NIXIE_INTERVALO_BCD_ESTAVEL_US;
 bool nixiesIniciadas = false;
 uint32_t momentoUltimaAtualizacaoMs = 0;
+uint16_t intervaloProtecaoCatodosMinutos =
+    NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN;
+uint16_t duracaoProtecaoCatodosMs =
+    NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS;
+bool protecaoCatodosAtiva = false;
+uint32_t momentoInicioProtecaoCatodosMs = 0;
+uint32_t chaveUltimoCicloProtecaoCatodos = UINT32_MAX;
+uint8_t sementeProtecaoCatodos = 0;
 
 uint8_t normalizarDigito(int8_t digito) {
     return digito >= 0 && digito <= 9
@@ -372,10 +382,13 @@ void processarNixies() {
     }
 
     const uint32_t agoraMs = millis();
+    const uint32_t intervaloAtualizacaoMs = protecaoCatodosAtiva
+        ? INTERVALO_QUADRO_PROTECAO_CATODOS_MS
+        : INTERVALO_ATUALIZACAO_HORA_MS;
     if (
         momentoUltimaAtualizacaoMs != 0 &&
         agoraMs - momentoUltimaAtualizacaoMs <
-            INTERVALO_ATUALIZACAO_HORA_MS
+            intervaloAtualizacaoMs
     ) {
         return;
     }
@@ -386,12 +399,103 @@ void processarNixies() {
         return;
     }
 
+    const uint32_t chaveMinuto =
+        (
+            static_cast<uint32_t>(dataHora.tm_year) * 366U +
+            static_cast<uint32_t>(dataHora.tm_yday)
+        ) * 1440U +
+        static_cast<uint32_t>(dataHora.tm_hour) * 60U +
+        static_cast<uint32_t>(dataHora.tm_min);
+    if (
+        !protecaoCatodosAtiva &&
+        intervaloProtecaoCatodosMinutos > 0 &&
+        dataHora.tm_min % intervaloProtecaoCatodosMinutos == 0 &&
+        dataHora.tm_sec <= 1 &&
+        chaveMinuto != chaveUltimoCicloProtecaoCatodos
+    ) {
+        protecaoCatodosAtiva = true;
+        momentoInicioProtecaoCatodosMs = agoraMs;
+        chaveUltimoCicloProtecaoCatodos = chaveMinuto;
+        sementeProtecaoCatodos = static_cast<uint8_t>(esp_random() % 10U);
+        Serial.printf(
+            "Protecao dos catodos Nixie iniciada por %u ms.\n",
+            static_cast<unsigned>(duracaoProtecaoCatodosMs)
+        );
+    }
+
+    if (protecaoCatodosAtiva) {
+        const uint32_t decorridoMs =
+            agoraMs - momentoInicioProtecaoCatodosMs;
+        if (decorridoMs < duracaoProtecaoCatodosMs) {
+            const uint8_t passo = static_cast<uint8_t>(
+                decorridoMs / INTERVALO_QUADRO_PROTECAO_CATODOS_MS
+            );
+            const uint32_t travaHoraDezenaMs =
+                duracaoProtecaoCatodosMs / 2U;
+            const uint32_t travaHoraUnidadeMs =
+                duracaoProtecaoCatodosMs * 2U / 3U;
+            const uint32_t travaMinutoDezenaMs =
+                duracaoProtecaoCatodosMs * 5U / 6U;
+
+            const int8_t horaDezena = decorridoMs < travaHoraDezenaMs
+                ? static_cast<int8_t>((sementeProtecaoCatodos + passo) % 10)
+                : (dataHora.tm_hour >= 10 ? dataHora.tm_hour / 10 : -1);
+            const int8_t horaUnidade = decorridoMs < travaHoraUnidadeMs
+                ? static_cast<int8_t>((sementeProtecaoCatodos + passo + 3) % 10)
+                : dataHora.tm_hour % 10;
+            const int8_t minutoDezena = decorridoMs < travaMinutoDezenaMs
+                ? static_cast<int8_t>((sementeProtecaoCatodos + passo + 6) % 10)
+                : dataHora.tm_min / 10;
+            const int8_t minutoUnidade = static_cast<int8_t>(
+                (sementeProtecaoCatodos + passo + 9) % 10
+            );
+
+            mostrarDigitosNixie(
+                minutoUnidade,
+                minutoDezena,
+                horaUnidade,
+                horaDezena
+            );
+            return;
+        }
+        protecaoCatodosAtiva = false;
+        Serial.println("Protecao dos catodos Nixie concluida.");
+    }
+
     mostrarDigitosNixie(
         dataHora.tm_min % 10,
         dataHora.tm_min / 10,
         dataHora.tm_hour % 10,
         dataHora.tm_hour >= 10 ? dataHora.tm_hour / 10 : -1
     );
+}
+
+void configurarProtecaoCatodosNixie(
+    uint16_t intervaloMinutos,
+    uint16_t duracaoMs
+) {
+    intervaloProtecaoCatodosMinutos = intervaloMinutos;
+    constexpr uint16_t DURACAO_MINIMA_PROTECAO_CATODOS_MS =
+        INTERVALO_QUADRO_PROTECAO_CATODOS_MS * 10U;
+    duracaoProtecaoCatodosMs =
+        duracaoMs < DURACAO_MINIMA_PROTECAO_CATODOS_MS
+            ? DURACAO_MINIMA_PROTECAO_CATODOS_MS
+            : duracaoMs;
+    if (intervaloMinutos == 0) {
+        protecaoCatodosAtiva = false;
+    }
+}
+
+uint16_t obterIntervaloProtecaoCatodosNixieMin() {
+    return intervaloProtecaoCatodosMinutos;
+}
+
+uint16_t obterDuracaoProtecaoCatodosNixieMs() {
+    return duracaoProtecaoCatodosMs;
+}
+
+bool protecaoCatodosNixieEmExecucao() {
+    return protecaoCatodosAtiva;
 }
 
 void mostrarDigitosNixie(

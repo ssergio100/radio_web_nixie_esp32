@@ -45,6 +45,7 @@ struct ControleBotao {
     unsigned long ultimoClique = 0;
     unsigned long inicioPressionamento = 0;
     unsigned long inicioValidacaoSoltura = 0;
+    bool pressaoLongaEmitida = false;
     EstadoBotao estado = EstadoBotao::SOLTO;
 };
 
@@ -92,6 +93,7 @@ EventoBotao detectarEventoBotaoConfirmado(
         case EstadoBotao::SOLTO:
             if (consumirBordaBotao(controle)) {
                 controle.inicioPressionamento = agora;
+                controle.pressaoLongaEmitida = false;
                 controle.estado =
                     EstadoBotao::VALIDANDO_PRESSAO;
             }
@@ -113,6 +115,15 @@ EventoBotao detectarEventoBotaoConfirmado(
                 controle.inicioValidacaoSoltura = agora;
                 controle.estado =
                     EstadoBotao::VALIDANDO_SOLTURA;
+            } else if (
+                !controle.pressaoLongaEmitida &&
+                agora - controle.inicioPressionamento >=
+                    TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS
+            ) {
+                // Publica no instante em que os três segundos são atingidos;
+                // não é necessário aguardar a soltura do botão.
+                controle.pressaoLongaEmitida = true;
+                return EventoBotao::PRESSAO_LONGA;
             }
             break;
 
@@ -134,6 +145,11 @@ EventoBotao detectarEventoBotaoConfirmado(
             // Descarta uma eventual borda de bounce acumulada durante
             // a confirmação da soltura.
             consumirBordaBotao(controle);
+
+            if (controle.pressaoLongaEmitida) {
+                controle.pressaoLongaEmitida = false;
+                break;
+            }
 
             if (
                 controle.inicioValidacaoSoltura -
@@ -228,19 +244,23 @@ LeituraControles lerControles() {
     leitura.deslocamentoEncoderVolume =
         encoderVolume.encoderChanged();
 
-    // Somente cliques curtos chegam à aplicação. Pressões longas são
-    // reconhecidas para não virarem um clique ao soltar, mas não geram ação.
+    // O botão A (encoder de volume) publica também a pressão longa usada para
+    // ligar/desligar o sistema. No botão B ela continua apenas impedindo que
+    // a soltura seja interpretada como clique curto.
     if (eventoBotaoNavegacao == EventoBotao::CLIQUE_CURTO) {
         leitura.cliqueNavegacaoDetectado = true;
     }
 
     if (eventoBotaoVolume == EventoBotao::CLIQUE_CURTO) {
         leitura.cliqueVolumeDetectado = true;
+    } else if (eventoBotaoVolume == EventoBotao::PRESSAO_LONGA) {
+        leitura.pressaoLongaVolumeDetectada = true;
     }
 
     if (
         leitura.cliqueNavegacaoDetectado ||
-        leitura.cliqueVolumeDetectado
+        leitura.cliqueVolumeDetectado ||
+        leitura.pressaoLongaVolumeDetectada
     ) {
         return leitura;
     }

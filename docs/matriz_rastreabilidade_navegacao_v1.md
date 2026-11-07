@@ -86,7 +86,7 @@
 | HM-05 | `WEB_QUICK_SELECTOR`: A clica só cancela; B gira destaca; B clica confirma | §5, §7 | `EXISTE` | `SELECAO_RADIO`: A clique cancela (`cancelarSelecaoRadio`), B gira/clica confirmam |
 | HM-06 | `MENU/LISTA`: A gira seleciona, A clica entra, B gira nada, B clica volta | §5 | `ALTERAR` | Menu principal agora lista 4 itens e B volta; listas de alarmes/configurações ainda divergem |
 | HM-07 | `VALUE_EDITOR`: A gira campo, A clica confirma, B gira valor, B clica cancela | §5 | `ALTERAR` | Alguns editores usam B para salvar; FM usa B para valor e A para abrir |
-| HM-08 | `ALARM_ACTIVE`: A gira volume, A/B clique encerra, B gira nada | §5, §9 | `ALTERAR` | Qualquer evento encerra antes do ajuste de volume |
+| HM-08 | `ALARM_ACTIVE`: A gira volume, A clica soneca, B gira nada, B clica cancela | §5, §9 | `EXISTE` | Fluxo prioritário no `loop()` e no modo Desligado |
 | HM-09 | `CHIME_ACTIVE`: qualquer evento silencia | §5, §10 | `EXISTE` | `loop()` finaliza chime antes de navegar |
 | MM-01 | Ordem exata do menu principal | §5.1 | `EXISTE` | `ORDEM_MENU_PRINCIPAL` |
 | MM-02 | Lista visível com 4 itens | §5.1 | `EXISTE` | `apresentarMenuPrincipal` → `mostrarConfiguracoes` |
@@ -183,8 +183,8 @@
 | AL-16 | DFPlayer escolhe arquivo com prévia e restaura ao cancelar | §9 | `ALTERAR` | Prévia existe; restauração ao cancelar/editar a confirmar |
 | AL-17 | SOM PADRÃO só direto se suportado | §9 | `DEPENDE BACKEND` | Hoje é fallback automático; seleção direta não comprovada |
 | AL-18 | Falha da fonte aciona fallback com aviso | §9 | `EXISTE` | `usarSomPadraoAposFalhaRadioFm` |
-| AL-19 | ALARM_ACTIVE: A gira volume, A/B clique encerra, B gira nada | §9 | `ALTERAR` | `loop()` encerra com qualquer evento |
-| AL-20 | Sem soneca; retorna à fonte anterior sem alterar volume geral | §9 | `EXISTE` | `finalizarExecucaoAlarme` |
+| AL-19 | ALARM_ACTIVE: A gira volume, A clica soneca, B gira nada, B clica cancela | §9 | `EXISTE` | `loop()` e `processarSistemaDesligado()` priorizam os controles do alarme |
+| AL-20 | Soneca de +5 min até 30 min; B cancela e volta ao Relógio | §9 | `EXISTE` | `agendarSonecaAlarme` / `finalizarExecucaoAlarme` |
 | AL-21 | Alarme toca com TFT apagado, durante FM/Web ou menus | §9 | `EXISTE` | `processarAgendamentoAlarmes` no `loop()` |
 
 ---

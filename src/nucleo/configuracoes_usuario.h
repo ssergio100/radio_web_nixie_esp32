@@ -3,7 +3,15 @@
 
 #include <Arduino.h>
 
+#include "src/perifericos/nixie.h"
 #include "src/radio/radio_fm.h"
+
+constexpr uint16_t OPCOES_INTERVALO_PROTECAO_NIXIE_MIN[] = {
+    0, 5, 10, 15, 30, 60
+};
+constexpr uint16_t OPCOES_DURACAO_PROTECAO_NIXIE_MS[] = {
+    1000, 2000, 3000, 5000, 10000
+};
 
 // Tema visual persistido. As paletas concretas vivem em display_radio.h,
 // que depende deste cabeçalho (e não o contrário).
@@ -26,6 +34,10 @@ struct ConfiguracoesUsuario {
     uint8_t atenuacaoFmDb = 0;
     uint8_t atenuacaoRadioWebDb = 0;
     uint8_t atenuacaoDfPlayerDb = 0;
+    uint16_t intervaloProtecaoNixieMin =
+        NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN;
+    uint16_t duracaoProtecaoNixieMs =
+        NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS;
     AjustesRecepcaoRadioFm radioFm;
 };
 
