@@ -69,24 +69,6 @@ const uint16_t* largurasBandaFm(size_t& quantidade);
 uint8_t indiceLarguraFm(uint16_t larguraKHz);
 uint16_t larguraFmPorIndice(uint8_t indice);
 
-constexpr uint8_t QUANTIDADE_AJUSTES_RADIO_FM = 12;
-constexpr uint8_t QUANTIDADE_AJUSTES_AVANCADOS_RADIO_FM = 5;
-
-struct ItemListaAlarmesDisplay;
-
-// Preenchem o modelo de apresentação dos ajustes de recepção. O tipo do item
-// pertence ao display; a fachada FM só conhece a referência.
-void preencherAjustePrincipalRadioFm(
-    uint8_t indice,
-    const AjustesRecepcaoRadioFm& fm,
-    ItemListaAlarmesDisplay& item
-);
-void preencherAjusteAvancadoRadioFm(
-    uint8_t indice,
-    const AjustesRecepcaoRadioFm& fm,
-    ItemListaAlarmesDisplay& item
-);
-
 enum class AjusteRadioFm : uint8_t {
     LARGURA_BANDA,
     STEREO_AUTOMATICO,

@@ -30,7 +30,7 @@
 | UX-05 | Sem clique longo/duplo/gesto combinado | §1 | `EXISTE` | `detectarEventoBotaoConfirmado` descarta `PRESSAO_LONGA` (`controles.cpp`) |
 | UX-06 | Listas com pelo menos 4 linhas visíveis | §1, §4 | `ALTERAR` | Menu principal usava uma opção por tela; listas de alarmes/configurações já usam 4 |
 | UX-07 | `A` confirma / `B` volta em menus e editores | §1 | `ALTERAR` | Vários editores usam `B` para salvar (`EDITOR_ALARME`) ou não tratam `B` no menu |
-| UX-08 | Editor só persiste ao confirmar | §1, §8 | `ALTERAR` | FM persiste a cada detente (`processarControlesAjustesRadioFm`) |
+| UX-08 | Editor só persiste ao confirmar | §1, §8 | `EXISTE` | FM aplica prévia e persiste somente ao confirmar (`processarControlesEditorAjusteFm`) |
 | UX-09 | Navegação abandonada não altera valor/fonte | §1 | `ALTERAR` | Seleção de fonte e editores não têm pilha/rascunho uniforme |
 | EV-01 | Eventos canônicos normalizados | §2 | `EXISTE` | `LeituraControles` + `lerControles()` |
 | EV-02 | Debounce de cliques duplicados | §2 | `EXISTE` | `INTERVALO_MINIMO_CLIQUES_ENCODER_MS` / `ultimoClique` |

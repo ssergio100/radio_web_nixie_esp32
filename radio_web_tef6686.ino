@@ -61,9 +61,6 @@ enum class ModoInterface {
     CONFIGURAR_TEMA_TFT,
     CONFIGURACOES_SOM,
     CONFIGURAR_ATENUACAO_SOM,
-    AJUSTES_RADIO_FM,
-    LARGURA_RADIO_FM,
-    AVANCADO_RADIO_FM,
     MENU_CONTEXTUAL_RELOGIO,
     AJUSTE_BRILHO_NIXIE,
     STATUS_SISTEMA,
@@ -197,9 +194,7 @@ uint16_t repousoTftEmAjuste = 0;
 TemaUiTft temaTftEmAjuste = TemaUiTft::LARANJA;
 TemaUiTft temaTftAntesDaPrevia = TemaUiTft::LARANJA;
 uint8_t atenuacaoSomEmAjusteDb = 0;
-uint8_t indiceAjusteRadioFm = 0;
 uint8_t indiceLarguraRadioFm = 0;
-uint8_t indiceAvancadoRadioFm = 0;
 unsigned long momentoUltimaAtividadeTftMs = 0;
 bool tftEmRepouso = false;
 bool sistemaDesligado = false;
@@ -297,8 +292,6 @@ void processarControlesChime(const LeituraControles& leitura);
 void entrarListaConfiguracoes();
 void apresentarConfiguracoes();
 void processarControlesConfiguracoes(const LeituraControles& leitura);
-void processarControlesAjustesRadioFm(const LeituraControles& leitura);
-void apresentarAjustesRadioFm();
 void processarRepousoTft();
 void acordarTftDoRepouso();
 void processarSistemaDesligado(const LeituraControles& leitura);
@@ -348,6 +341,7 @@ void ativarFonteRadioFmAlarme();
 void usarSomPadraoAposFalhaRadioFm();
 void iniciarCicloAudioAlarme();
 void processarExecucaoAlarme();
+void processarControlesAlarmeAtivo(const LeituraControles& leitura);
 void agendarSonecaAlarme();
 void cancelarCadeiaSonecaAlarme();
 void finalizarExecucaoAlarme(
@@ -477,18 +471,13 @@ void loop() {
 
     if (
         leituraControles.pressaoLongaVolumeDetectada &&
-        tftEmRepouso &&
-        !sistemaDesligado
+        !alarmeEmExecucao
     ) {
-        // O repouso automático apaga somente o TFT. Nesse estado, a pressão
-        // longa deve acordar a interface, não transformar o repouso em
-        // desligamento lógico e obrigar o usuário a pressionar novamente.
-        acordarTftDoRepouso();
-        return;
-    }
-
-    if (leituraControles.pressaoLongaVolumeDetectada) {
-        alternarDesligamentoSistema();
+        if (tftEmRepouso && !sistemaDesligado) {
+            acordarTftDoRepouso();
+        } else {
+            alternarDesligamentoSistema();
+        }
         return;
     }
 
@@ -536,28 +525,7 @@ void loop() {
     processarRepousoTft();
 
     if (alarmeEmExecucao) {
-        if (leituraControles.cliqueNavegacaoDetectado) {
-            cancelarCadeiaSonecaAlarme();
-            finalizarExecucaoAlarme(true, true);
-        } else if (leituraControles.cliqueVolumeDetectado) {
-            agendarSonecaAlarme();
-        } else {
-            if (leituraControles.deslocamentoEncoderVolume != 0) {
-                processarAjusteVolume(
-                    leituraControles.deslocamentoEncoderVolume
-                );
-            }
-            // O giro do encoder B é deliberadamente ignorado enquanto o
-            // alarme toca. Apenas o giro de A regula o volume.
-            processarExecucaoAlarme();
-        }
-
-        if (alarmeAtualUsaRadioWeb()) {
-            supervisionarWifi();
-        } else if (alarmeAtualUsaRadioFm()) {
-            processarRadioFm();
-        }
-
+        processarControlesAlarmeAtivo(leituraControles);
         atualizarIndicadorEstadoAudio();
         registrarTelemetriaPeriodica();
         return;
@@ -1318,6 +1286,26 @@ void cancelarCadeiaSonecaAlarme() {
     alarmeEmSoneca = DisparoAlarme{};
 }
 
+void processarControlesAlarmeAtivo(const LeituraControles& leitura) {
+    if (leitura.cliqueNavegacaoDetectado) {
+        cancelarCadeiaSonecaAlarme();
+        finalizarExecucaoAlarme(true, true);
+    } else if (leitura.cliqueVolumeDetectado) {
+        agendarSonecaAlarme();
+    } else {
+        if (leitura.deslocamentoEncoderVolume != 0) {
+            processarAjusteVolume(leitura.deslocamentoEncoderVolume);
+        }
+        processarExecucaoAlarme();
+    }
+
+    if (alarmeAtualUsaRadioWeb()) {
+        supervisionarWifi();
+    } else if (alarmeAtualUsaRadioFm()) {
+        processarRadioFm();
+    }
+}
+
 void agendarSonecaAlarme() {
     if (!alarmeEmExecucao) {
         return;
@@ -1449,95 +1437,61 @@ void processarLeituraControles(
         return;
     }
 
-    if (modoInterface == ModoInterface::MENU_CONTEXTUAL_RELOGIO) {
-        processarControlesMenuContextoRelogio(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::MENU_CONTEXTUAL_FM) {
-        processarControlesMenuContextoFm(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::FM_LISTA_GRUPO) {
-        processarControlesListaGrupoFm(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::FM_EDITOR_AJUSTE) {
-        processarControlesEditorAjusteFm(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::FM_SELECAO_LARGURA) {
-        processarControlesSelecaoLarguraFm(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::MENU_CONTEXTUAL_WEB) {
-        processarControlesMenuContextoWeb(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::INFORMACOES_REDE_WEB) {
-        processarControlesInformacoesRedeWeb(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::STATUS_SISTEMA) {
-        processarControlesStatusSistema(leitura);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::AJUSTE_BRILHO_NIXIE) {
-        processarControlesAjusteBrilhoNixie(leitura);
-        return;
-    }
-
-    if (
-        modoInterface == ModoInterface::AJUSTES_RADIO_FM ||
-        modoInterface == ModoInterface::LARGURA_RADIO_FM ||
-        modoInterface == ModoInterface::AVANCADO_RADIO_FM
-    ) {
-        processarControlesAjustesRadioFm(leitura);
-        return;
-    }
-
-    if (
-        modoInterface == ModoInterface::LISTA_CHIME ||
-        modoInterface == ModoInterface::CONFIGURAR_CHIME
-    ) {
-        processarControlesChime(leitura);
-        return;
-    }
-
-    if (
-        modoInterface == ModoInterface::LISTA_CONFIGURACOES ||
-        modoInterface == ModoInterface::CONFIGURACOES_RELOGIO ||
-        modoInterface == ModoInterface::AJUSTE_HORA ||
-        modoInterface == ModoInterface::CONFIGURACOES_TELA ||
-        modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT ||
-        modoInterface == ModoInterface::CONFIGURAR_TEMA_TFT ||
-        modoInterface == ModoInterface::CONFIGURACOES_SOM ||
-        modoInterface == ModoInterface::CONFIGURAR_ATENUACAO_SOM
-    ) {
-        processarControlesConfiguracoes(leitura);
-        return;
-    }
-
-    if (
-        modoInterface == ModoInterface::LISTA_ALARMES ||
-        modoInterface == ModoInterface::EDITOR_ALARME ||
-        modoInterface == ModoInterface::EDITOR_CAMPO_ALARME ||
-        modoInterface == ModoInterface::DIAS_ALARME ||
-        modoInterface == ModoInterface::DATA_ALARME ||
-        modoInterface == ModoInterface::NOME_ALARME ||
-        modoInterface == ModoInterface::CONFIRMAR_SAIDA_ALARME ||
-        modoInterface == ModoInterface::AVISO_ALARME_SALVO ||
-        modoInterface == ModoInterface::CONFIRMAR_EXCLUSAO_ALARME
-    ) {
-        processarControlesAlarmes(leitura);
-        return;
+    switch (modoInterface) {
+        case ModoInterface::MENU_CONTEXTUAL_RELOGIO:
+            processarControlesMenuContextoRelogio(leitura);
+            return;
+        case ModoInterface::MENU_CONTEXTUAL_FM:
+            processarControlesMenuContextoFm(leitura);
+            return;
+        case ModoInterface::FM_LISTA_GRUPO:
+            processarControlesListaGrupoFm(leitura);
+            return;
+        case ModoInterface::FM_EDITOR_AJUSTE:
+            processarControlesEditorAjusteFm(leitura);
+            return;
+        case ModoInterface::FM_SELECAO_LARGURA:
+            processarControlesSelecaoLarguraFm(leitura);
+            return;
+        case ModoInterface::MENU_CONTEXTUAL_WEB:
+            processarControlesMenuContextoWeb(leitura);
+            return;
+        case ModoInterface::INFORMACOES_REDE_WEB:
+            processarControlesInformacoesRedeWeb(leitura);
+            return;
+        case ModoInterface::STATUS_SISTEMA:
+            processarControlesStatusSistema(leitura);
+            return;
+        case ModoInterface::AJUSTE_BRILHO_NIXIE:
+            processarControlesAjusteBrilhoNixie(leitura);
+            return;
+        case ModoInterface::LISTA_CHIME:
+        case ModoInterface::CONFIGURAR_CHIME:
+            processarControlesChime(leitura);
+            return;
+        case ModoInterface::LISTA_CONFIGURACOES:
+        case ModoInterface::CONFIGURACOES_RELOGIO:
+        case ModoInterface::AJUSTE_HORA:
+        case ModoInterface::CONFIGURACOES_TELA:
+        case ModoInterface::CONFIGURAR_REPOUSO_TFT:
+        case ModoInterface::CONFIGURAR_TEMA_TFT:
+        case ModoInterface::CONFIGURACOES_SOM:
+        case ModoInterface::CONFIGURAR_ATENUACAO_SOM:
+            processarControlesConfiguracoes(leitura);
+            return;
+        case ModoInterface::LISTA_ALARMES:
+        case ModoInterface::EDITOR_ALARME:
+        case ModoInterface::EDITOR_CAMPO_ALARME:
+        case ModoInterface::DIAS_ALARME:
+        case ModoInterface::DATA_ALARME:
+        case ModoInterface::NOME_ALARME:
+        case ModoInterface::CONFIRMAR_SAIDA_ALARME:
+        case ModoInterface::AVISO_ALARME_SALVO:
+        case ModoInterface::CONFIRMAR_EXCLUSAO_ALARME:
+            processarControlesAlarmes(leitura);
+            return;
+        default:
+            break;
     }
 
     if (leitura.deslocamentoEncoderVolume != 0) {
@@ -1674,6 +1628,11 @@ uint8_t quantidadeLinhasListaFixa(size_t total) {
     );
 }
 
+long deslocarIndiceCircular(long atual, long deslocamento, long quantidade) {
+    const long resultado = (atual + deslocamento) % quantidade;
+    return resultado < 0 ? resultado + quantidade : resultado;
+}
+
 bool obterIndiceLinhaListaFixa(
     size_t selecionado,
     size_t total,
@@ -1691,15 +1650,11 @@ bool obterIndiceLinhaListaFixa(
         return true;
     }
 
-    long calculado = (
-        static_cast<long>(selecionado) +
-        static_cast<long>(linha) -
-        static_cast<long>(LINHA_FIXA_SELECAO_LISTA)
-    ) % static_cast<long>(total);
-    if (calculado < 0) {
-        calculado += static_cast<long>(total);
-    }
-    indice = static_cast<size_t>(calculado);
+    indice = static_cast<size_t>(deslocarIndiceCircular(
+        selecionado,
+        static_cast<long>(linha) - LINHA_FIXA_SELECAO_LISTA,
+        static_cast<long>(total)
+    ));
     return true;
 }
 
@@ -1844,11 +1799,9 @@ void processarNavegacaoFontes(long deslocamento) {
     const long indiceAtual = static_cast<long>(
         indiceItemMenuPrincipal(itemMenuPrincipalEmSelecao)
     );
-    long novoIndice =
-        (indiceAtual + deslocamento) % QUANTIDADE_MENU_PRINCIPAL;
-    if (novoIndice < 0) {
-        novoIndice += QUANTIDADE_MENU_PRINCIPAL;
-    }
+    const long novoIndice = deslocarIndiceCircular(
+        indiceAtual, deslocamento, QUANTIDADE_MENU_PRINCIPAL
+    );
 
     itemMenuPrincipalEmSelecao =
         ORDEM_MENU_PRINCIPAL[novoIndice];
@@ -2115,14 +2068,13 @@ void processarControlesMenuContextoRelogio(
     }
 
     if (leitura.deslocamentoEncoderVolume != 0) {
-        long novo =
-            (static_cast<long>(indiceItemContextoRelogio) +
-                leitura.deslocamentoEncoderVolume) %
-            static_cast<long>(QUANTIDADE_CONTEXTO_RELOGIO);
-        if (novo < 0) {
-            novo += QUANTIDADE_CONTEXTO_RELOGIO;
-        }
-        indiceItemContextoRelogio = static_cast<uint8_t>(novo);
+        indiceItemContextoRelogio = static_cast<uint8_t>(
+            deslocarIndiceCircular(
+                indiceItemContextoRelogio,
+                leitura.deslocamentoEncoderVolume,
+                QUANTIDADE_CONTEXTO_RELOGIO
+            )
+        );
         apresentarMenuContextoRelogio();
     }
 
@@ -2249,14 +2201,9 @@ void processarControlesAjusteBrilhoNixie(
         return;
     }
 
-    long novo =
-        (static_cast<long>(brilhoNixieEmAjuste) +
-            leitura.deslocamentoEncoderNavegacao) %
-        16L;
-    if (novo < 0) {
-        novo += 16L;
-    }
-    brilhoNixieEmAjuste = static_cast<uint8_t>(novo);
+    brilhoNixieEmAjuste = static_cast<uint8_t>(deslocarIndiceCircular(
+        brilhoNixieEmAjuste, leitura.deslocamentoEncoderNavegacao, 16
+    ));
     definirBrilhoNixie(brilhoNixieEmAjuste);
     apresentarAjusteBrilhoNixie();
 }
@@ -2442,12 +2389,9 @@ uint16_t deslocarOpcaoCircular(
             break;
         }
     }
-    long novoIndice =
-        (static_cast<long>(indiceAtual) + deslocamento) %
-        static_cast<long>(quantidade);
-    if (novoIndice < 0) {
-        novoIndice += static_cast<long>(quantidade);
-    }
+    const long novoIndice = deslocarIndiceCircular(
+        indiceAtual, deslocamento, quantidade
+    );
     return opcoes[novoIndice];
 }
 
@@ -2499,393 +2443,6 @@ void salvarPreferenciasInterface() {
     }
 }
 
-}
-
-void apresentarAjustesRadioFm() {
-    DadosDisplayConfiguracoes dados;
-    dados.vista = VistaConfiguracoes::LISTA;
-
-    if (modoInterface == ModoInterface::LARGURA_RADIO_FM) {
-        strlcpy(dados.titulo, "LARGURA FM", sizeof(dados.titulo));
-        strlcpy(
-            dados.indicadorTopoDireito,
-            "A: ESCOLHE · B: VOLTA",
-            sizeof(dados.indicadorTopoDireito)
-        );
-        size_t quantidadeLarguras = 0;
-        const uint16_t* larguras = largurasBandaFm(quantidadeLarguras);
-        const uint8_t total =
-            static_cast<uint8_t>(quantidadeLarguras);
-        dados.quantidadeItens = quantidadeLinhasListaFixa(total);
-        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
-        for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
-            size_t indice = 0;
-            if (!obterIndiceLinhaListaFixa(
-                    indiceLarguraRadioFm,
-                    total,
-                    linha,
-                    indice
-                )) {
-                continue;
-            }
-            char titulo[24];
-            if (larguras[indice] == 0) {
-                strlcpy(titulo, "AUTOMÁTICA", sizeof(titulo));
-            } else {
-                snprintf(
-                    titulo,
-                    sizeof(titulo),
-                    "%u kHz",
-                    larguras[indice]
-                );
-            }
-            preencherItemConfiguracao(
-                dados.itens[linha],
-                titulo,
-                "Filtro de canal do TEF6686",
-                indice == indiceLarguraRadioFm ? "ATIVA" : ""
-            );
-        }
-        mostrarConfiguracoes(dados);
-        return;
-    }
-
-    if (modoInterface == ModoInterface::AVANCADO_RADIO_FM) {
-        strlcpy(dados.titulo, "FM AVANÇADO", sizeof(dados.titulo));
-        strlcpy(
-            dados.indicadorTopoDireito,
-            "A: ITEM · B: AJUSTA/VOLTA",
-            sizeof(dados.indicadorTopoDireito)
-        );
-        dados.quantidadeItens = quantidadeLinhasListaFixa(
-            QUANTIDADE_AJUSTES_AVANCADOS_RADIO_FM
-        );
-        dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
-        for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
-            size_t indice = 0;
-            if (!obterIndiceLinhaListaFixa(
-                    indiceAvancadoRadioFm,
-                    QUANTIDADE_AJUSTES_AVANCADOS_RADIO_FM,
-                    linha,
-                    indice
-                )) {
-                continue;
-            }
-            preencherAjusteAvancadoRadioFm(
-                indice,
-                configuracoesUsuario.radioFm,
-                dados.itens[linha]
-            );
-        }
-        mostrarConfiguracoes(dados);
-        return;
-    }
-
-    strlcpy(dados.titulo, "AJUSTES FM", sizeof(dados.titulo));
-    strlcpy(
-        dados.indicadorTopoDireito,
-        "A: ITEM · B: AJUSTA/VOLTA",
-        sizeof(dados.indicadorTopoDireito)
-    );
-    dados.quantidadeItens = quantidadeLinhasListaFixa(
-        QUANTIDADE_AJUSTES_RADIO_FM
-    );
-    dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
-    for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
-        size_t indice = 0;
-        if (!obterIndiceLinhaListaFixa(
-                indiceAjusteRadioFm,
-                QUANTIDADE_AJUSTES_RADIO_FM,
-                linha,
-                indice
-            )) {
-            continue;
-        }
-        preencherAjustePrincipalRadioFm(
-            indice,
-            configuracoesUsuario.radioFm,
-            dados.itens[linha]
-        );
-    }
-    mostrarConfiguracoes(dados);
-}
-
-void processarControlesAjustesRadioFm(
-    const LeituraControles& leitura
-) {
-    if (leitura.cliqueNavegacaoDetectado) {
-        if (modoInterface == ModoInterface::AJUSTES_RADIO_FM) {
-            modoInterface = ModoInterface::REPOUSO;
-            atualizarApresentacaoRadioFm(true);
-        } else {
-            modoInterface = ModoInterface::AJUSTES_RADIO_FM;
-            apresentarAjustesRadioFm();
-        }
-        return;
-    }
-
-    if (leitura.deslocamentoEncoderVolume != 0) {
-        uint8_t* selecionado = &indiceAjusteRadioFm;
-        long quantidade = QUANTIDADE_AJUSTES_RADIO_FM;
-        if (modoInterface == ModoInterface::LARGURA_RADIO_FM) {
-            selecionado = &indiceLarguraRadioFm;
-            size_t quantidadeLarguras = 0;
-            largurasBandaFm(quantidadeLarguras);
-            quantidade = static_cast<long>(quantidadeLarguras);
-        } else if (modoInterface == ModoInterface::AVANCADO_RADIO_FM) {
-            selecionado = &indiceAvancadoRadioFm;
-            quantidade = QUANTIDADE_AJUSTES_AVANCADOS_RADIO_FM;
-        }
-
-        long novo = (
-            static_cast<long>(*selecionado) +
-            leitura.deslocamentoEncoderVolume
-        ) % quantidade;
-        if (novo < 0) {
-            novo += quantidade;
-        }
-
-        if (modoInterface == ModoInterface::LARGURA_RADIO_FM) {
-            const uint8_t anterior = *selecionado;
-            const uint16_t larguraAnterior =
-                configuracoesUsuario.radioFm.larguraBandaKHz;
-            *selecionado = static_cast<uint8_t>(novo);
-            configuracoesUsuario.radioFm.larguraBandaKHz =
-                larguraFmPorIndice(*selecionado);
-            if (!aplicarAjusteRadioFmEPersistir(
-                    AjusteRadioFm::LARGURA_BANDA,
-                    configuracoesUsuario.radioFm.larguraBandaKHz
-                )) {
-                *selecionado = anterior;
-                configuracoesUsuario.radioFm.larguraBandaKHz =
-                    larguraAnterior;
-            }
-        } else {
-            *selecionado = static_cast<uint8_t>(novo);
-        }
-        apresentarAjustesRadioFm();
-    }
-
-    if (leitura.deslocamentoEncoderNavegacao != 0) {
-        const long deslocamento = leitura.deslocamentoEncoderNavegacao;
-        AjustesRecepcaoRadioFm anterior = configuracoesUsuario.radioFm;
-        AjusteRadioFm ajuste = AjusteRadioFm::LARGURA_BANDA;
-        int32_t valor = 0;
-        bool aplicarDriver = true;
-
-        if (modoInterface == ModoInterface::AJUSTES_RADIO_FM) {
-            switch (indiceAjusteRadioFm) {
-                case 0:
-                    configuracoesUsuario.radioFm.sintoniaPorScanner =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm
-                                .sintoniaPorScanner,
-                            deslocamento
-                        );
-                    aplicarDriver = false;
-                    break;
-                case 2:
-                    ajuste = AjusteRadioFm::STEREO_AUTOMATICO;
-                    configuracoesUsuario.radioFm.stereoAutomatico =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm
-                                .stereoAutomatico,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.stereoAutomatico;
-                    break;
-                case 3:
-                    ajuste = AjusteRadioFm::MULTIPATH;
-                    configuracoesUsuario.radioFm.multipath =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm.multipath,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.multipath;
-                    break;
-                case 4:
-                    ajuste = AjusteRadioFm::NOISE_BLANKER;
-                    configuracoesUsuario.radioFm.noiseBlanker =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm.noiseBlanker,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.noiseBlanker;
-                    break;
-                case 5:
-                    ajuste = AjusteRadioFm::SOFTMUTE;
-                    configuracoesUsuario.radioFm.softmute =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm.softmute,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.softmute;
-                    break;
-                case 6:
-                    ajuste = AjusteRadioFm::HIGHCUT;
-                    configuracoesUsuario.radioFm.highcut =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm.highcut,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.highcut;
-                    break;
-                case 7:
-                    {
-                        const uint8_t passos[] = {5, 10, 20};
-                        uint8_t indicePasso =
-                            configuracoesUsuario.radioFm
-                                    .passoSintonia10kHz == 5
-                                ? 0
-                                : configuracoesUsuario.radioFm
-                                          .passoSintonia10kHz == 20
-                                    ? 2
-                                    : 1;
-                        long novoPasso = (
-                            static_cast<long>(indicePasso) +
-                            deslocamento
-                        ) % 3L;
-                        if (novoPasso < 0) novoPasso += 3L;
-                        configuracoesUsuario.radioFm.passoSintonia10kHz =
-                            passos[novoPasso];
-                    }
-                    aplicarDriver = false;
-                    break;
-                case 8:
-                    ajuste = AjusteRadioFm::RDS;
-                    configuracoesUsuario.radioFm.rds =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm.rds,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.rds;
-                    break;
-                case 9:
-                    ajuste = AjusteRadioFm::CHANNEL_EQUALIZER;
-                    configuracoesUsuario.radioFm.channelEqualizer =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm
-                                .channelEqualizer,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.channelEqualizer;
-                    break;
-                case 10:
-                    ajuste = AjusteRadioFm::DEEMPHASIS;
-                    configuracoesUsuario.radioFm.deemphasisUs =
-                        deslocamento % 2 == 0
-                            ? configuracoesUsuario.radioFm.deemphasisUs
-                            : configuracoesUsuario.radioFm.deemphasisUs == 50
-                                ? 75
-                                : 50;
-                    valor = configuracoesUsuario.radioFm.deemphasisUs;
-                    break;
-                default:
-                    aplicarDriver = false;
-                    break;
-            }
-        } else if (modoInterface == ModoInterface::AVANCADO_RADIO_FM) {
-            switch (indiceAvancadoRadioFm) {
-                case 0:
-                    ajuste = AjusteRadioFm::RF_AGC;
-                    configuracoesUsuario.radioFm.rfAgcDecimosDbuv =
-                        static_cast<uint16_t>(constrain(
-                            static_cast<long>(
-                                configuracoesUsuario.radioFm
-                                    .rfAgcDecimosDbuv
-                            ) + deslocamento * 10L,
-                            840L,
-                            920L
-                        ));
-                    valor = configuracoesUsuario.radioFm.rfAgcDecimosDbuv;
-                    break;
-                case 1:
-                    ajuste = AjusteRadioFm::STEREO_BLEND;
-                    configuracoesUsuario.radioFm.stereoBlend =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm.stereoBlend,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.stereoBlend;
-                    break;
-                case 2:
-                    ajuste = AjusteRadioFm::STEREO_HIGH_BLEND;
-                    configuracoesUsuario.radioFm.stereoHighBlend =
-                        alternarBooleanoPorDetentes(
-                            configuracoesUsuario.radioFm
-                                .stereoHighBlend,
-                            deslocamento
-                        );
-                    valor = configuracoesUsuario.radioFm.stereoHighBlend;
-                    break;
-                case 3:
-                    ajuste = AjusteRadioFm::LEVEL_OFFSET;
-                    configuracoesUsuario.radioFm.levelOffsetDecimosDb =
-                        static_cast<int16_t>(constrain(
-                            static_cast<long>(
-                                configuracoesUsuario.radioFm
-                                    .levelOffsetDecimosDb
-                            ) + deslocamento * 10L,
-                            -480L,
-                            150L
-                        ));
-                    valor = configuracoesUsuario.radioFm
-                        .levelOffsetDecimosDb;
-                    break;
-                default: {
-                    ajuste = AjusteRadioFm::BANDWIDTH_OPTIONS;
-                    long modo = (
-                        static_cast<long>(
-                            configuracoesUsuario.radioFm.bandwidthOptions
-                        ) - 1L + deslocamento
-                    ) % 3L;
-                    if (modo < 0) modo += 3L;
-                    configuracoesUsuario.radioFm.bandwidthOptions =
-                        static_cast<uint8_t>(modo + 1L);
-                    valor = configuracoesUsuario.radioFm.bandwidthOptions;
-                    break;
-                }
-            }
-        } else {
-            aplicarDriver = false;
-        }
-
-        if (aplicarDriver) {
-            if (!aplicarAjusteRadioFmEPersistir(ajuste, valor)) {
-                configuracoesUsuario.radioFm = anterior;
-            }
-        } else if (
-            modoInterface == ModoInterface::AJUSTES_RADIO_FM &&
-            (
-                indiceAjusteRadioFm == 0 ||
-                indiceAjusteRadioFm == 7
-            )
-        ) {
-            salvarPreferenciasInterface();
-        }
-        apresentarAjustesRadioFm();
-    }
-
-    if (!leitura.cliqueVolumeDetectado) {
-        return;
-    }
-
-    if (
-        modoInterface == ModoInterface::AJUSTES_RADIO_FM &&
-        indiceAjusteRadioFm == 1
-    ) {
-        indiceLarguraRadioFm = indiceLarguraFm(
-            configuracoesUsuario.radioFm.larguraBandaKHz
-        );
-        modoInterface = ModoInterface::LARGURA_RADIO_FM;
-    } else if (
-        modoInterface == ModoInterface::AJUSTES_RADIO_FM &&
-        indiceAjusteRadioFm == QUANTIDADE_AJUSTES_RADIO_FM - 1
-    ) {
-        indiceAvancadoRadioFm = 0;
-        modoInterface = ModoInterface::AVANCADO_RADIO_FM;
-    }
-    apresentarAjustesRadioFm();
 }
 
 // =====================================================
@@ -3264,10 +2821,7 @@ void alterarItemFm(
                 fm.passoSintonia10kHz == 5
                     ? 0
                     : (fm.passoSintonia10kHz == 20 ? 2 : 1);
-            long novo = (static_cast<long>(indice) + deslocamento) % 3L;
-            if (novo < 0) {
-                novo += 3L;
-            }
+            const long novo = deslocarIndiceCircular(indice, deslocamento, 3);
             fm.passoSintonia10kHz = passos[novo];
             break;
         }
@@ -3344,12 +2898,9 @@ void alterarItemFm(
             ));
             break;
         case ItemAjusteFm::BANDWIDTH_OPTIONS: {
-            long modo =
-                (static_cast<long>(fm.bandwidthOptions) - 1L +
-                    deslocamento) % 3L;
-            if (modo < 0) {
-                modo += 3L;
-            }
+            const long modo = deslocarIndiceCircular(
+                fm.bandwidthOptions - 1L, deslocamento, 3
+            );
             fm.bandwidthOptions = static_cast<uint8_t>(modo + 1L);
             break;
         }
@@ -3481,14 +3032,11 @@ void processarControlesMenuContextoFm(
     }
 
     if (leitura.deslocamentoEncoderVolume != 0) {
-        long novo =
-            (static_cast<long>(indiceItemContextoFm) +
-                leitura.deslocamentoEncoderVolume) %
-            static_cast<long>(QUANTIDADE_CONTEXTO_FM);
-        if (novo < 0) {
-            novo += QUANTIDADE_CONTEXTO_FM;
-        }
-        indiceItemContextoFm = static_cast<uint8_t>(novo);
+        indiceItemContextoFm = static_cast<uint8_t>(deslocarIndiceCircular(
+            indiceItemContextoFm,
+            leitura.deslocamentoEncoderVolume,
+            QUANTIDADE_CONTEXTO_FM
+        ));
         apresentarMenuContextoFm();
     }
 
@@ -3574,14 +3122,9 @@ void processarControlesListaGrupoFm(
     }
 
     if (leitura.deslocamentoEncoderVolume != 0) {
-        long novo =
-            (static_cast<long>(indiceItemGrupoFm) +
-                leitura.deslocamentoEncoderVolume) %
-            static_cast<long>(quantidade);
-        if (novo < 0) {
-            novo += quantidade;
-        }
-        indiceItemGrupoFm = static_cast<uint8_t>(novo);
+        indiceItemGrupoFm = static_cast<uint8_t>(deslocarIndiceCircular(
+            indiceItemGrupoFm, leitura.deslocamentoEncoderVolume, quantidade
+        ));
         apresentarListaGrupoFm();
     }
 
@@ -3791,14 +3334,11 @@ void processarControlesSelecaoLarguraFm(
     }
 
     if (leitura.deslocamentoEncoderVolume != 0) {
-        long novo =
-            (static_cast<long>(indiceLarguraRadioFm) +
-                leitura.deslocamentoEncoderVolume) %
-            static_cast<long>(quantidade);
-        if (novo < 0) {
-            novo += quantidade;
-        }
-        indiceLarguraRadioFm = static_cast<uint8_t>(novo);
+        indiceLarguraRadioFm = static_cast<uint8_t>(deslocarIndiceCircular(
+            indiceLarguraRadioFm,
+            leitura.deslocamentoEncoderVolume,
+            quantidade
+        ));
         apresentarSelecaoLarguraFm();
     }
 
@@ -3945,14 +3485,11 @@ void processarControlesMenuContextoWeb(
     }
 
     if (leitura.deslocamentoEncoderVolume != 0) {
-        long novo =
-            (static_cast<long>(indiceItemContextoWeb) +
-                leitura.deslocamentoEncoderVolume) %
-            static_cast<long>(QUANTIDADE_CONTEXTO_WEB);
-        if (novo < 0) {
-            novo += QUANTIDADE_CONTEXTO_WEB;
-        }
-        indiceItemContextoWeb = static_cast<uint8_t>(novo);
+        indiceItemContextoWeb = static_cast<uint8_t>(deslocarIndiceCircular(
+            indiceItemContextoWeb,
+            leitura.deslocamentoEncoderVolume,
+            QUANTIDADE_CONTEXTO_WEB
+        ));
         apresentarMenuContextoWeb();
     }
 
@@ -4479,13 +4016,13 @@ void processarControlesConfiguracoes(
                     : modoInterface == ModoInterface::CONFIGURACOES_RELOGIO
                         ? 7L
                         : 2L;
-        long novo =
-            (static_cast<long>(indiceConfiguracaoSelecionada) +
-                leitura.deslocamentoEncoderVolume) % quantidade;
-        if (novo < 0) {
-            novo += quantidade;
-        }
-        indiceConfiguracaoSelecionada = static_cast<uint8_t>(novo);
+        indiceConfiguracaoSelecionada = static_cast<uint8_t>(
+            deslocarIndiceCircular(
+                indiceConfiguracaoSelecionada,
+                leitura.deslocamentoEncoderVolume,
+                quantidade
+            )
+        );
         apresentarConfiguracoes();
     } else if (
         modoInterface == ModoInterface::AJUSTE_HORA &&
@@ -4566,13 +4103,13 @@ void processarControlesConfiguracoes(
         long deslocamento = leitura.deslocamentoEncoderNavegacao;
         if (modoInterface == ModoInterface::AJUSTE_HORA) {
             if (campoHoraEmAjuste == 0) {
-                long valor = (horaEmAjuste + deslocamento) % 24;
-                if (valor < 0) valor += 24;
-                horaEmAjuste = static_cast<uint8_t>(valor);
+                horaEmAjuste = static_cast<uint8_t>(
+                    deslocarIndiceCircular(horaEmAjuste, deslocamento, 24)
+                );
             } else {
-                long valor = (minutoEmAjuste + deslocamento) % 60;
-                if (valor < 0) valor += 60;
-                minutoEmAjuste = static_cast<uint8_t>(valor);
+                minutoEmAjuste = static_cast<uint8_t>(
+                    deslocarIndiceCircular(minutoEmAjuste, deslocamento, 60)
+                );
             }
         } else if (
             modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT
@@ -4580,16 +4117,18 @@ void processarControlesConfiguracoes(
             constexpr long quantidade =
                 sizeof(OPCOES_REPOUSO_TFT) /
                 sizeof(OPCOES_REPOUSO_TFT[0]);
-            long indice =
-                (indiceOpcaoRepouso(repousoTftEmAjuste) +
-                    deslocamento) % quantidade;
-            if (indice < 0) indice += quantidade;
+            const long indice = deslocarIndiceCircular(
+                indiceOpcaoRepouso(repousoTftEmAjuste),
+                deslocamento,
+                quantidade
+            );
             repousoTftEmAjuste = OPCOES_REPOUSO_TFT[indice];
         } else if (modoInterface == ModoInterface::CONFIGURAR_TEMA_TFT) {
-            long tema =
-                (static_cast<long>(temaTftEmAjuste) + deslocamento) %
-                QUANTIDADE_TEMAS_TFT;
-            if (tema < 0) tema += QUANTIDADE_TEMAS_TFT;
+            const long tema = deslocarIndiceCircular(
+                static_cast<long>(temaTftEmAjuste),
+                deslocamento,
+                QUANTIDADE_TEMAS_TFT
+            );
             temaTftEmAjuste = static_cast<TemaUiTft>(tema);
             configurarTemaInterfaceTft(temaTftEmAjuste);
         } else if (
@@ -6758,26 +6297,8 @@ void processarSistemaDesligado(const LeituraControles& leitura) {
     }
 
     if (alarmeEmExecucao) {
-        if (leitura.cliqueNavegacaoDetectado) {
-            cancelarCadeiaSonecaAlarme();
-            finalizarExecucaoAlarme(true, true);
-        } else if (leitura.cliqueVolumeDetectado) {
-            agendarSonecaAlarme();
-        } else {
-            if (leitura.deslocamentoEncoderVolume != 0) {
-                processarAjusteVolume(
-                    leitura.deslocamentoEncoderVolume
-                );
-            }
-            processarExecucaoAlarme();
-        }
-
+        processarControlesAlarmeAtivo(leitura);
         if (alarmeEmExecucao) {
-            if (alarmeAtualUsaRadioWeb()) {
-                supervisionarWifi();
-            } else if (alarmeAtualUsaRadioFm()) {
-                processarRadioFm();
-            }
             atualizarIndicadorEstadoAudio();
             return;
         }

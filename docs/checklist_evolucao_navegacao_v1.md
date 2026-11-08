@@ -55,7 +55,7 @@ Regras:
 - [x] Mapear em `src/nucleo/alarmes.h/.cpp` os alarmes, schema, limites e persistência. Evidência: `ConfiguracaoAlarme`, `QUANTIDADE_MAXIMA_ALARMES`, `criarConfiguracaoAlarme`.
 - [x] Mapear em `src/audio/chime.h/.cpp` a lista, limites e execução do chime. Evidência: `ConfiguracaoChime`, `INTERVALOS_CHIME`, `horarioEmSilencioNoturno`.
 - [x] Mapear em `src/nucleo/configuracoes_usuario.h/.cpp` temas, repouso, atenuação e persistência. Evidência: `ConfiguracoesUsuario`, `ESPACO_NVS = "radio_ui"`.
-- [x] Mapear em `src/radio/radio_fm.h/.cpp` ajustes, faixas, passos e larguras reais. Evidência: `AjustesRecepcaoRadioFm`, `largurasBandaFm`, `QUANTIDADE_AJUSTES_RADIO_FM`.
+- [x] Mapear em `src/radio/radio_fm.h/.cpp` ajustes, faixas, passos e larguras reais. Evidência: `AjustesRecepcaoRadioFm`, `largurasBandaFm`, `AjusteRadioFm`.
 - [x] Mapear em `src/perifericos/nixie.cpp` brilho e tempos voláteis. Evidência: `ajustarBrilhoNixie`, tempos de multiplexação.
 - [x] Identificar o proprietário único do render e o mecanismo de sincronização já existente. Evidência: `display_radio.cpp` / tarefa de display e `processarDisplay`.
 - [x] Identificar o comportamento atual de clique longo e o ponto que dispara clique ao soltar. Evidência: `detectarEventoBotaoConfirmado` (`PRESSAO_LONGA` descartada).
