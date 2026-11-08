@@ -5,6 +5,7 @@
 
 // ===== Wi-Fi =====
 void conectarWifi();
+bool processarPortalConfiguracaoWifi();
 // Carrega as credenciais persistidas, deixa o rádio Wi-Fi desligado e
 // informa se existe uma rede previamente cadastrada.
 bool prepararWifiEmStandby();

@@ -446,18 +446,13 @@ void setup() {
     indiceRadioEmSelecao = indiceRadioAtual;
 
     if (!wifiPossuiCredenciais) {
-        // Primeiro uso: a splash dá lugar às instruções do portal. Antes de
-        // ligar o Wi-Fi, GPA7/GPA6 são novamente confirmados em HIGH para que
-        // os dois NS8002 permaneçam em repouso durante toda a configuração.
-        configurarSaidaAudioStandby();
-        finalizarSplashDisplay();
-        conectarWifi();
         configurarSaidaAudioStandby();
     }
-
+    finalizarSplashDisplay();
     entrarEstadoRelogio();
-    if (wifiPossuiCredenciais) {
-        finalizarSplashDisplay();
+    if (!wifiPossuiCredenciais) {
+        conectarWifi();
+        configurarSaidaAudioStandby();
     }
 }
 
@@ -479,6 +474,10 @@ void loop() {
             alternarDesligamentoSistema();
         }
         return;
+    }
+
+    if (processarPortalConfiguracaoWifi() && !ativacaoRadioPendente) {
+        entrarEstadoRelogio();
     }
 
     if (sistemaDesligado) {

@@ -242,117 +242,112 @@ void supervisionarWifi() {
     processarSelecaoPontoPermitido();
 }
 
-void conectarWifi() {
-    WiFi.mode(WIFI_STA);
+namespace {
 
-    mostrarMensagem("Conectando Wi-Fi");
+WiFiManager gerenciadorWifi;
+bool portalConfiguracaoWifiAtivo = false;
+bool apresentacaoPortalPendente = false;
 
-    Serial.println();
-    Serial.println("Conectando ao Wi-Fi...");
-
-    WiFiManager wifiManager;
-
-    wifiManager.setConnectTimeout(20);
-
-    wifiManager.setAPCallback([](WiFiManager *gerenciador) {
-        const String nomeRede = gerenciador->getConfigPortalSSID();
-        String enderecoPortal = WiFi.softAPIP().toString();
-        if (
-            enderecoPortal.isEmpty() ||
-            enderecoPortal == "0.0.0.0"
-        ) {
-            enderecoPortal = IP_PADRAO_PORTAL_CONFIGURACAO_WIFI;
-        }
-
-        Serial.println();
-        Serial.println("Portal de configuração iniciado.");
-
-        Serial.print("Rede: ");
-        Serial.println(nomeRede);
-
-        Serial.print("Endereço: http://");
-        Serial.println(enderecoPortal);
-
-        mostrarConfiguracaoWifi(nomeRede, enderecoPortal);
-    });
-
-    wifiManager.setCustomHeadElement(
-        "<script>"
-        "document.addEventListener('DOMContentLoaded',function(){"
-            "document.querySelectorAll('.msg').forEach(function(el){"
-                "if(el.textContent.trim()==='No AP set'){"
-                    "el.remove();"
-                "}"
-            "});"
-        "});"
-        "</script>"
-    );
-
-    // O portal permanece disponível até receber
-    // credenciais válidas. Isso permite levar o rádio
-    // para um local com outra rede sem regravar o firmware.
-    wifiManager.setConfigPortalBlocking(false);
-
-    bool conectado = wifiManager.autoConnect(
-        NOME_PORTAL_CONFIGURACAO_WIFI
-    );
-
-    WiFi.setAutoReconnect(false);
-
-    if (conectado && rejeitarAssociacaoBloqueada()) {
-        conectado = false;
-
-        // O WiFiManager considerou as credenciais válidas antes de o filtro
-        // rejeitar o ponto. Reabre o portal para não prender o rádio nessa rede.
-        wifiManager.startConfigPortal(NOME_PORTAL_CONFIGURACAO_WIFI);
+void apresentarPortalWifi(WiFiManager* gerenciador) {
+    const String nomeRede = gerenciador->getConfigPortalSSID();
+    String endereco = WiFi.softAPIP().toString();
+    if (endereco.isEmpty() || endereco == "0.0.0.0") {
+        endereco = IP_PADRAO_PORTAL_CONFIGURACAO_WIFI;
     }
 
-    while (!conectado) {
-        wifiManager.process();
-        atualizarIndicadorConexaoWifi();
+    Serial.printf(
+        "\nPortal de configuração iniciado.\nRede: %s\nEndereço: http://%s\n",
+        nomeRede.c_str(),
+        endereco.c_str()
+    );
+    mostrarConfiguracaoWifi(nomeRede, endereco);
+}
 
-        if (WiFi.status() == WL_CONNECTED) {
-            conectado = !rejeitarAssociacaoBloqueada();
-
-            if (conectado) {
-                guardarCredenciaisAtuais();
-                selecaoPontoPermitidoNecessaria = false;
-            }
-        }
-
-        processarSelecaoPontoPermitido();
-
-        delay(10);
-    }
-
+void concluirConexaoWifi() {
     guardarCredenciaisAtuais();
-
+    selecaoPontoPermitidoNecessaria = false;
+    portalConfiguracaoWifiAtivo = false;
+    apresentacaoPortalPendente = false;
     apagarIndicadorLed();
-
     WiFi.setSleep(false);
 
-    Serial.println();
-    Serial.println("Wi-Fi conectado.");
-
-    Serial.print("Rede: ");
-    Serial.println(WiFi.SSID());
-
-    Serial.print("Sinal: ");
-    Serial.print(WiFi.RSSI());
-    Serial.println(" dBm");
-
-    Serial.print("BSSID: ");
-    Serial.println(WiFi.BSSIDstr());
-
-    Serial.print("Canal: ");
-    Serial.println(WiFi.channel());
-
-    Serial.print("IP: ");
-    Serial.println(WiFi.localIP());
-
+    const String ip = WiFi.localIP().toString();
+    Serial.printf(
+        "\nWi-Fi conectado.\nRede: %s\nSinal: %d dBm\n"
+        "BSSID: %s\nCanal: %d\nIP: %s\n",
+        WiFi.SSID().c_str(),
+        WiFi.RSSI(),
+        WiFi.BSSIDstr().c_str(),
+        WiFi.channel(),
+        ip.c_str()
+    );
     mostrarMensagem("Wi-Fi conectado");
 }
 
+}
+
+void conectarWifi() {
+    WiFi.mode(WIFI_STA);
+    mostrarMensagem("Conectando Wi-Fi");
+    Serial.println("\nConectando ao Wi-Fi...");
+
+    gerenciadorWifi.setConnectTimeout(20);
+    gerenciadorWifi.setAPCallback(apresentarPortalWifi);
+    gerenciadorWifi.setCustomHeadElement(
+        "<script>"
+        "document.addEventListener('DOMContentLoaded',function(){"
+        "document.querySelectorAll('.msg').forEach(function(el){"
+        "if(el.textContent.trim()==='No AP set'){el.remove();}"
+        "});});"
+        "</script>"
+    );
+    gerenciadorWifi.setConfigPortalBlocking(false);
+
+    bool conectado = gerenciadorWifi.autoConnect(
+        NOME_PORTAL_CONFIGURACAO_WIFI
+    );
+    WiFi.setAutoReconnect(false);
+
+    if (conectado && !rejeitarAssociacaoBloqueada()) {
+        concluirConexaoWifi();
+        return;
+    }
+    if (conectado) {
+        gerenciadorWifi.startConfigPortal(NOME_PORTAL_CONFIGURACAO_WIFI);
+    }
+
+    portalConfiguracaoWifiAtivo = true;
+    apresentacaoPortalPendente = true;
+}
+
+bool processarPortalConfiguracaoWifi() {
+    if (!portalConfiguracaoWifiAtivo) {
+        return false;
+    }
+
+    gerenciadorWifi.process();
+    atualizarIndicadorConexaoWifi();
+
+    if (apresentacaoPortalPendente) {
+        apresentarPortalWifi(&gerenciadorWifi);
+        apresentacaoPortalPendente = false;
+    }
+
+    if (WiFi.status() != WL_CONNECTED) {
+        processarSelecaoPontoPermitido();
+        return false;
+    }
+
+    if (rejeitarAssociacaoBloqueada()) {
+        gerenciadorWifi.startConfigPortal(NOME_PORTAL_CONFIGURACAO_WIFI);
+        apresentacaoPortalPendente = true;
+        return false;
+    }
+
+    gerenciadorWifi.stopConfigPortal();
+    concluirConexaoWifi();
+    return true;
+}
 bool prepararWifiEmStandby() {
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(false);
@@ -404,6 +399,11 @@ bool iniciarReconexaoWifiSalvo() {
 
 void desligarWifi() {
     guardarCredenciaisAtuais();
+
+    if (portalConfiguracaoWifiAtivo) {
+        gerenciadorWifi.stopConfigPortal();
+        portalConfiguracaoWifiAtivo = false;
+    }
 
     WiFi.scanDelete();
     conexaoDiretaEmAndamento = false;
