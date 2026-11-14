@@ -32,14 +32,13 @@
 #include "src/nucleo/configuracoes_usuario.h"
 
 enum class EstadoEquipamento {
-    DESLIGADO,
     RADIO_WEB,
     RADIO_FM,
     RELOGIO
 };
 
 enum class ModoInterface {
-    REPOUSO,
+    PRINCIPAL,
     SELECAO_RADIO,
     SELECAO_FONTE,
     LISTA_ALARMES,
@@ -58,7 +57,10 @@ enum class ModoInterface {
     AJUSTE_HORA,
     CONFIGURACOES_TELA,
     CONFIGURAR_REPOUSO_TFT,
+    CONFIGURAR_BRILHO_TFT,
     CONFIGURAR_TEMA_TFT,
+    CONFIGURAR_INVERSAO_TFT,
+    CONFIGURAR_ORDEM_CORES_TFT,
     CONFIGURACOES_SOM,
     CONFIGURAR_ATENUACAO_SOM,
     MENU_CONTEXTUAL_RELOGIO,
@@ -146,7 +148,7 @@ enum class FaseAlarme {
 };
 
 // Estado da navegação comandada pelo encoder de rádios.
-ModoInterface modoInterface = ModoInterface::REPOUSO;
+ModoInterface modoInterface = ModoInterface::PRINCIPAL;
 EstadoEquipamento estadoEquipamento =
     EstadoEquipamento::RELOGIO;
 ItemMenuPrincipal itemMenuPrincipalEmSelecao =
@@ -191,13 +193,18 @@ uint8_t horaEmAjuste = 0;
 uint8_t minutoEmAjuste = 0;
 uint8_t campoHoraEmAjuste = 0;
 uint16_t repousoTftEmAjuste = 0;
+uint8_t brilhoTftEmAjuste = BRILHO_TFT_PADRAO_PERCENTUAL;
+uint8_t brilhoTftAntesDaPrevia = BRILHO_TFT_PADRAO_PERCENTUAL;
 TemaUiTft temaTftEmAjuste = TemaUiTft::LARANJA;
 TemaUiTft temaTftAntesDaPrevia = TemaUiTft::LARANJA;
+bool coresInvertidasTftEmAjuste = TFT_CORES_INVERTIDAS;
+bool coresInvertidasTftAntesDaPrevia = TFT_CORES_INVERTIDAS;
+bool ordemCoresBgrTftEmAjuste = TFT_ORDEM_CORES_BGR;
+bool ordemCoresBgrTftAntesDaPrevia = TFT_ORDEM_CORES_BGR;
 uint8_t atenuacaoSomEmAjusteDb = 0;
 uint8_t indiceLarguraRadioFm = 0;
 unsigned long momentoUltimaAtividadeTftMs = 0;
 bool tftEmRepouso = false;
-bool sistemaDesligado = false;
 
 int volumeAtual = VOLUME_PADRAO;
 
@@ -293,12 +300,7 @@ void entrarListaConfiguracoes();
 void apresentarConfiguracoes();
 void processarControlesConfiguracoes(const LeituraControles& leitura);
 void processarRepousoTft();
-void acordarTftDoRepouso();
-void processarSistemaDesligado(const LeituraControles& leitura);
 void colocarFontesSistemaEmStandby();
-void alternarDesligamentoSistema();
-void desligarSistemaMantendoRelogioNixie();
-void religarSistemaNoRelogio();
 void entrarEstadoRelogio();
 void entrarEstadoRadioWeb();
 void entrarEstadoRadioFm();
@@ -377,7 +379,10 @@ void setup() {
     configurarAtenuacaoDfPlayer(
         configuracoesUsuario.atenuacaoDfPlayerDb
     );
+    configurarBrilhoTft(configuracoesUsuario.brilhoTftPercentual);
     configurarTemaInterfaceTft(configuracoesUsuario.temaTft);
+    configurarInversaoCoresTft(configuracoesUsuario.coresInvertidasTft);
+    configurarOrdemCoresTft(configuracoesUsuario.ordemCoresBgrTft);
     iniciarControles();
     momentoUltimaAtividadeTftMs = millis();
 
@@ -464,25 +469,8 @@ void loop() {
     LeituraControles leituraControles =
         lerControles();
 
-    if (
-        leituraControles.pressaoLongaVolumeDetectada &&
-        !alarmeEmExecucao
-    ) {
-        if (tftEmRepouso && !sistemaDesligado) {
-            acordarTftDoRepouso();
-        } else {
-            alternarDesligamentoSistema();
-        }
-        return;
-    }
-
     if (processarPortalConfiguracaoWifi() && !ativacaoRadioPendente) {
         entrarEstadoRelogio();
-    }
-
-    if (sistemaDesligado) {
-        processarSistemaDesligado(leituraControles);
-        return;
     }
 
     const bool houveAtividadeInterface =
@@ -490,15 +478,9 @@ void loop() {
         leituraControles.deslocamentoEncoderNavegacao != 0 ||
         leituraControles.cliqueVolumeDetectado ||
         leituraControles.cliqueNavegacaoDetectado;
-    const bool somenteGiroEncoderANoRepouso =
-        tftEmRepouso &&
-        leituraControles.deslocamentoEncoderVolume != 0 &&
-        leituraControles.deslocamentoEncoderNavegacao == 0 &&
-        !leituraControles.cliqueVolumeDetectado &&
-        !leituraControles.cliqueNavegacaoDetectado;
     if (houveAtividadeInterface) {
         momentoUltimaAtividadeTftMs = millis();
-        if (tftEmRepouso && !somenteGiroEncoderANoRepouso) {
+        if (tftEmRepouso) {
             tftEmRepouso = false;
             configurarTftLigado(true);
             // O primeiro evento apenas acorda a tela, sem alterar a opção
@@ -694,10 +676,7 @@ void finalizarChimeHorario() {
         );
     }
     pararDfPlayer();
-    if (
-        estadoEquipamento == EstadoEquipamento::DESLIGADO ||
-        estadoEquipamento == EstadoEquipamento::RELOGIO
-    ) {
+    if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
         configurarSaidaAudioStandby();
     }
     chimeEmExecucao = false;
@@ -803,12 +782,14 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
     proximaTentativaAudioAlarmeMs = 0;
     inicioPowerDownAlarmeFmMs = 0;
 
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
-    if (tftEmRepouso) {
-        tftEmRepouso = false;
-        configurarTftLigado(true);
-    }
+    // O alarme sempre assume o primeiro plano. Reinicia o temporizador para
+    // que uma tela que estava em repouso nao seja apagada novamente no mesmo
+    // ciclo do loop antes de apresentar o nome do alarme.
+    tftEmRepouso = false;
+    momentoUltimaAtividadeTftMs = millis();
+    configurarTftLigado(true);
 
     prepararFonteAlarme();
     mostrarAlarme(
@@ -1375,11 +1356,10 @@ void finalizarExecucaoAlarme(
         alterarVolumeAudio(volumeAtual);
     }
 
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
 
     if (voltarAoRelogio) {
-        sistemaDesligado = false;
         estadoEquipamento = EstadoEquipamento::RELOGIO;
         tftEmRepouso = false;
         momentoUltimaAtividadeTftMs = millis();
@@ -1388,15 +1368,17 @@ void finalizarExecucaoAlarme(
         return;
     }
 
-    estadoEquipamento = estadoAntesDoAlarme;
+    const EstadoEquipamento estadoParaRestaurar =
+        estadoAntesDoAlarme;
 
-    switch (estadoAntesDoAlarme) {
-        case EstadoEquipamento::DESLIGADO:
-            colocarFontesSistemaEmStandby();
-            estadoEquipamento = EstadoEquipamento::DESLIGADO;
-            apagarIndicadorLed();
-            break;
+    // A fonte anterior ainda nao esta ativa: o alarme deixou decoder, Wi-Fi,
+    // TEF6686 e amplificadores em uma combinacao de standby propria. Partir
+    // de RELOGIO obriga entrarEstadoRadioWeb/entrarEstadoRadioFm a executar a
+    // transicao completa, em vez de a interface anunciar antecipadamente que
+    // a fonte de destino ja foi restaurada.
+    estadoEquipamento = EstadoEquipamento::RELOGIO;
 
+    switch (estadoParaRestaurar) {
         case EstadoEquipamento::RADIO_WEB:
             // Reutiliza a mesma transição assíncrona da interface. Assim a
             // restauração depois de um alarme nunca prende os encoders em uma
@@ -1426,16 +1408,6 @@ void finalizarExecucaoAlarme(
 void processarLeituraControles(
     const LeituraControles& leitura
 ) {
-    if (
-        tftEmRepouso &&
-        leitura.deslocamentoEncoderVolume != 0
-    ) {
-        ajustarBrilhoNixie(
-            leitura.deslocamentoEncoderVolume
-        );
-        return;
-    }
-
     switch (modoInterface) {
         case ModoInterface::MENU_CONTEXTUAL_RELOGIO:
             processarControlesMenuContextoRelogio(leitura);
@@ -1473,7 +1445,10 @@ void processarLeituraControles(
         case ModoInterface::AJUSTE_HORA:
         case ModoInterface::CONFIGURACOES_TELA:
         case ModoInterface::CONFIGURAR_REPOUSO_TFT:
+        case ModoInterface::CONFIGURAR_BRILHO_TFT:
         case ModoInterface::CONFIGURAR_TEMA_TFT:
+        case ModoInterface::CONFIGURAR_INVERSAO_TFT:
+        case ModoInterface::CONFIGURAR_ORDEM_CORES_TFT:
         case ModoInterface::CONFIGURACOES_SOM:
         case ModoInterface::CONFIGURAR_ATENUACAO_SOM:
             processarControlesConfiguracoes(leitura);
@@ -1576,7 +1551,7 @@ void processarLeituraControles(
     }
 
     if (leitura.cliqueNavegacaoDetectado) {
-        if (modoInterface == ModoInterface::REPOUSO) {
+        if (modoInterface == ModoInterface::PRINCIPAL) {
             entrarModoSelecaoRadio();
         } else {
             confirmarSelecaoRadio();
@@ -1684,7 +1659,6 @@ const char* obterNomeItemMenuPrincipal(ItemMenuPrincipal item) {
 
 ItemMenuPrincipal obterItemMenuDoEstadoAtual() {
     switch (estadoEquipamento) {
-        case EstadoEquipamento::DESLIGADO:
         case EstadoEquipamento::RELOGIO:
             return ItemMenuPrincipal::RELOGIO;
         case EstadoEquipamento::RADIO_FM:
@@ -1814,7 +1788,7 @@ void processarNavegacaoFontes(long deslocamento) {
 }
 
 void confirmarSelecaoFonte() {
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     retornoUtilitario = RetornoUtilitario::MENU_PRINCIPAL;
     barraVolumeVisivel = false;
 
@@ -1841,7 +1815,6 @@ void confirmarSelecaoFonte() {
         !ativacaoRadioFmPendente
     ) {
         switch (estadoEquipamento) {
-            case EstadoEquipamento::DESLIGADO:
             case EstadoEquipamento::RELOGIO:
                 mostrarTelaRelogio();
                 break;
@@ -1873,12 +1846,11 @@ void confirmarSelecaoFonte() {
 }
 
 void cancelarSelecaoFonte() {
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     itemMenuPrincipalEmSelecao = obterItemMenuDoEstadoAtual();
     barraVolumeVisivel = false;
 
     switch (estadoEquipamento) {
-        case EstadoEquipamento::DESLIGADO:
         case EstadoEquipamento::RELOGIO:
             mostrarTelaRelogio();
             break;
@@ -2056,7 +2028,7 @@ void processarControlesMenuContextoRelogio(
     }
 
     if (leitura.cliqueNavegacaoDetectado) {
-        modoInterface = ModoInterface::REPOUSO;
+        modoInterface = ModoInterface::PRINCIPAL;
         mostrarTelaRelogio();
         Serial.println("Menu contextual do relogio fechado.");
         return;
@@ -2152,7 +2124,7 @@ void cancelarMenuContextoPorInatividade() {
 
     const bool eraRelogio =
         modoInterface == ModoInterface::MENU_CONTEXTUAL_RELOGIO;
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     if (eraRelogio) {
         mostrarTelaRelogio();
     } else {
@@ -2354,7 +2326,7 @@ void formatarRepousoTft(
     size_t tamanho
 ) {
     if (minutos == 0) {
-        strlcpy(destino, "DESLIGADO", tamanho);
+        strlcpy(destino, "NUNCA", tamanho);
     } else {
         snprintf(destino, tamanho, "%u MIN", minutos);
     }
@@ -3021,7 +2993,7 @@ void processarControlesMenuContextoFm(
             apresentarConfiguracoes();
             return;
         }
-        modoInterface = ModoInterface::REPOUSO;
+        modoInterface = ModoInterface::PRINCIPAL;
         atualizarApresentacaoRadioFm(true);
         return;
     }
@@ -3511,7 +3483,7 @@ void processarControlesMenuContextoWeb(
         return;
     }
 
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
     solicitarReproducaoRadio(indiceRadioAtual);
 }
@@ -3804,16 +3776,25 @@ void apresentarConfiguracoes() {
         }
     } else if (modoInterface == ModoInterface::CONFIGURACOES_TELA) {
         strlcpy(dados.titulo, "TELA", sizeof(dados.titulo));
-        constexpr uint8_t QUANTIDADE_ITENS_TELA = 2;
+        constexpr uint8_t QUANTIDADE_ITENS_TELA = 5;
         dados.quantidadeItens = quantidadeLinhasListaFixa(
             QUANTIDADE_ITENS_TELA
         );
         dados.itemSelecionado = LINHA_FIXA_SELECAO_LISTA;
         char repouso[12];
+        char brilho[8];
         formatarRepousoTft(
             configuracoesUsuario.repousoTftMinutos,
             repouso,
             sizeof(repouso)
+        );
+        snprintf(
+            brilho,
+            sizeof(brilho),
+            "%u%%",
+            static_cast<unsigned>(
+                configuracoesUsuario.brilhoTftPercentual
+            )
         );
         for (uint8_t linha = 0; linha < dados.quantidadeItens; ++linha) {
             size_t item = 0;
@@ -3832,12 +3813,37 @@ void apresentarConfiguracoes() {
                     "Som e alarmes continuam ativos",
                     repouso
                 );
-            } else {
+            } else if (item == 1) {
+                preencherItemConfiguracao(
+                    dados.itens[linha],
+                    "BRILHO DO TFT",
+                    "PWM real no terminal BL",
+                    brilho
+                );
+            } else if (item == 2) {
                 preencherItemConfiguracao(
                     dados.itens[linha],
                     "COR DA INTERFACE",
                     "Paleta aplicada a todas as telas",
                     nomeTemaTftCurto(configuracoesUsuario.temaTft)
+                );
+            } else if (item == 3) {
+                preencherItemConfiguracao(
+                    dados.itens[linha],
+                    "INVERSÃO DE CORES",
+                    "Corrige o negativo do painel",
+                    configuracoesUsuario.coresInvertidasTft
+                        ? "INVERTIDA"
+                        : "NORMAL"
+                );
+            } else {
+                preencherItemConfiguracao(
+                    dados.itens[linha],
+                    "ORDEM DE CORES",
+                    "Corrige vermelho/azul trocados",
+                    configuracoesUsuario.ordemCoresBgrTft
+                        ? "BGR"
+                        : "RGB"
                 );
             }
         }
@@ -3913,6 +3919,22 @@ void apresentarConfiguracoes() {
                 sizeof(dados.ajuda)
             );
         } else if (
+            modoInterface == ModoInterface::CONFIGURAR_BRILHO_TFT
+        ) {
+            strlcpy(dados.titulo, "BRILHO DO TFT", sizeof(dados.titulo));
+            strlcpy(dados.rotulo, "BACKLIGHT", sizeof(dados.rotulo));
+            snprintf(
+                dados.valor,
+                sizeof(dados.valor),
+                "%u%%",
+                static_cast<unsigned>(brilhoTftEmAjuste)
+            );
+            strlcpy(
+                dados.ajuda,
+                "B gira: prévia · A confirma",
+                sizeof(dados.ajuda)
+            );
+        } else if (
             modoInterface == ModoInterface::CONFIGURAR_TEMA_TFT
         ) {
             strlcpy(dados.titulo, "COR DA INTERFACE", sizeof(dados.titulo));
@@ -3920,6 +3942,44 @@ void apresentarConfiguracoes() {
             strlcpy(
                 dados.valor,
                 nomeTemaTft(temaTftEmAjuste),
+                sizeof(dados.valor)
+            );
+            strlcpy(
+                dados.ajuda,
+                "B gira: prévia · A confirma",
+                sizeof(dados.ajuda)
+            );
+        } else if (
+            modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
+        ) {
+            strlcpy(
+                dados.titulo,
+                "INVERSÃO DE CORES",
+                sizeof(dados.titulo)
+            );
+            strlcpy(dados.rotulo, "PAINEL", sizeof(dados.rotulo));
+            strlcpy(
+                dados.valor,
+                coresInvertidasTftEmAjuste ? "INVERTIDA" : "NORMAL",
+                sizeof(dados.valor)
+            );
+            strlcpy(
+                dados.ajuda,
+                "B gira: prévia · A confirma",
+                sizeof(dados.ajuda)
+            );
+        } else if (
+            modoInterface == ModoInterface::CONFIGURAR_ORDEM_CORES_TFT
+        ) {
+            strlcpy(
+                dados.titulo,
+                "ORDEM DE CORES",
+                sizeof(dados.titulo)
+            );
+            strlcpy(dados.rotulo, "CANAIS", sizeof(dados.rotulo));
+            strlcpy(
+                dados.valor,
+                ordemCoresBgrTftEmAjuste ? "BGR" : "RGB",
                 sizeof(dados.valor)
             );
             strlcpy(
@@ -3990,6 +4050,20 @@ void processarControlesConfiguracoes(
         } else {
             if (modoInterface == ModoInterface::CONFIGURAR_TEMA_TFT) {
                 configurarTemaInterfaceTft(temaTftAntesDaPrevia);
+            } else if (
+                modoInterface == ModoInterface::CONFIGURAR_BRILHO_TFT
+            ) {
+                configurarBrilhoTft(brilhoTftAntesDaPrevia);
+            } else if (
+                modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
+            ) {
+                configurarInversaoCoresTft(
+                    coresInvertidasTftAntesDaPrevia
+                );
+            } else if (
+                modoInterface == ModoInterface::CONFIGURAR_ORDEM_CORES_TFT
+            ) {
+                configurarOrdemCoresTft(ordemCoresBgrTftAntesDaPrevia);
             }
             if (modoInterface == ModoInterface::AJUSTE_HORA) {
                 retornarDoAjusteHora();
@@ -4014,7 +4088,9 @@ void processarControlesConfiguracoes(
                     ? 3L
                     : modoInterface == ModoInterface::CONFIGURACOES_RELOGIO
                         ? 7L
-                        : 2L;
+                        : modoInterface == ModoInterface::CONFIGURACOES_TELA
+                            ? 5L
+                            : 3L;
         indiceConfiguracaoSelecionada = static_cast<uint8_t>(
             deslocarIndiceCircular(
                 indiceConfiguracaoSelecionada,
@@ -4122,6 +4198,15 @@ void processarControlesConfiguracoes(
                 quantidade
             );
             repousoTftEmAjuste = OPCOES_REPOUSO_TFT[indice];
+        } else if (
+            modoInterface == ModoInterface::CONFIGURAR_BRILHO_TFT
+        ) {
+            brilhoTftEmAjuste = static_cast<uint8_t>(constrain(
+                static_cast<long>(brilhoTftEmAjuste) + deslocamento,
+                static_cast<long>(BRILHO_TFT_MINIMO_PERCENTUAL),
+                static_cast<long>(BRILHO_TFT_MAXIMO_PERCENTUAL)
+            ));
+            configurarBrilhoTft(brilhoTftEmAjuste);
         } else if (modoInterface == ModoInterface::CONFIGURAR_TEMA_TFT) {
             const long tema = deslocarIndiceCircular(
                 static_cast<long>(temaTftEmAjuste),
@@ -4130,6 +4215,22 @@ void processarControlesConfiguracoes(
             );
             temaTftEmAjuste = static_cast<TemaUiTft>(tema);
             configurarTemaInterfaceTft(temaTftEmAjuste);
+        } else if (
+            modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
+        ) {
+            coresInvertidasTftEmAjuste = alternarBooleanoPorDetentes(
+                coresInvertidasTftEmAjuste,
+                deslocamento
+            );
+            configurarInversaoCoresTft(coresInvertidasTftEmAjuste);
+        } else if (
+            modoInterface == ModoInterface::CONFIGURAR_ORDEM_CORES_TFT
+        ) {
+            ordemCoresBgrTftEmAjuste = alternarBooleanoPorDetentes(
+                ordemCoresBgrTftEmAjuste,
+                deslocamento
+            );
+            configurarOrdemCoresTft(ordemCoresBgrTftEmAjuste);
         } else if (
             modoInterface == ModoInterface::CONFIGURAR_ATENUACAO_SOM
         ) {
@@ -4188,10 +4289,27 @@ void processarControlesConfiguracoes(
             repousoTftEmAjuste =
                 configuracoesUsuario.repousoTftMinutos;
             modoInterface = ModoInterface::CONFIGURAR_REPOUSO_TFT;
-        } else {
+        } else if (indiceConfiguracaoSelecionada == 1) {
+            brilhoTftEmAjuste =
+                configuracoesUsuario.brilhoTftPercentual;
+            brilhoTftAntesDaPrevia = brilhoTftEmAjuste;
+            modoInterface = ModoInterface::CONFIGURAR_BRILHO_TFT;
+        } else if (indiceConfiguracaoSelecionada == 2) {
             temaTftEmAjuste = configuracoesUsuario.temaTft;
             temaTftAntesDaPrevia = configuracoesUsuario.temaTft;
             modoInterface = ModoInterface::CONFIGURAR_TEMA_TFT;
+        } else if (indiceConfiguracaoSelecionada == 3) {
+            coresInvertidasTftEmAjuste =
+                configuracoesUsuario.coresInvertidasTft;
+            coresInvertidasTftAntesDaPrevia =
+                configuracoesUsuario.coresInvertidasTft;
+            modoInterface = ModoInterface::CONFIGURAR_INVERSAO_TFT;
+        } else {
+            ordemCoresBgrTftEmAjuste =
+                configuracoesUsuario.ordemCoresBgrTft;
+            ordemCoresBgrTftAntesDaPrevia =
+                configuracoesUsuario.ordemCoresBgrTft;
+            modoInterface = ModoInterface::CONFIGURAR_ORDEM_CORES_TFT;
         }
     } else if (modoInterface == ModoInterface::CONFIGURACOES_SOM) {
         atenuacaoSomEmAjusteDb = obterAtenuacaoFonte(
@@ -4214,11 +4332,32 @@ void processarControlesConfiguracoes(
         salvarPreferenciasInterface();
         modoInterface = ModoInterface::CONFIGURACOES_TELA;
         indiceConfiguracaoSelecionada = 0;
+    } else if (modoInterface == ModoInterface::CONFIGURAR_BRILHO_TFT) {
+        configuracoesUsuario.brilhoTftPercentual = brilhoTftEmAjuste;
+        salvarPreferenciasInterface();
+        modoInterface = ModoInterface::CONFIGURACOES_TELA;
+        indiceConfiguracaoSelecionada = 1;
     } else if (modoInterface == ModoInterface::CONFIGURAR_TEMA_TFT) {
         configuracoesUsuario.temaTft = temaTftEmAjuste;
         salvarPreferenciasInterface();
         modoInterface = ModoInterface::CONFIGURACOES_TELA;
-        indiceConfiguracaoSelecionada = 1;
+        indiceConfiguracaoSelecionada = 2;
+    } else if (
+        modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
+    ) {
+        configuracoesUsuario.coresInvertidasTft =
+            coresInvertidasTftEmAjuste;
+        salvarPreferenciasInterface();
+        modoInterface = ModoInterface::CONFIGURACOES_TELA;
+        indiceConfiguracaoSelecionada = 3;
+    } else if (
+        modoInterface == ModoInterface::CONFIGURAR_ORDEM_CORES_TFT
+    ) {
+        configuracoesUsuario.ordemCoresBgrTft =
+            ordemCoresBgrTftEmAjuste;
+        salvarPreferenciasInterface();
+        modoInterface = ModoInterface::CONFIGURACOES_TELA;
+        indiceConfiguracaoSelecionada = 4;
     } else if (
         modoInterface == ModoInterface::CONFIGURAR_ATENUACAO_SOM
     ) {
@@ -4751,41 +4890,12 @@ void processarControlesChime(const LeituraControles& leitura) {
     apresentarConfiguracaoChime();
 }
 
-bool interfaceEmEdicao() {
-    switch (modoInterface) {
-        case ModoInterface::AJUSTE_HORA:
-        case ModoInterface::CONFIGURAR_REPOUSO_TFT:
-        case ModoInterface::CONFIGURAR_TEMA_TFT:
-        case ModoInterface::CONFIGURAR_ATENUACAO_SOM:
-        case ModoInterface::EDITOR_ALARME:
-        case ModoInterface::EDITOR_CAMPO_ALARME:
-        case ModoInterface::DIAS_ALARME:
-        case ModoInterface::DATA_ALARME:
-        case ModoInterface::NOME_ALARME:
-        case ModoInterface::CONFIRMAR_SAIDA_ALARME:
-        case ModoInterface::AVISO_ALARME_SALVO:
-        case ModoInterface::CONFIRMAR_EXCLUSAO_ALARME:
-        case ModoInterface::CONFIGURAR_CHIME:
-        case ModoInterface::AJUSTE_BRILHO_NIXIE:
-        case ModoInterface::FM_EDITOR_AJUSTE:
-            return true;
-        default:
-            return false;
-    }
-}
-
 void processarRepousoTft() {
     if (
         tftEmRepouso ||
+        alarmeEmExecucao ||
         configuracoesUsuario.repousoTftMinutos == 0
     ) {
-        return;
-    }
-
-    if (interfaceEmEdicao()) {
-        // O editor nunca é descartado nem apagado por inatividade. Ao sair
-        // dele, o temporizador recomeça do zero.
-        momentoUltimaAtividadeTftMs = millis();
         return;
     }
 
@@ -4799,19 +4909,6 @@ void processarRepousoTft() {
 
     tftEmRepouso = true;
     configurarTftLigado(false);
-}
-
-void acordarTftDoRepouso() {
-    if (!tftEmRepouso || sistemaDesligado) {
-        return;
-    }
-
-    tftEmRepouso = false;
-    momentoUltimaAtividadeTftMs = millis();
-    configurarTftLigado(true);
-    // Garante resposta também no modo de contingência sem tarefa dedicada.
-    processarDisplay();
-    Serial.println("TFT acordado por pressao longa do botao A.");
 }
 
 // =====================================================
@@ -6261,148 +6358,13 @@ void colocarFontesSistemaEmStandby() {
     apagarIndicadorLed();
 }
 
-void alternarDesligamentoSistema() {
-    if (sistemaDesligado) {
-        religarSistemaNoRelogio();
-    } else {
-        desligarSistemaMantendoRelogioNixie();
-    }
-}
-
-void processarSistemaDesligado(const LeituraControles& leitura) {
-    const bool solicitouSilencioChime =
-        leitura.deslocamentoEncoderNavegacao != 0 ||
-        leitura.cliqueVolumeDetectado ||
-        leitura.cliqueNavegacaoDetectado;
-
-    // RTC, Nixies, alarmes e chimes formam o núcleo que continua ativo. O
-    // DFPlayer precisa ser processado para que o BUSY encerre corretamente um
-    // chime, e os alarmes podem acordar temporariamente a fonte configurada.
-    processarDfPlayer();
-    processarRelogio();
-    processarNixies();
-    processarAgendamentoAlarmes();
-    processarChimeHorario();
-
-    // Desligado continua sendo um modo de relógio. Fora de um alarme, o giro
-    // de A ajusta diretamente as Nixies sem acordar ou renderizar o TFT.
-    if (
-        !alarmeEmExecucao &&
-        leitura.deslocamentoEncoderVolume != 0
-    ) {
-        ajustarBrilhoNixie(
-            leitura.deslocamentoEncoderVolume
-        );
-    }
-
-    if (alarmeEmExecucao) {
-        processarControlesAlarmeAtivo(leitura);
-        if (alarmeEmExecucao) {
-            atualizarIndicadorEstadoAudio();
-            return;
-        }
-    }
-
-    // A ou B durante o alarme pode religar o equipamento no modo Relógio.
-    // Nesse caso, não execute o fechamento normal do modo Desligado abaixo.
-    if (!sistemaDesligado) {
-        return;
-    }
-
-    if (chimeEmExecucao) {
-        if (solicitouSilencioChime) {
-            finalizarChimeHorario();
-        } else {
-            return;
-        }
-    }
-
-    // Um evento pode ter acordado Rádio Web/FM apenas durante sua execução.
-    // Depois que ele termina, as fontes voltam ao standby sem passar pelo
-    // estado nem pela interface do Relógio.
-    if (
-        estadoEquipamento != EstadoEquipamento::DESLIGADO ||
-        ativacaoRadioPendente ||
-        ativacaoRadioFmPendente
-    ) {
-        colocarFontesSistemaEmStandby();
-        estadoEquipamento = EstadoEquipamento::DESLIGADO;
-        modoInterface = ModoInterface::REPOUSO;
-        barraVolumeVisivel = false;
-    }
-    apagarIndicadorLed();
-    tftEmRepouso = true;
-    configurarTftLigado(false);
-}
-
-void desligarSistemaMantendoRelogioNixie() {
-    if (sistemaDesligado) {
-        return;
-    }
-
-    sistemaDesligado = true;
-    tftEmRepouso = true;
-    configurarTftLigado(false);
-    // Garante a aplicação também quando a tarefa dedicada do display não
-    // pôde ser criada e o firmware opera no modo de contingência pelo loop.
-    processarDisplay();
-
-    // Um alarme em curso continua tocando, mas ao terminar deve retornar ao
-    // estado Desligado em vez de restaurar a fonte anterior.
-    if (alarmeEmExecucao) {
-        estadoAntesDoAlarme = EstadoEquipamento::DESLIGADO;
-    }
-
-    // Um alarme conserva seu caminho até o fim. O chime usa saída direta do
-    // DFPlayer, portanto as fontes normais podem entrar em standby sem
-    // interrompê-lo.
-    if (!alarmeEmExecucao) {
-        if (!chimeEmExecucao) {
-            finalizarPreviaChime();
-        }
-        colocarFontesSistemaEmStandby();
-        estadoEquipamento = EstadoEquipamento::DESLIGADO;
-        modoInterface = ModoInterface::REPOUSO;
-        barraVolumeVisivel = false;
-    }
-    Serial.println(
-        "Sistema desligado; RTC e relogio Nixie permanecem ativos."
-    );
-}
-
-void religarSistemaNoRelogio() {
-    if (!sistemaDesligado) {
-        return;
-    }
-
-    sistemaDesligado = false;
-    if (alarmeEmExecucao) {
-        estadoAntesDoAlarme = EstadoEquipamento::RELOGIO;
-        tftEmRepouso = false;
-        momentoUltimaAtividadeTftMs = millis();
-        configurarTftLigado(true);
-        processarDisplay();
-        Serial.println("Sistema religado durante alarme.");
-        return;
-    }
-    modoInterface = ModoInterface::REPOUSO;
-    estadoEquipamento = EstadoEquipamento::RELOGIO;
-    barraVolumeVisivel = false;
-    tftEmRepouso = false;
-    momentoUltimaAtividadeTftMs = millis();
-    configurarTftLigado(true);
-    mostrarTelaRelogio();
-    processarDisplay();
-    Serial.println("Sistema religado no modo Relogio.");
-}
-
 void entrarEstadoRelogio() {
     if (chimeEmExecucao) {
         finalizarChimeHorario();
     }
     finalizarPreviaChime();
 
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
 
     // A troca visual acontece antes do desligamento dos serviços para que o
@@ -6437,7 +6399,7 @@ void entrarEstadoRadioWeb() {
     momentoNavegacaoFmDurantePowerDownUs = 0;
     sequenciaNavegacaoFmDurantePowerDown = 0;
     estadoEquipamento = EstadoEquipamento::RELOGIO;
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
 
     if (saindoDoRadioFm) {
@@ -6506,7 +6468,7 @@ void entrarEstadoRadioFm() {
     momentoNavegacaoFmDurantePowerDownUs = 0;
     sequenciaNavegacaoFmDurantePowerDown = 0;
     estadoEquipamento = EstadoEquipamento::RADIO_FM;
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
 
     // Primeiro responde ao clique no TFT; em seguida encerra os recursos da
@@ -6639,7 +6601,7 @@ void processarAtivacaoRadioWeb() {
 
     estadoEquipamento = EstadoEquipamento::RADIO_WEB;
     ativacaoRadioPendente = false;
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
     configurarDetalhesRadioWeb(false);
 
@@ -6676,7 +6638,7 @@ void entrarModoSelecaoRadio() {
 }
 
 void confirmarSelecaoRadio() {
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     configurarDetalhesRadioWeb(false);
     barraVolumeVisivel = false;
 
@@ -6686,7 +6648,7 @@ void confirmarSelecaoRadio() {
         solicitarReproducaoRadio(indiceRadioEmSelecao);
     }
 
-    Serial.println("Radio confirmada; modo: repouso.");
+    Serial.println("Radio confirmada; modo: principal.");
 }
 
 
@@ -6869,11 +6831,11 @@ void processarNavegacaoRadios(
 }
 
 // =====================================================
-// Retorno automático da navegação para o repouso
+// Retorno automático da navegação para a tela principal
 // =====================================================
 
 void cancelarSelecaoRadio() {
-    modoInterface = ModoInterface::REPOUSO;
+    modoInterface = ModoInterface::PRINCIPAL;
     indiceRadioEmSelecao = indiceRadioAtual;
     barraVolumeVisivel = false;
     atualizarDisplayEstadoAudio(true);
@@ -6897,7 +6859,7 @@ void cancelarSelecaoRadioPorInatividade() {
     cancelarSelecaoRadio();
 
     Serial.println(
-        "Seleção cancelada por inatividade; modo: repouso"
+        "Seleção cancelada por inatividade; modo: principal"
     );
 }
 
@@ -7055,7 +7017,7 @@ void atualizarDisplayEstadoAudio(
     );
 
     if (
-        modoInterface != ModoInterface::REPOUSO ||
+        modoInterface != ModoInterface::PRINCIPAL ||
         barraVolumeVisivel
     ) {
         return;
@@ -7097,7 +7059,7 @@ void atualizarApresentacaoRadioFm(
 
     if (
         estadoEquipamento != EstadoEquipamento::RADIO_FM ||
-        modoInterface != ModoInterface::REPOUSO
+        modoInterface != ModoInterface::PRINCIPAL
     ) {
         return;
     }

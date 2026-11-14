@@ -44,6 +44,10 @@ namespace {
     bool disponivel = false;
     bool possuiEstadoAnterior = false;
     bool tftLigadoAplicado = true;
+    bool coresInvertidasAplicadas = TFT_CORES_INVERTIDAS;
+    bool ordemCoresBgrAplicada = TFT_ORDEM_CORES_BGR;
+    bool pwmBacklightDisponivel = false;
+    uint8_t brilhoTftAplicado = BRILHO_TFT_PADRAO_PERCENTUAL;
     PaletaUiTft paletaAtual = PALETA_UI_TFT_LARANJA;
     EstadoUiTftPoc estadoAnterior;
     MetricasUiTftPoc metricas;
@@ -61,6 +65,61 @@ namespace {
     HistoricoLatencia historicoBuscando;
     HistoricoLatencia historicoResultado;
     HistoricoLatencia historicoAlarmes;
+
+    constexpr uint32_t DUTY_MAXIMO_TFT_BL =
+        (uint32_t{1} << RESOLUCAO_PWM_TFT_BL_BITS) - 1U;
+
+    uint32_t converterBrilhoTftParaDuty(uint8_t percentual) {
+        const uint32_t duty =
+            (static_cast<uint32_t>(percentual) * DUTY_MAXIMO_TFT_BL + 50U) /
+            100U;
+        return TFT_BL_ATIVO_EM_HIGH
+            ? duty
+            : DUTY_MAXIMO_TFT_BL - duty;
+    }
+
+    void aplicarBacklightTft(uint8_t percentual, bool ligado) {
+        const uint8_t brilhoEfetivo = ligado
+            ? constrain(
+                percentual,
+                BRILHO_TFT_MINIMO_PERCENTUAL,
+                BRILHO_TFT_MAXIMO_PERCENTUAL
+            )
+            : 0;
+
+        if (pwmBacklightDisponivel) {
+            ledcWrite(
+                PIN_TFT_BL,
+                converterBrilhoTftParaDuty(brilhoEfetivo)
+            );
+            return;
+        }
+
+        const bool nivelAtivo = brilhoEfetivo > 0;
+        digitalWrite(
+            PIN_TFT_BL,
+            nivelAtivo == TFT_BL_ATIVO_EM_HIGH ? HIGH : LOW
+        );
+    }
+
+    void iniciarBacklightTft() {
+        pinMode(PIN_TFT_BL, OUTPUT);
+        digitalWrite(PIN_TFT_BL, TFT_BL_ATIVO_EM_HIGH ? LOW : HIGH);
+        pwmBacklightDisponivel = ledcAttach(
+            PIN_TFT_BL,
+            FREQUENCIA_PWM_TFT_BL_HZ,
+            RESOLUCAO_PWM_TFT_BL_BITS
+        );
+        aplicarBacklightTft(BRILHO_TFT_PADRAO_PERCENTUAL, true);
+
+        Serial.printf(
+            "TFT backlight: GPIO%d, %s, %lu Hz/%u bits.\n",
+            PIN_TFT_BL,
+            pwmBacklightDisponivel ? "PWM ativo" : "somente liga/desliga",
+            static_cast<unsigned long>(FREQUENCIA_PWM_TFT_BL_HZ),
+            static_cast<unsigned>(RESOLUCAO_PWM_TFT_BL_BITS)
+        );
+    }
 
     struct GlifoPosicionado {
         GlifoFonteAa glifo;
@@ -3239,14 +3298,44 @@ namespace {
 
 }
 
+void aplicarOrdemCoresTft(bool bgr) {
+    // setRotation() da Adafruit grava MADCTL sem o bit BGR (0x08), anulando
+    // o 0x08 enviado pela tabela de init. Reaplicamos o bit preservando a
+    // orientacao escolhida. O envio tambem e necessario para remover o BGR
+    // quando o usuario volta para RGB.
+    uint8_t madctl = 0;
+    switch (tft.getRotation()) {
+        case 0:
+            madctl = ST77XX_MADCTL_MX | ST77XX_MADCTL_MY;
+            break;
+        case 1:
+            madctl = ST77XX_MADCTL_MY | ST77XX_MADCTL_MV;
+            break;
+        case 2:
+            madctl = 0;
+            break;
+        case 3:
+        default:
+            madctl = ST77XX_MADCTL_MX | ST77XX_MADCTL_MV;
+            break;
+    }
+    if (bgr) {
+        madctl |= 0x08;
+    }
+    tft.sendCommand(ST77XX_MADCTL, &madctl, 1);
+}
+
 bool iniciarUiTftPoc() {
     uint32_t heapAntes = ESP.getFreeHeap();
     uint32_t psramAntes = ESP.getFreePsram();
 
+    iniciarBacklightTft();
     SPI.begin(PIN_TFT_SCK, -1, PIN_TFT_MOSI, PIN_TFT_CS);
     tft.init(240, 320);
+    tft.invertDisplay(TFT_CORES_INVERTIDAS);
     tft.setSPISpeed(FREQUENCIA_SPI_TFT_HZ);
     tft.setRotation(1);
+    aplicarOrdemCoresTft(TFT_ORDEM_CORES_BGR);
     tft.setTextWrap(false);
     desenharSplashCreeper();
 
@@ -3256,7 +3345,7 @@ bool iniciarUiTftPoc() {
     metricas.variacaoPsramBytes = static_cast<int32_t>(ESP.getFreePsram()) - static_cast<int32_t>(psramAntes);
 
     Serial.printf(
-        "TFT PoC ST7789: %s, %dx%d, heap %+ld bytes, PSRAM %+ld bytes.\n",
+        "TFT ST7789V 2.8: %s, %dx%d, heap %+ld bytes, PSRAM %+ld bytes.\n",
         disponivel ? "iniciado" : "dimensoes inesperadas",
         tft.width(),
         tft.height(),
@@ -3279,10 +3368,39 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
     }
 
     bool estadoTftMudou = estado.tftLigado != tftLigadoAplicado;
+    bool brilhoTftMudou =
+        estado.brilhoTftPercentual != brilhoTftAplicado;
     if (estadoTftMudou) {
+        if (!estado.tftLigado) {
+            aplicarBacklightTft(estado.brilhoTftPercentual, false);
+        }
         tft.enableDisplay(estado.tftLigado);
+        if (estado.tftLigado) {
+            aplicarBacklightTft(estado.brilhoTftPercentual, true);
+        }
         tftLigadoAplicado = estado.tftLigado;
+        brilhoTftAplicado = estado.brilhoTftPercentual;
+    } else if (brilhoTftMudou) {
+        aplicarBacklightTft(
+            estado.brilhoTftPercentual,
+            estado.tftLigado
+        );
+        brilhoTftAplicado = estado.brilhoTftPercentual;
     }
+
+    bool inversaoCoresMudou =
+        estado.coresInvertidas != coresInvertidasAplicadas;
+    if (inversaoCoresMudou) {
+        tft.invertDisplay(estado.coresInvertidas);
+        coresInvertidasAplicadas = estado.coresInvertidas;
+    }
+    bool ordemCoresMudou =
+        estado.ordemCoresBgr != ordemCoresBgrAplicada;
+    if (ordemCoresMudou) {
+        aplicarOrdemCoresTft(estado.ordemCoresBgr);
+        ordemCoresBgrAplicada = estado.ordemCoresBgr;
+    }
+
     if (!estado.tftLigado) {
         estadoAnterior = estado;
         possuiEstadoAnterior = true;
@@ -3293,7 +3411,9 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         !possuiEstadoAnterior ||
         estado.tela != estadoAnterior.tela ||
         temaMudou ||
-        estadoTftMudou;
+        estadoTftMudou ||
+        inversaoCoresMudou ||
+        ordemCoresMudou;
     bool tituloMudou =
         completo ||
         strcmp(estado.titulo, estadoAnterior.titulo) != 0;

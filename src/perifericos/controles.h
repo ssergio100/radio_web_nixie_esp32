@@ -6,7 +6,6 @@
 struct LeituraControles {
     bool cliqueNavegacaoDetectado = false;
     bool cliqueVolumeDetectado = false;
-    bool pressaoLongaVolumeDetectada = false;
     long deslocamentoEncoderNavegacao = 0;
     long deslocamentoEncoderVolume = 0;
     uint32_t momentoEncoderNavegacaoUs = 0;

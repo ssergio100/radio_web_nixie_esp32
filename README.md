@@ -89,6 +89,9 @@ As opções que normalmente precisam ser adaptadas ficam em
 | `TEMPO_INATIVIDADE_SELECAO_MS` | Tempo para cancelar a seleção inativa | 10000 ms |
 | `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` | Duração máxima aceita como clique curto | 3000 ms |
 | `INTERVALO_SERVICO_DISPLAY_MS` | Cadência da tarefa do TFT | 10 ms |
+| `PIN_TFT_BL` | Controle PWM do backlight do ST7789V de 2,8 polegadas | GPIO46 |
+| `FREQUENCIA_PWM_TFT_BL_HZ` | Frequência PWM do backlight | 5000 Hz |
+| `RESOLUCAO_PWM_TFT_BL_BITS` | Resolução PWM do backlight | 12 bits |
 | `INTERVALO_PISCA_LED_CONEXAO_WIFI_MS` | Intervalo da piscada azul durante a conexão | 100 ms |
 | `INTERVALO_TELEMETRIA_SERIAL_MS` | Intervalo entre diagnósticos na serial | 5000 ms |
 | `ENCODER_VOLUME` | Encoder 1: volume e ciclo Web/FM/Relógio | DT=2, CLK=1, SW=42, 4 transições |
@@ -103,7 +106,9 @@ As opções que normalmente precisam ser adaptadas ficam em
 | `TEMPO_LIMITE_CONEXAO_RADIO_ALARME_MS` | Espera por rede/stream antes do som padrão | 20 segundos |
 
 Um intervalo menor deixa a tarefa do TFT mais frequente, mas aumenta o trabalho
-de CPU. A mesma relação vale para o intervalo da piscada do LED. O brilho aceita valores de 0 a 255.
+de CPU. A mesma relação vale para o intervalo da piscada do LED. O brilho do
+TFT aceita 1 a 100% e fica em `Configuracoes > Tela`; o GPIO46 deve comandar
+uma entrada BL ou um transistor/driver, nunca alimentar diretamente os LEDs.
 Os servidores NTP primário e secundário também ficam em `src/nucleo/configuracao.h`.
 
 A interface TFT roda em uma tarefa própria. As APIs chamadas pelo `loop()`
@@ -184,8 +189,8 @@ fica responsável por:
 - apresentação do estado publicado pelo serviço de áudio;
 - telemetria periódica.
 
-O equipamento possui quatro estados operacionais: `Desligado`, `Rádio Web`,
-`Rádio FM` e `Relógio`. O boot sempre termina em `Relógio`, usado como standby: Wi-Fi,
+O equipamento possui três estados operacionais: `Rádio Web`, `Rádio FM` e
+`Relógio`. O boot sempre termina em `Relógio`: Wi-Fi,
 servidor HTTP, decoder e I2S ficam desligados, e o TEF6686 permanece sem
 alimentação (`GPA4=LOW`). Em
 `Rádio Web`, os serviços de rede funcionam normalmente. Em `Relógio`, o stream
@@ -195,26 +200,11 @@ TEF6686 é inicializado. O encoder de volume abre a seleção de fontes; seu gir
 `Relógio → Rádio FM → Rádio Web → Relógio` e o clique confirma. A volta ao
 Rádio Web usa reconexão assíncrona para não bloquear os controles.
 
-Manter o botão A pressionado por três segundos alterna o desligamento lógico
-do equipamento. Ao desligar, TFT, fontes de áudio, amplificadores, TEF6686,
-Wi-Fi e servidor ficam normalmente suspensos. RTC, Nixies, alarmes e chimes
-continuam ativos; um disparo acorda temporariamente somente o caminho de áudio
-necessário e, ao terminar, o equipamento retorna ao desligamento. Outra
-pressão de três segundos religa a interface no modo Relógio, sem iniciar rádio
-ou rede automaticamente.
-
-Quando apenas o repouso automático do TFT estiver ativo, uma pressão longa em
-A acorda a tela sem desligar o restante do equipamento. O desligamento lógico
-só é iniciado por pressão longa com o TFT já aceso; isso evita que a primeira
-tentativa de acordar mantenha a interface escura.
-
-`Desligado` não é uma passagem visual pelo modo Relógio. A rotina de standby
-das fontes é independente da interface: primeiro o TFT é apagado e depois
-Rádio Web/FM, DAC/I²S, amplificadores e rede são encerrados silenciosamente.
-O modo Relógio reutiliza a mesma rotina elétrica quando selecionado, mas mantém
-sua própria apresentação no TFT. Enquanto `Desligado`, girar o encoder A
-continua ajustando o brilho das Nixies sem acordar o TFT; durante um alarme, o
-mesmo controle ajusta prioritariamente o volume do evento.
+O repouso automático apaga somente o TFT e vale em qualquer tela, preservando
+a fonte, o áudio e o contexto da interface. Com o TFT apagado, girar A ajusta
+o volume e girar B ajusta o brilho das Nixies, sem acordar a tela. Um clique
+curto em qualquer encoder apenas acorda o TFT e é consumido. Pressões longas
+nos dois botões são descartadas e não executam ação.
 
 Para reduzir a espera ao selecionar Rádio Web, o firmware tenta primeiro uma
 associação direta com as credenciais persistidas, sem varredura prévia. A
@@ -313,32 +303,36 @@ do percentual do buffer.
 
 O encoder 1 usa `DT=GPIO2`, `CLK=GPIO1` e `SW=GPIO42`:
 
-- durante uma rádio ativa, o giro controla o volume;
-- o clique curto abre a seleção de fonte;
+- com o TFT em repouso, o giro controla o volume sem acordar a tela e o
+  clique curto apenas acorda o TFT;
+- com o TFT aceso e uma rádio ativa, o giro controla o volume;
+- com o TFT aceso no Relógio, o giro controla o brilho das Nixies;
+- com o TFT aceso, o clique curto abre a seleção de fonte;
 - na seleção de fonte, o giro percorre Relógio, Rádio FM e Rádio Web, e o
   clique confirma;
-- no Relógio, o primeiro giro já abre a seleção e aplica o deslocamento;
 - durante alarmes, o giro altera o volume efetivo e o clique agenda mais
   5 minutos de soneca, até o total máximo de 30 minutos;
-- manter o botão pressionado por três segundos desliga ou religa o sistema,
-  preservando RTC, relógio Nixie, alarmes e chimes durante o desligamento.
+- manter o botão pressionado por três segundos não executa ação e não produz
+  clique residual ao soltar.
 
 O encoder 2 usa `DT=GPIO41`, `CLK=GPIO40` e `SW=GPIO39`:
 
-- no repouso da Rádio Web, girar abre a lista e aplica o deslocamento no mesmo
-  ciclo; um clique curto também abre a lista;
+- com o TFT em repouso, o giro ajusta o brilho das Nixies sem acordar a tela e
+  o clique curto apenas acorda o TFT;
+- na tela principal da Rádio Web, girar abre a lista e aplica o deslocamento
+  no mesmo ciclo; um clique curto também abre a lista;
 - durante a seleção, o giro escolhe a estação e o clique confirma;
 - em Rádio FM, o giro procura a estação seguinte ou anterior; a busca é
   não bloqueante e movimentos acumulados não são descartados;
 - depois de dez segundos sem atividade, a seleção é cancelada;
-- no Relógio, giro e clique não executam ação;
+- no Relógio com o TFT aceso, o clique abre o contexto do relógio;
 - durante um alarme, o clique curto cancela a reprodução e qualquer soneca
   pendente e retorna ao modo Relógio.
 
 Cada encoder tem sua própria ISR. `encoderChanged()` entrega o deslocamento
 assinado acumulado, a aceleração fica desativada e não há o antigo limite
-artificial de 10 mil passos. A pressão longa do botão B continua descartada;
-a do botão A é reservada ao desligamento lógico.
+artificial de 10 mil passos. Pressões longas nos dois botões são descartadas
+sem produzir clique residual ao soltar.
 O contrato detalhado e o roteiro de validação física estão em
 [`docs/PROJETO_VOLUME_ENCODER.md`](docs/PROJETO_VOLUME_ENCODER.md).
 

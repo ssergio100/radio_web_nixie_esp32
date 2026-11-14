@@ -38,7 +38,7 @@
 | EV-04 | Giro somado apenas no mesmo estado; deltas invalidados na transição | §2 | `ALTERAR` | FM mantém fila durante power-down (`navegacaoFmDurantePowerDown`) |
 | EV-05 | Prioridade alarme → chime → erro → editor → menu → fonte → repouso | §2.1 | `ALTERAR` | Alarme/chime têm precedência no `loop()`, mas não há pilha de prioridade formal |
 | EV-06 | Evento consumido não é reprocessado | §2.1 | `ALTERAR` | Em repouso, o primeiro evento é descartado após acordar (`leituraControles = {}`) |
-| EV-07 | TFT apagado acorda e executa uma vez; A no Relógio só ajusta brilho | §2.1, §12 | `ALTERAR` | Exceção de brilho existe; demais eventos são consumidos no despertar |
+| EV-07 | TFT apagado: B ajusta brilho; A ajusta volume; cliques acordam e são consumidos | §2.1, §12 | `EXISTE` | `loop()` preserva os giros diretos e consome os cliques no despertar; `processarLeituraControles` aplica brilho/volume em qualquer modo |
 
 ---
 
@@ -61,7 +61,7 @@
 | TO-02 | Menu contextual 20 s | §3.1 | `EXISTE` | `cancelarMenuContextoPorInatividade` cobre Relógio e FM; contexto Web ainda não existe |
 | TO-03 | Seletor Web 8 s | §3.1 | `EXISTE` | `TEMPO_INATIVIDADE_SELECAO_RADIO_MS` (8 s) em `cancelarSelecaoRadioPorInatividade` |
 | TO-04 | Listas sem timeout próprio | §3.1 | `EXISTE` | Alarmes/Chime/Configurações permanecem até `B` |
-| TO-05 | Editor sem timeout e sem apagar TFT | §3.1 | `ALTERAR` | `processarRepousoTft` não verifica editor aberto |
+| TO-05 | Repouso do TFT vale também em editor, preservando o rascunho | §3.1 | `EXISTE` | `processarRepousoTft` apaga somente o TFT; o modo e o rascunho permanecem intactos |
 | TO-06 | Mensagem de êxito 1,2 s | §3.1 | `ALTERAR` | Não há overlay `SALVO` padronizado |
 | TO-07 | Overlay de volume/brilho 2 s | §3.1 | `ALTERAR` | `TEMPO_BARRA_VOLUME_MS = 1000` |
 | LY-01 | 320 × 240 horizontal | §4 | `EXISTE` | `TFT_LARGURA` / `TFT_ALTURA` |
@@ -86,7 +86,7 @@
 | HM-05 | `WEB_QUICK_SELECTOR`: A clica só cancela; B gira destaca; B clica confirma | §5, §7 | `EXISTE` | `SELECAO_RADIO`: A clique cancela (`cancelarSelecaoRadio`), B gira/clica confirmam |
 | HM-06 | `MENU/LISTA`: A gira seleciona, A clica entra, B gira nada, B clica volta | §5 | `ALTERAR` | Menu principal agora lista 4 itens e B volta; listas de alarmes/configurações ainda divergem |
 | HM-07 | `VALUE_EDITOR`: A gira campo, A clica confirma, B gira valor, B clica cancela | §5 | `ALTERAR` | Alguns editores usam B para salvar; FM usa B para valor e A para abrir |
-| HM-08 | `ALARM_ACTIVE`: A gira volume, A clica soneca, B gira nada, B clica cancela | §5, §9 | `EXISTE` | Fluxo prioritário no `loop()` e no modo Desligado |
+| HM-08 | `ALARM_ACTIVE`: A gira volume, A clica soneca, B gira nada, B clica cancela | §5, §9 | `EXISTE` | Fluxo prioritário no `loop()` |
 | HM-09 | `CHIME_ACTIVE`: qualquer evento silencia | §5, §10 | `EXISTE` | `loop()` finaliza chime antes de navegar |
 | MM-01 | Ordem exata do menu principal | §5.1 | `EXISTE` | `ORDEM_MENU_PRINCIPAL` |
 | MM-02 | Lista visível com 4 itens | §5.1 | `EXISTE` | `apresentarMenuPrincipal` → `mostrarConfiguracoes` |
@@ -183,7 +183,7 @@
 | AL-16 | DFPlayer escolhe arquivo com prévia e restaura ao cancelar | §9 | `ALTERAR` | Prévia existe; restauração ao cancelar/editar a confirmar |
 | AL-17 | SOM PADRÃO só direto se suportado | §9 | `DEPENDE BACKEND` | Hoje é fallback automático; seleção direta não comprovada |
 | AL-18 | Falha da fonte aciona fallback com aviso | §9 | `EXISTE` | `usarSomPadraoAposFalhaRadioFm` |
-| AL-19 | ALARM_ACTIVE: A gira volume, A clica soneca, B gira nada, B clica cancela | §9 | `EXISTE` | `loop()` e `processarSistemaDesligado()` priorizam os controles do alarme |
+| AL-19 | ALARM_ACTIVE: A gira volume, A clica soneca, B gira nada, B clica cancela | §9 | `EXISTE` | `loop()` prioriza os controles do alarme |
 | AL-20 | Soneca de +5 min até 30 min; B cancela e volta ao Relógio | §9 | `EXISTE` | `agendarSonecaAlarme` / `finalizarExecucaoAlarme` |
 | AL-21 | Alarme toca com TFT apagado, durante FM/Web ou menus | §9 | `EXISTE` | `processarAgendamentoAlarmes` no `loop()` |
 
@@ -228,7 +228,7 @@
 | ID | Requisito | Contrato | Estado | Evidência / observação |
 |---|---|---|---|---|
 | SL-01 | TFT apagado não desliga fonte/RTC/Nixies/chime/alarmes | §12 | `EXISTE` | `processarRepousoTft` só controla `configurarTftLigado` |
-| SL-02 | Não apagar com editor aberto/alerta/alarme | §12 | `ALTERAR` | `processarRepousoTft` não verifica `modoInterface` |
+| SL-02 | Repouso vale em qualquer modo e preserva o contexto | §12 | `EXISTE` | `processarRepousoTft` não altera `modoInterface`, fonte nem rascunhos |
 | SL-03 | A no Relógio ajusta brilho sem acender | §12 | `EXISTE` | `processarLeituraControles` |
 | SL-04 | Outros eventos acordam e executam uma vez | §12 | `ALTERAR` | Primeiro evento é descartado em `loop()` |
 | SL-05 | Boot: splash não bloqueia, CLOCK_HOME, provisionamento sem prender | §12 | `ALTERAR` | `setup()` bloqueia em `delay(1000)` e inicializações |

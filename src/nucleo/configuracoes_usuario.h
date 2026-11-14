@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 
+#include "src/nucleo/configuracao.h"
 #include "src/perifericos/nixie.h"
 #include "src/radio/radio_fm.h"
 
@@ -30,7 +31,10 @@ const char* nomeTemaTftCurto(TemaUiTft tema);
 struct ConfiguracoesUsuario {
     bool sincronizacaoAutomatica = true;
     uint16_t repousoTftMinutos = 0;
+    uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
     TemaUiTft temaTft = TemaUiTft::LARANJA;
+    bool coresInvertidasTft = TFT_CORES_INVERTIDAS;
+    bool ordemCoresBgrTft = TFT_ORDEM_CORES_BGR;
     uint8_t atenuacaoFmDb = 0;
     uint8_t atenuacaoRadioWebDb = 0;
     uint8_t atenuacaoDfPlayerDb = 0;

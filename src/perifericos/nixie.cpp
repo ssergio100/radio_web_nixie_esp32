@@ -512,7 +512,7 @@ void mostrarDigitosNixie(
     );
 }
 
-// Ajuste público usado pelo encoder A nos modos relógio e repouso.
+// Ajuste público usado pelos encoders conforme o contexto da interface.
 void ajustarBrilhoNixie(long deslocamento) {
     if (deslocamento == 0) {
         return;

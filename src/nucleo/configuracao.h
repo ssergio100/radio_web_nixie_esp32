@@ -49,11 +49,20 @@ static_assert(
 );
 
 // -----------------------------------------------------
-// TFT ST7789 320x240 — PoC grafica recuperavel
+// TFT ST7789V 2,8" 320x240 — PoC grafica recuperavel
 // -----------------------------------------------------
 // O ST7789 usa SPI de hardware; a DisplayService e a unica dona deste
-// barramento.
+// barramento. O GPIO46 fornece apenas o PWM de controle: o terminal BL deve
+// possuir entrada logica compativel ou ser acionado por transistor/MOSFET.
+// Nunca alimentar os LEDs do backlight diretamente pelo GPIO.
 #define RADIO_UI_TFT_POC 1
+
+// Valores iniciais dos ajustes de cor do painel. Tambem sao usados como
+// fallback quando a preferencia ainda nao existe na NVS e permanecem
+// disponiveis no menu Configuracoes > Tela. A biblioteca Adafruit envia
+// INVON durante o init; BGR e reaplicado porque setRotation() limpa o bit.
+constexpr bool TFT_CORES_INVERTIDAS = false;
+constexpr bool TFT_ORDEM_CORES_BGR = false;
 
 #if RADIO_UI_TFT_POC
 constexpr int PIN_TFT_SCK = 10;   // SCL no conector do modulo TFT.
@@ -61,9 +70,29 @@ constexpr int PIN_TFT_MOSI = 9;   // SDA no conector do modulo TFT.
 constexpr int PIN_TFT_CS = 8;
 constexpr int PIN_TFT_DC = 18;
 constexpr int PIN_TFT_RST = 15;
+// GPIO46 e pino de strap, com pull-down durante reset. No circuito adotado,
+// LOW mantem o backlight desligado e HIGH aciona a entrada do driver externo.
+// GPIO0 deve continuar livre/alto no boot normal da ESP32-S3-DevKitC-1.
+constexpr int PIN_TFT_BL = 46;
+constexpr bool TFT_BL_ATIVO_EM_HIGH = true;
 constexpr int TFT_LARGURA = 320;
 constexpr int TFT_ALTURA = 240;
 constexpr uint32_t FREQUENCIA_SPI_TFT_HZ = 40000000;
+// Parametros reproduziveis do exemplo LEDC oficial do Arduino-ESP32.
+constexpr uint32_t FREQUENCIA_PWM_TFT_BL_HZ = 5000;
+constexpr uint8_t RESOLUCAO_PWM_TFT_BL_BITS = 12;
+constexpr uint8_t BRILHO_TFT_MINIMO_PERCENTUAL = 1;
+constexpr uint8_t BRILHO_TFT_MAXIMO_PERCENTUAL = 100;
+constexpr uint8_t BRILHO_TFT_PADRAO_PERCENTUAL = 100;
+
+static_assert(
+    PIN_TFT_BL != PIN_TFT_SCK &&
+    PIN_TFT_BL != PIN_TFT_MOSI &&
+    PIN_TFT_BL != PIN_TFT_CS &&
+    PIN_TFT_BL != PIN_TFT_DC &&
+    PIN_TFT_BL != PIN_TFT_RST,
+    "O backlight precisa de um GPIO exclusivo."
+);
 #endif
 
 // Rádio FM TEF6686. Estes parâmetros reproduzem o exemplo funcional e ficam
@@ -309,8 +338,7 @@ constexpr unsigned long TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS = 15000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS = 20000;
 
 // Duração máxima aceita como clique curto nos dois encoders. Ao atingir esse
-// tempo, o botão A acorda o TFT em repouso ou alterna o desligamento lógico;
-// no botão B a pressão longa apenas deixa de gerar clique ao soltar.
+// tempo, a pressão longa é descartada e não gera clique ao soltar.
 constexpr unsigned long TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS = 3000;
 
 // O LED alterna entre azul e apagado a cada intervalo.

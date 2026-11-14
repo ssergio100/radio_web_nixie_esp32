@@ -201,7 +201,14 @@ void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados);
 
 // Apenas atualizam o modelo; a tarefa dedicada executa os comandos SPI.
 void configurarTemaInterfaceTft(TemaUiTft tema);
+// Ajusta o PWM do backlight sem alterar o estado de repouso da tela.
+// O valor persistente fica entre 1% e 100%; repouso força 0% temporariamente.
+void configurarBrilhoTft(uint8_t percentual);
 void configurarTftLigado(bool ligado);
+// Ajusta a inversao e a ordem RGB/BGR do painel com o servico do display
+// ativo. A mudanca so e aplicada no proximo ciclo da tarefa do TFT.
+void configurarInversaoCoresTft(bool invertidas);
+void configurarOrdemCoresTft(bool bgr);
 
 // Troca o TFT para a tela permanente do estado Relógio.
 void mostrarTelaRelogio();
@@ -334,7 +341,10 @@ struct EstadoUiTftPoc {
     int16_t volume = 0;
     bool volumeSobreposto = false;
     TemaUiTft tema = TemaUiTft::LARANJA;
+    uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigado = true;
+    bool coresInvertidas = TFT_CORES_INVERTIDAS;
+    bool ordemCoresBgr = TFT_ORDEM_CORES_BGR;
     bool configuracoesEmLista = true;
     ItemAlarmesUiTft itensConfiguracoes[MAXIMO_ITENS_ALARMES_UI_TFT];
     uint8_t quantidadeItensConfiguracoes = 0;

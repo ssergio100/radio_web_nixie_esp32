@@ -1,4 +1,4 @@
-# Interface TFT 320x240
+# Interface TFT ST7789V 2,8 polegadas (320x240)
 
 ## Escopo desta etapa
 
@@ -35,10 +35,19 @@ limpa/redesenha apenas o retangulo cujo valor mudou.
 
 ## Hardware e bibliotecas identificados
 
-- Controlador: ST7789, inicializado como 240x320 e rotacionado para 320x240.
+- Controlador: ST7789V de 2,8 polegadas, inicializado como 240x320 e
+  rotacionado para 320x240.
 - Driver: Adafruit ST7735 and ST7789 Library 1.11.0.
 - SPI de hardware a 40 MHz: SCK GPIO10, MOSI GPIO9, CS GPIO8, DC GPIO18,
   RST GPIO15.
+- Backlight: GPIO46, ativo em nivel alto, PWM LEDC a 5 kHz/12 bits. O GPIO e
+  somente o sinal de controle: a corrente dos LEDs deve passar pela entrada BL
+  adequada do modulo ou por um transistor/driver externo, nunca pelo GPIO.
+- Brilho do TFT: 1 a 100%, persistido e restaurado no boot. O repouso aplica
+  0% temporariamente e restaura o valor configurado ao acordar.
+- Inversão de cores e ordem RGB/BGR: ajustáveis em Configurações > Tela,
+  persistidas na NVS e aplicadas com prévia imediata. A ordem BGR é reaplicada
+  após `setRotation()`, que sobrescreve o `MADCTL` da biblioteca Adafruit.
 - Fontes: Noto Sans convertida offline para bitmaps 4-bpp antialiasing.
 - Tema: tokens laranja do handoff, sobre fundo preto.
 
@@ -61,5 +70,13 @@ O firmware anterior e recuperado definindo `RADIO_UI_TFT_POC` como `0` em
    de heap/PSRAM da inicializacao.
 6. Testar alarme e chime durante Relogio, FM e Web para confirmar que o TFT nao
    modificou o chaveamento de audio.
+7. Medir tensao e corrente do pino BL do modulo antes da ligacao definitiva;
+   confirmar que a entrada aceita logica de 3,3 V, que e ativa em nivel alto e
+   que o GPIO46 aciona apenas uma entrada de controle/driver.
+8. Em `Configuracoes > Tela > Brilho TFT`, percorrer 1 a 100%, cancelar uma
+   previa, confirmar outra, reiniciar e testar apagar/acordar pelo repouso.
+9. Em `Configuracoes > Tela`, alternar `INVERSAO DE CORES` e `ORDEM DE CORES`,
+   confirmar cada valor, reiniciar e conferir a persistencia. O estado correto
+   e o que deixa o fundo preto e o laranja da interface na matiz esperada.
 
 Compilacao e metricas do linker nao substituem esses testes fisicos.

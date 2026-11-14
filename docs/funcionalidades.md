@@ -39,9 +39,8 @@ com botão:
 Regras físicas:
 
 - Giro entrega deslocamento assinado acumulado; não há aceleração.
-- Clique curto: menos de 3 s. A pressão de 3 s em A acorda o TFT em repouso,
-  desliga com o TFT aceso ou religa o sistema no Relógio. Em B, a pressão
-  longa é descartada.
+- Clique curto: menos de 3 s. Pressões longas em A ou B são descartadas e não
+  geram clique residual ao soltar.
 - As telas usam as letras **A** e **B** nas dicas de rodapé com o sentido acima.
 - Em vários ajustes do tipo liga/desliga (FM, chime e estado do alarme), o
   **sentido** do giro define o valor: um sentido liga, o sentido oposto
@@ -55,7 +54,7 @@ Regras físicas:
 BOOT
  └─ Splash
      ├─ (sem rede configurada) Tela "CONFIGURAÇÃO WI-FI"
-     └─ RELÓGIO  ← estado inicial/standby
+     └─ RELÓGIO  ← estado inicial
 
 ESTADOS DE FONTE
  ├─ RELÓGIO
@@ -135,7 +134,7 @@ Observações:
 
 ---
 
-## 5. Estado Relógio (standby)
+## 5. Estado Relógio
 
 ### Conteúdo no TFT
 
@@ -158,8 +157,8 @@ Observações:
 | Clique do encoder A | Abre o menu de funções |
 | Encoder B | Sem ação (giro e clique) |
 
-O Relógio é o estado inicial após o boot e o estado de repouso do equipamento
-(Wi-Fi, servidor HTTP, decoder e I2S desligados).
+O Relógio é o estado inicial após o boot. Nesse modo, Wi-Fi, servidor HTTP,
+decoder e I2S ficam inativos; o repouso continua sendo apenas o estado do TFT.
 
 ---
 
@@ -465,7 +464,7 @@ Conteúdo auxiliar:
 Três itens:
 
 1. **RELÓGIO** — hora manual e sincronização.
-2. **TELA** — repouso e cor da interface.
+2. **TELA** — repouso, brilho, paleta, inversão e ordem de cores do painel.
 3. **SOM** — atenuação individual das fontes.
 
 Operação:
@@ -506,20 +505,32 @@ Cinco itens:
 
 ### 10.4 Tela
 
-Dois itens:
+Cinco itens:
 
 | # | Item | Valores |
 | --- | --- | --- |
-| 0 | REPOUSO DO TFT | 1, 2, 5, 10, 15, 30 min ou DESLIGADO |
-| 1 | COR DA INTERFACE | LARANJA, VERDE, AZUL, BRANCO, VERMELHO ou SÓ LARANJA |
+| 0 | REPOUSO DO TFT | NUNCA, 1, 2, 5, 10, 15 ou 30 min |
+| 1 | BRILHO TFT | 1 a 100% |
+| 2 | COR DA INTERFACE | LARANJA, VERDE, AZUL, BRANCO, VERMELHO ou SÓ LARANJA |
+| 3 | INVERSÃO DE CORES | NORMAL ou INVERTIDA |
+| 4 | ORDEM DE CORES | RGB ou BGR |
 
 Operação:
 
 - Giro A navega; clique A entra no item; clique B volta.
 - **Repouso**: giro B escolhe o tempo; clique A confirma e salva; clique B
   cancela.
+- **Brilho TFT**: giro B aplica a prévia por PWM; clique A confirma e salva;
+  clique B cancela e restaura o brilho anterior. No repouso, o backlight vai a
+  0% e retorna ao valor salvo ao acordar.
 - **Cor**: giro B aplica a prévia em todas as telas imediatamente; clique A
   confirma e salva; clique B cancela e restaura a cor anterior.
+- **Inversão de cores**: corrige o painel que apresenta branco como preto
+  (imagem em negativo). `NORMAL` envia `INVOFF`; `INVERTIDA` envia `INVON`.
+- **Ordem de cores**: corrige módulos que trocam vermelho e azul. `RGB` é o
+  padrão da biblioteca Adafruit; `BGR` reaplica o bit BGR no `MADCTL`.
+- Inversão e ordem de cores usam prévia imediata; clique A confirma e persiste;
+  clique B cancela e restaura o valor anterior.
 - Ajuda exibida no cartão: "B gira: altera/prévia · A confirma".
 
 ### 10.5 Som
@@ -539,11 +550,13 @@ Três fontes com atenuação independente:
 
 - O tempo é contado desde a última atividade em qualquer controle.
 - Ao expirar, o TFT é apagado (sem desligar áudio, alarmes, chime ou Nixies).
+- O repouso vale em qualquer fonte, menu ou editor e preserva o contexto.
 - Com o TFT apagado:
-  - girar o encoder A ajusta o brilho das Nixies e **não** acende a tela;
-  - qualquer outro comando acende a tela, mas é consumido: não altera a opção
-    que estava selecionada.
-- Padrão de fábrica: DESLIGADO.
+  - girar o encoder B ajusta o brilho das Nixies e **não** acende a tela;
+  - girar o encoder A ajusta o volume e **não** acende a tela;
+  - clicar em A ou B acende a tela, mas o clique é consumido e não executa a
+    ação normal do botão.
+- Padrão de fábrica: NUNCA.
 
 ---
 
@@ -607,7 +620,9 @@ Não são interativas.
 | Volume geral | 0–21 (0 = mute), padrão 10 |
 | Brilho das Nixies | 0–15 |
 | Atenuação por fonte | 0–30 dB |
-| Repouso do TFT | 1, 2, 5, 10, 15, 30 min ou desligado |
+| Repouso do TFT | NUNCA, 1, 2, 5, 10, 15 ou 30 min |
+| Inversão de cores do TFT | NORMAL ou INVERTIDA |
+| Ordem de cores do TFT | RGB ou BGR |
 | Temas | 6 paletas |
 | Passo de sintonia FM | 50, 100 ou 200 kHz |
 | Largura FM | AUTO + 16 valores (56–311 kHz) |
@@ -633,6 +648,8 @@ Não são interativas.
 | Confirmar hora | Salva a hora local |
 | Confirmar repouso do TFT | Salva |
 | Confirmar tema | Salva |
+| Confirmar inversão de cores do TFT | Salva |
+| Confirmar ordem de cores do TFT | Salva |
 | Confirmar atenuação | Salva e aplica |
 | Alterar ajuste de FM | Salva imediatamente (inclusive largura) |
 | Ajustar tempos das Nixies | Não persiste |

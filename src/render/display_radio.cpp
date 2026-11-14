@@ -37,7 +37,10 @@ namespace {
     struct tm ultimaDataHoraTopoFm = {};
     unsigned long momentoUltimaConsultaTopoFmMs = 0;
     TemaUiTft temaTftAtual = TemaUiTft::LARANJA;
+    uint8_t brilhoTftPercentualAtual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigadoAtual = true;
+    bool coresInvertidasAtual = TFT_CORES_INVERTIDAS;
+    bool ordemCoresBgrAtual = TFT_ORDEM_CORES_BGR;
 
     void marcarModeloTftAlterado() {
         revisaoModeloTft++;
@@ -272,7 +275,10 @@ namespace {
         estado.volume = volumeBarraInferior;
         estado.volumeSobreposto = exibindoVolumeNaBarraInferior;
         estado.tema = temaTftAtual;
+        estado.brilhoTftPercentual = brilhoTftPercentualAtual;
         estado.tftLigado = tftLigadoAtual;
+        estado.coresInvertidas = coresInvertidasAtual;
+        estado.ordemCoresBgr = ordemCoresBgrAtual;
 
         switch (telaAtual) {
             case TelaDisplay::MENSAGEM:
@@ -1122,6 +1128,30 @@ void configurarTemaInterfaceTft(TemaUiTft tema) {
 #endif
 }
 
+void configurarBrilhoTft(uint8_t percentual) {
+#if RADIO_UI_TFT_POC
+    percentual = constrain(
+        percentual,
+        BRILHO_TFT_MINIMO_PERCENTUAL,
+        BRILHO_TFT_MAXIMO_PERCENTUAL
+    );
+    BloqueioDisplay bloqueio;
+    if (
+        !bloqueio.foiAdquirido() ||
+        brilhoTftPercentualAtual == percentual
+    ) {
+        return;
+    }
+    brilhoTftPercentualAtual = percentual;
+    marcarModeloTftAlterado();
+    if (tarefaDisplayHandle != nullptr) {
+        xTaskNotifyGive(tarefaDisplayHandle);
+    }
+#else
+    (void)percentual;
+#endif
+}
+
 void configurarTftLigado(bool ligado) {
 #if RADIO_UI_TFT_POC
     BloqueioDisplay bloqueio;
@@ -1135,6 +1165,41 @@ void configurarTftLigado(bool ligado) {
     }
 #else
     (void)ligado;
+#endif
+}
+
+void configurarInversaoCoresTft(bool invertidas) {
+#if RADIO_UI_TFT_POC
+    BloqueioDisplay bloqueio;
+    if (
+        !bloqueio.foiAdquirido() ||
+        coresInvertidasAtual == invertidas
+    ) {
+        return;
+    }
+    coresInvertidasAtual = invertidas;
+    marcarModeloTftAlterado();
+    if (tarefaDisplayHandle != nullptr) {
+        xTaskNotifyGive(tarefaDisplayHandle);
+    }
+#else
+    (void)invertidas;
+#endif
+}
+
+void configurarOrdemCoresTft(bool bgr) {
+#if RADIO_UI_TFT_POC
+    BloqueioDisplay bloqueio;
+    if (!bloqueio.foiAdquirido() || ordemCoresBgrAtual == bgr) {
+        return;
+    }
+    ordemCoresBgrAtual = bgr;
+    marcarModeloTftAlterado();
+    if (tarefaDisplayHandle != nullptr) {
+        xTaskNotifyGive(tarefaDisplayHandle);
+    }
+#else
+    (void)bgr;
 #endif
 }
 

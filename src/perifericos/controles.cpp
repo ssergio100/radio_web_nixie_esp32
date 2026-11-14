@@ -244,23 +244,19 @@ LeituraControles lerControles() {
     leitura.deslocamentoEncoderVolume =
         encoderVolume.encoderChanged();
 
-    // O botão A (encoder de volume) publica também a pressão longa usada para
-    // ligar/desligar o sistema. No botão B ela continua apenas impedindo que
-    // a soltura seja interpretada como clique curto.
+    // Pressões longas nos dois botões são descartadas e não podem produzir
+    // um clique curto residual ao soltar.
     if (eventoBotaoNavegacao == EventoBotao::CLIQUE_CURTO) {
         leitura.cliqueNavegacaoDetectado = true;
     }
 
     if (eventoBotaoVolume == EventoBotao::CLIQUE_CURTO) {
         leitura.cliqueVolumeDetectado = true;
-    } else if (eventoBotaoVolume == EventoBotao::PRESSAO_LONGA) {
-        leitura.pressaoLongaVolumeDetectada = true;
     }
 
     if (
         leitura.cliqueNavegacaoDetectado ||
-        leitura.cliqueVolumeDetectado ||
-        leitura.pressaoLongaVolumeDetectada
+        leitura.cliqueVolumeDetectado
     ) {
         return leitura;
     }

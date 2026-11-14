@@ -1,6 +1,6 @@
 # CONTRATO FUNCIONAL E DE NAVEGAÇÃO — RÁDIO FM / WEB / RELÓGIO NIXIE
 
-**Versão:** 1.3 — 05/11/2026
+**Versão:** 1.4 — 10/11/2026
 **Destino:** agente de implementação (Codex)  
 **Hardware:** ESP32-S3, TEF6686, TFT ST7789 horizontal 320 × 240, relógio Nixie, RTC DS3231, dois encoders com botão, DFPlayer, sensores já integrados.  
 **Natureza:** especificação de comportamento. **Não** autoriza redesenhar livremente telas, ícones ou alterar o circuito eletrônico.
@@ -20,7 +20,7 @@
 - **B** = função da fonte: sintonizar/selecionar na tela principal; editar valores ou voltar em menus.
 - Ações são definidas **por estado**. O rodapé nunca deve mostrar uma instrução que não corresponda àquele estado.
 - Cada evento físico provoca **no máximo uma transição lógica de interface**. Um clique não pode fechar uma tela e abrir outra simultaneamente.
-- A única ação de pressão longa é manter **A** pressionado por 3 s. Com o TFT aceso, ela desliga logicamente o sistema; no repouso automático, apenas acorda a tela; com o sistema desligado, religa no Relógio. Ela dispara ao completar o tempo e não gera clique ao soltar. Pressão longa em **B**, duplo clique e gestos combinados continuam sem ação.
+- Pressões longas em **A** ou **B**, duplo clique e gestos combinados não executam ação. A detecção interna da pressão longa serve somente para impedir um clique curto residual ao soltar.
 - A seleção deve ser visível, com pelo menos quatro linhas por página nas telas de lista. Não usar menus com uma única opção central sem indicar os vizinhos.
 - **A clica = entrar/confirmar; B clica = voltar/cancelar**, em menus e editores. Exceções exclusivas das telas de operação e do seletor rápido Web são descritas explicitamente neste documento.
 - Editores nunca persistem uma alteração sem confirmação; prévias são reversíveis. Ações destrutivas exigem confirmação separada.
@@ -58,7 +58,7 @@
 7. Tela principal da fonte.
 8. Repouso do TFT.
 
-Um evento consumido numa prioridade superior **não pode** ser reprocessado numa inferior. Com TFT apagado, os eventos permitidos acordam a tela e executam a ação uma única vez; exceção: giro A no modo Relógio ajusta o brilho das Nixies sem acordar o TFT, mantendo o comportamento de acesso direto a brilho.
+Um evento consumido numa prioridade superior **não pode** ser reprocessado numa inferior. Com o TFT apagado, giro A ajusta o volume e giro B ajusta o brilho das Nixies sem acordar a tela, em qualquer modo. Um clique curto em A ou B apenas acorda o TFT e é consumido, sem executar a ação normal do botão no mesmo evento.
 
 ## 3. Estados e pilha de navegação
 
@@ -105,7 +105,7 @@ OVERLAYS -> VOLUME | BRIGHTNESS | STATUS | WARNING | ALARM_ACTIVE
 | Mensagem de êxito | 1,2 s | Remove sobreposição, mantém o contexto |
 | Sobreposição volume/brilho | 2 s | Remove sobreposição |
 
-Se houver edição aberta, **não apagar TFT por inatividade**. A tela pode mostrar um aviso discreto de edição pendente; não criar timeout que descarte dados. O repouso é retomado ao sair do editor.
+O repouso do TFT vale em qualquer modo ou tela. Se houver edição aberta, apagar somente o TFT e preservar integralmente o rascunho e o contexto; o clique que acorda a tela não confirma nem cancela a edição.
 
 ## 4. Layout funcional do TFT — sem criar nova identidade visual
 
@@ -281,9 +281,10 @@ Sobreposição prioritária em tela cheia: `ALARME`, nome, `VOLUME n/21`, soneca
 
 ### Tela
 
-- Repouso TFT: `DESLIGADO, 1, 2, 5, 10, 15, 30 min`.
+- Repouso TFT: `NUNCA, 1, 2, 5, 10, 15, 30 min`.
+- Brilho TFT: `1..100%`, PWM real no backlight, com prévia reversível,
+  persistência após confirmação e 0% temporário durante o repouso.
 - Tema: `LARANJA, VERDE, AZUL, BRANCO, VERMELHO, SÓ LARANJA` (6 paletas existentes). Alteração durante editor é prévia reversível; cancelar restaura paleta anterior e força repintura consistente.
-- **Não** apresentar `Brilho TFT` se o driver/backlight não oferecer controle real.
 
 ### Som
 
@@ -309,11 +310,11 @@ Sobreposição prioritária em tela cheia: `ALARME`, nome, `VOLUME n/21`, soneca
 ## 12. Repouso do TFT, modo relógio e boot
 
 - TFT apagado **não** significa fonte desligada. Web/FM, alarmes, RTC, Nixies e chime seguem com a política existente.
-- O desligamento lógico é um estado distinto do repouso do TFT: com o TFT aceso, pressão longa em A encerra as fontes de uso normal e desliga TFT/Wi-Fi/servidor, preservando RTC, Nixies, alarmes e chime. Se somente o repouso automático do TFT estiver ativo, a pressão longa apenas acorda a tela; não inicia o desligamento lógico. Quando o sistema estiver efetivamente desligado, outra pressão longa religa no modo Relógio.
-- A entrada em `Desligado` não navega nem renderiza `CLOCK_HOME`: o TFT apaga diretamente da tela atual e uma rotina de standby independente encerra silenciosamente as fontes. `CLOCK_HOME` apenas reutiliza essa rotina elétrica quando o usuário seleciona Relógio.
-- Em `Desligado`, `A_ROTATE` continua ajustando o brilho Nixie sem acordar o TFT. Se um alarme estiver em execução, a prioridade de `A_ROTATE` passa temporariamente ao volume do alarme e retorna ao brilho quando o evento termina.
-- Os tempos de repouso são os da seção 11. Não apagar enquanto houver editor não salvo, alerta crítico ou alarme tocando.
-- Com o TFT apagado: `A_ROTATE` em Relógio altera brilho sem acender; outros eventos acordam e executam sua ação uma vez. Em FM/Web `A_ROTATE` acorda e altera volume; `B_ROTATE` acorda e realiza sintonia/pré-seleção. Um evento não deve ser aplicado duas vezes.
+- Não existe estado de desligamento lógico nem ação associada à pressão longa. As fontes mudam exclusivamente pela navegação normal entre Relógio, FM e Web.
+- O repouso vale em qualquer fonte, menu ou editor e apaga somente o TFT, preservando áudio, seleção, rascunhos e serviços do modo atual.
+- Com o TFT apagado, `A_ROTATE` altera o volume e `B_ROTATE` altera o brilho Nixie sem acender a tela. Durante um alarme, a prioridade de `A_ROTATE` continua sendo o volume do evento.
+- `A_CLICK` ou `B_CLICK` acorda o TFT e é consumido. A ação normal do botão só pode ocorrer em um clique posterior.
+- Os tempos de repouso são os da seção 11.
 - Boot: Splash não bloqueia indefinidamente. Estado inicial `CLOCK_HOME`. Sem Wi-Fi configurado, mostrar aviso de configuração com SSID/IP do modo de provisionamento **somente se o serviço realmente estiver ativo**, mas relógio/RTC/alarmes permanecem utilizáveis; não deixar o usuário preso num aviso enquanto não configurar rede.
 - Alternância FM ↔ WEB ↔ CLOCK deve cancelar operações pendentes da fonte abandonada, respeitando mute/power-sequencing existente, sem estalos e sem liberar hardware ainda em uso. A navegação não modifica etapas elétricas ou de áudio fora do escopo.
 
@@ -365,11 +366,12 @@ Sobreposição prioritária em tela cheia: `ALARME`, nome, `VOLUME n/21`, soneca
 | NAV-30 | Cancelar editor de atenuação | Valor efetivo anterior preservado |
 | NAV-31 | Falhar gravação de alarme | Rascunho mantido e erro mostrado |
 | NAV-32 | Repouso TFT durante FM/Web | Áudio e Nixies/RTC não sofrem mudança involuntária |
-| NAV-33 | A gira no relógio com TFT apagado | Muda brilho, não acorda TFT |
-| NAV-34 | B gira com TFT apagado no Web | Acorda e faz pré-seleção exatamente uma vez |
+| NAV-33 | B gira com TFT apagado em qualquer modo | Muda brilho Nixie, não acorda TFT |
+| NAV-33A | A gira com TFT apagado em qualquer modo | Muda volume, não acorda TFT |
+| NAV-34 | A ou B clica com TFT apagado | Acorda a tela e é consumido exatamente uma vez |
 | NAV-35 | Alterar fonte durante scan/conexão | Sem telas tardias nem comandos na fonte antiga |
 | NAV-36 | Lista Web sem estações | Informa ausência e mantém navegação funcional |
-| NAV-37 | Long press A de 3 s | Acorda o TFT em repouso ou alterna sistema desligado/Relógio; não gera clique ao soltar |
+| NAV-37 | Pressão longa em A ou B | Nenhuma ação e nenhum clique residual ao soltar |
 | NAV-38 | Percorrer menus 5 min | Sem flicker excessivo, deadlock, perda de estado ou uso irregular de heap |
 | NAV-39 | Confirmar arquivo DFPlayer e ajustar volume do alarme | Prévia permanece audível entre Arquivo e Volume; cancelar ou sair desse conjunto encerra e restaura o áudio anterior |
 | NAV-40 | Girar nos dois sentidos em listas e opções finitas, incluindo `Ativo` do alarme | Listas dão a volta entre primeiro/último; booleanos alternam em qualquer sentido; nenhum detente fica travado na extremidade |

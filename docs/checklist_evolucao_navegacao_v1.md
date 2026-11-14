@@ -88,7 +88,7 @@ Regras:
 - [x] Não criar aceleração de giro nesta versão. Evidência: `disableAcceleration()` em `iniciarRotacaoEncoder`.
 - [ ] Somar giro rápido somente enquanto o mesmo estado permanecer ativo.
 - [ ] Invalidar deltas pendentes ao mudar de estado, exceto nas regras específicas de inicialização do receptor FM.
-- [x] Tratar pressão longa de A (`>= 3 s`) sem disparar clique ao soltar. No repouso, acorda o TFT; desligado, religa; com TFT aceso, desliga. Evidência: `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` e `EventoBotao::PRESSAO_LONGA`.
+- [x] Descartar pressão longa em A ou B sem ação e sem clique residual ao soltar. Evidência: `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` e `EventoBotao::PRESSAO_LONGA`.
 - [ ] Garantir no máximo **uma transição lógica por evento físico**.
 
 ### 1.2 Prioridade e consumo de eventos
@@ -96,8 +96,9 @@ Regras:
 - [ ] Implementar a ordem: alarme → chime → erro crítico → editor/modal → seletor/menu contextual → menu principal → tela principal → repouso do TFT.
 - [ ] Garantir que evento consumido numa prioridade superior não seja reprocessado numa inferior.
 - [ ] Com TFT apagado, permitir que eventos válidos acordem a tela e executem a ação uma única vez.
-- [x] Exceção: `A_ROTATE` no modo Relógio ajusta o brilho das Nixies sem acender o TFT. Evidência: `processarLeituraControles` + `somenteGiroEncoderANoRepouso` em `loop()`.
-- [ ] Em FM/Web com TFT apagado: `A_ROTATE` acorda e altera volume; `B_ROTATE` acorda e sintoniza/pré-seleciona, sem aplicar duas vezes.
+- [x] Exceção: `B_ROTATE` ajusta o brilho das Nixies sem acender o TFT. Evidência: `processarLeituraControles` + `somenteGirosDiretosNoRepouso` em `loop()`.
+- [x] Com TFT apagado em qualquer modo, `A_ROTATE` altera o volume sem acender a tela. Evidência: `processarLeituraControles`.
+- [x] Com TFT apagado, `A_CLICK` ou `B_CLICK` apenas acorda a tela e é consumido. Evidência: limpeza de `LeituraControles` no `loop()`.
 
 ### 1.3 Estados e pilha
 
@@ -120,11 +121,10 @@ Regras:
 - [ ] Menu contextual: 20 s → fecha e retorna à fonte sem mudança.
 - [x] Seletor rápido Web: 8 s → descarta pré-seleção e mantém a estação tocando. Evidência: `TEMPO_INATIVIDADE_SELECAO_RADIO_MS`.
 - [x] Listas gerais: sem timeout próprio; permanecem até `B` voltar ou o TFT entrar em repouso permitido. Evidência: listas de alarmes/chime/configurações não usam `TEMPO_INATIVIDADE_*`.
-- [ ] Editor com alterações: sem timeout; nunca salvar/descartar silenciosamente.
+- [x] Editor com alterações pode ter o TFT em repouso, mas nunca salva nem descarta silenciosamente; o rascunho permanece em RAM.
 - [ ] Mensagem de êxito: 1,2 s → remove sobreposição e mantém o contexto.
 - [ ] Sobreposição de volume/brilho: 2 s → remove sobreposição.
-- [ ] Não apagar o TFT por inatividade enquanto houver edição aberta.
-- [ ] Retomar o repouso ao sair do editor.
+- [x] Aplicar o repouso do TFT também durante edições, preservando o contexto.
 
 ### 1.5 Layout e renderização
 
@@ -420,11 +420,15 @@ Regras:
 
 ### 8.3 Tela
 
-- [x] Repouso TFT: `DESLIGADO, 1, 2, 5, 10, 15, 30 min`. Evidência: `OPCOES_REPOUSO_TFT`.
+- [x] Repouso TFT: `NUNCA, 1, 2, 5, 10, 15, 30 min`. Evidência: `OPCOES_REPOUSO_TFT` e `formatarRepousoTft`.
 - [x] Tema: `LARANJA, VERDE, AZUL, BRANCO, VERMELHO, SÓ LARANJA` (6 paletas). Evidência: `TemaUiTft`.
 - [x] Alteração de tema durante o editor é prévia reversível. Evidência: `CONFIGURAR_TEMA_TFT` aplica prévia.
 - [x] Cancelar restaura a paleta anterior e força repintura consistente. Evidência: `configurarTemaInterfaceTft(temaTftAntesDaPrevia)` no `B_CLICK`.
-- [x] `[-]` Não exibir `Brilho TFT` sem controle real de backlight. Evidência: item não existe.
+- [x] Brilho TFT de 1 a 100% com prévia reversível e persistência. Evidência:
+  `CONFIGURAR_BRILHO_TFT`, `configurarBrilhoTft` e chave NVS `tft_bl`.
+- [x] Backlight real por LEDC no GPIO46; repouso aplica 0% e acordar restaura o
+  valor configurado. Evidência: `iniciarBacklightTft` e
+  `aplicarBacklightTft`.
 
 ### 8.4 Som
 
@@ -467,11 +471,10 @@ Regras:
 
 - [ ] TFT apagado não significa fonte desligada; Web/FM, alarmes, RTC, Nixies e chime seguem a política existente.
 - [ ] Usar os tempos de repouso definidos em Configurações > Tela.
-- [ ] Não apagar com editor não salvo, alerta crítico ou alarme tocando.
-- [ ] Com TFT apagado, `A_ROTATE` no Relógio altera brilho sem acender.
-- [ ] Outros eventos acordam e executam a ação uma vez.
-- [ ] Em FM/Web, `A_ROTATE` acorda e altera volume.
-- [ ] Em FM/Web, `B_ROTATE` acorda e sintoniza/pré-seleciona.
+- [x] Aplicar repouso em qualquer modo, preservando fonte, editor e rascunho.
+- [x] Com TFT apagado, `B_ROTATE` altera brilho sem acender.
+- [x] Com TFT apagado, `A_CLICK` e `B_CLICK` acordam e são consumidos.
+- [x] Em qualquer modo, `A_ROTATE` altera volume sem acender.
 - [ ] Nenhum evento é aplicado duas vezes.
 
 ### 9.3 Boot e provisionamento
@@ -552,11 +555,12 @@ Regras:
 | NAV-30 | Cancelar editor de atenuação | Valor efetivo anterior preservado | `[ ]` |
 | NAV-31 | Falhar gravação de alarme | Rascunho mantido e erro mostrado | `[ ]` |
 | NAV-32 | Repouso TFT durante FM/Web | Áudio e Nixies/RTC não sofrem mudança involuntária | `[ ]` |
-| NAV-33 | A gira no relógio com TFT apagado | Muda brilho, não acorda TFT | `[ ]` |
-| NAV-34 | B gira com TFT apagado no Web | Acorda e faz pré-seleção exatamente uma vez | `[ ]` |
+| NAV-33 | B gira com TFT apagado em qualquer modo | Muda brilho Nixie, não acorda TFT | `[ ]` |
+| NAV-33A | A gira com TFT apagado em qualquer modo | Muda volume, não acorda TFT | `[ ]` |
+| NAV-34 | A ou B clica com TFT apagado | Acorda a tela e é consumido exatamente uma vez | `[ ]` |
 | NAV-35 | Alterar fonte durante scan/conexão | Sem telas tardias nem comandos na fonte antiga | `[ ]` |
 | NAV-36 | Lista Web sem estações | Informa ausência e mantém navegação funcional | `[ ]` |
-| NAV-37 | Long press A de 3 s | Acorda repouso ou alterna desligado/Relógio sem clique residual | `[x]` |
+| NAV-37 | Pressão longa em A ou B | Nenhuma ação e nenhum clique residual ao soltar | `[x]` |
 | NAV-38 | Percorrer menus 5 min | Sem flicker excessivo, deadlock, perda de estado ou uso irregular de heap | `[ ]` |
 
 ---

@@ -130,7 +130,7 @@ direção, evitando habilitar os NS8002 durante a inicialização. A tabela apli
 
 | Estado | GPA7/GPA6: NS8002 | GPA5: seleção | GPA4: TEF6686 |
 | --- | --- | --- | --- |
-| Relógio/standby | HIGH, mute | LOW, lado FM | LOW, desligado |
+| Relógio | HIGH, mute | LOW, lado FM | LOW, sem alimentação |
 | Rádio FM | LOW, habilitados | LOW, TEF6686 | HIGH, habilitado |
 | Rádio Web/alarme digital | LOW, habilitados | HIGH, DAC | LOW, desligado |
 | DFPlayer/chime, ligação direta | LOW, habilitados | Preservado | Preservado |
@@ -245,12 +245,13 @@ precisa ser validado no novo componente.
 ### Estados do equipamento
 
 O firmware possui `RADIO_WEB`, `RADIO_FM` e `RELOGIO`. O boot termina sempre em
-`RELOGIO`, estado de standby com Wi-Fi, servidor, decoder e I2S desligados e o
-TEF6686 em repouso. O clique curto no encoder de volume abre a seleção de fonte;
-o giro percorre circularmente `Relógio → Rádio FM → Rádio Web → Relógio` e outro
-clique confirma. No Relógio, o primeiro giro já abre essa seleção e aplica todos
-os passos recebidos. Durante um alarme, o giro de A ajusta o volume e seu clique
-agenda a soneca.
+`RELOGIO`, com Wi-Fi, servidor, decoder e I2S inativos e o TEF6686 sem
+alimentação. O clique curto no encoder de volume abre a seleção de fonte; dentro
+dela, o giro percorre circularmente `Relógio → Rádio FM → Rádio Web → Relógio`
+e outro clique confirma. Com o TFT aceso no Relógio, o giro de A ajusta o brilho
+das Nixies. Com o TFT em repouso, A ajusta o volume e B ajusta o brilho em
+qualquer modo; os cliques apenas acordam a tela. Durante um alarme, o giro de A
+ajusta o volume e seu clique agenda a soneca.
 
 Cada transição responde primeiro no TFT e depois administra os recursos da
 fonte. Rádio Web mantém Wi-Fi, servidor e `AudioService`; Rádio FM destrói o

@@ -25,6 +25,14 @@ bool repousoValido(uint16_t minutos) {
     return false;
 }
 
+uint8_t limitarBrilhoTft(uint8_t percentual) {
+    return constrain(
+        percentual,
+        BRILHO_TFT_MINIMO_PERCENTUAL,
+        BRILHO_TFT_MAXIMO_PERCENTUAL
+    );
+}
+
 template <size_t N>
 bool opcaoValida(uint16_t valor, const uint16_t (&opcoes)[N]) {
     for (uint16_t opcao : opcoes) {
@@ -60,6 +68,12 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
     uint16_t repouso = preferencias.getUShort("repouso", 0);
     configuracoes.repousoTftMinutos =
         repousoValido(repouso) ? repouso : 0;
+    configuracoes.brilhoTftPercentual = limitarBrilhoTft(
+        preferencias.getUChar(
+            "tft_bl",
+            BRILHO_TFT_PADRAO_PERCENTUAL
+        )
+    );
 
     uint8_t tema = preferencias.getUChar(
         "tema",
@@ -68,6 +82,14 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
     if (tema <= static_cast<uint8_t>(TemaUiTft::APENAS_LARANJA)) {
         configuracoes.temaTft = static_cast<TemaUiTft>(tema);
     }
+    configuracoes.coresInvertidasTft = preferencias.getBool(
+        "tft_inv",
+        TFT_CORES_INVERTIDAS
+    );
+    configuracoes.ordemCoresBgrTft = preferencias.getBool(
+        "tft_bgr",
+        TFT_ORDEM_CORES_BGR
+    );
 
     configuracoes.atenuacaoFmDb = limitarAtenuacao(
         preferencias.getUChar("att_fm", 0)
@@ -162,8 +184,20 @@ bool salvarConfiguracoesUsuario(
         configuracoes.repousoTftMinutos
     ) == sizeof(uint16_t) && ok;
     ok = preferencias.putUChar(
+        "tft_bl",
+        limitarBrilhoTft(configuracoes.brilhoTftPercentual)
+    ) == sizeof(uint8_t) && ok;
+    ok = preferencias.putUChar(
         "tema",
         static_cast<uint8_t>(configuracoes.temaTft)
+    ) == sizeof(uint8_t) && ok;
+    ok = preferencias.putBool(
+        "tft_inv",
+        configuracoes.coresInvertidasTft
+    ) == sizeof(uint8_t) && ok;
+    ok = preferencias.putBool(
+        "tft_bgr",
+        configuracoes.ordemCoresBgrTft
     ) == sizeof(uint8_t) && ok;
     ok = preferencias.putUChar(
         "att_fm",
