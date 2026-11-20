@@ -49,20 +49,16 @@ static_assert(
 );
 
 // -----------------------------------------------------
-// TFT ST7789V 2,8" 320x240 — PoC grafica recuperavel
+// TFT NV3007 2,79" 428x142
 // -----------------------------------------------------
-// O ST7789 usa SPI de hardware; a DisplayService e a unica dona deste
+// O NV3007 usa SPI de hardware; a DisplayService e a unica dona deste
 // barramento. O GPIO46 fornece apenas o PWM de controle: o terminal BL deve
 // possuir entrada logica compativel ou ser acionado por transistor/MOSFET.
 // Nunca alimentar os LEDs do backlight diretamente pelo GPIO.
 #define RADIO_UI_TFT_POC 1
 
-// Valores iniciais dos ajustes de cor do painel. Tambem sao usados como
-// fallback quando a preferencia ainda nao existe na NVS e permanecem
-// disponiveis no menu Configuracoes > Tela. A biblioteca Adafruit envia
-// INVON durante o init; BGR e reaplicado porque setRotation() limpa o bit.
+// Inversao inicial usada quando a preferencia ainda nao existe na NVS.
 constexpr bool TFT_CORES_INVERTIDAS = false;
-constexpr bool TFT_ORDEM_CORES_BGR = false;
 
 #if RADIO_UI_TFT_POC
 constexpr int PIN_TFT_SCK = 10;   // SCL no conector do modulo TFT.
@@ -75,9 +71,9 @@ constexpr int PIN_TFT_RST = 15;
 // GPIO0 deve continuar livre/alto no boot normal da ESP32-S3-DevKitC-1.
 constexpr int PIN_TFT_BL = 46;
 constexpr bool TFT_BL_ATIVO_EM_HIGH = true;
-constexpr int TFT_LARGURA = 320;
-constexpr int TFT_ALTURA = 240;
-constexpr uint32_t FREQUENCIA_SPI_TFT_HZ = 40000000;
+constexpr int TFT_LARGURA = 428;
+constexpr int TFT_ALTURA = 142;
+constexpr uint32_t FREQUENCIA_SPI_TFT_HZ = 20000000;
 // Parametros reproduziveis do exemplo LEDC oficial do Arduino-ESP32.
 constexpr uint32_t FREQUENCIA_PWM_TFT_BL_HZ = 5000;
 constexpr uint8_t RESOLUCAO_PWM_TFT_BL_BITS = 12;
@@ -243,10 +239,6 @@ constexpr size_t TAMANHO_MAXIMO_URL_RADIO = 511;
 
 constexpr const char* DIAS_SEMANA_CURTOS[7] = {
     "dom", "seg", "ter", "qua", "qui", "sex", "sab"
-};
-constexpr const char* DIAS_SEMANA_COMPLETOS[7] = {
-    "DOMINGO", "SEGUNDA-FEIRA", "TERÇA-FEIRA", "QUARTA-FEIRA",
-    "QUINTA-FEIRA", "SEXTA-FEIRA", "SÁBADO"
 };
 constexpr const char* DIAS_SEMANA_ABREVIADOS[7] = {
     "DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"

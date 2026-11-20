@@ -236,7 +236,11 @@ namespace {
         char* destino,
         size_t tamanho
     ) {
-        strlcpy(destino, DIAS_SEMANA_COMPLETOS[dataHora.tm_wday], tamanho);
+        static constexpr const char* DIAS[] = {
+            "DOMINGO", "SEGUNDA", "TERÇA", "QUARTA",
+            "QUINTA", "SEXTA", "SÁBADO"
+        };
+        strlcpy(destino, DIAS[dataHora.tm_wday], tamanho);
     }
 
     void formatarDataRelogioTft(
@@ -244,17 +248,12 @@ namespace {
         char* destino,
         size_t tamanho
     ) {
-        static constexpr const char* MESES[] = {
-            "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO",
-            "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"
-        };
         snprintf(
             destino,
             tamanho,
-            "%02d %s %04d",
+            "%02d/%02d",
             dataHora.tm_mday,
-            MESES[dataHora.tm_mon],
-            dataHora.tm_year + 1900
+            dataHora.tm_mon + 1
         );
     }
 
@@ -450,14 +449,10 @@ namespace {
                         proximoAlarmeRelogio.hora,
                         proximoAlarmeRelogio.minuto
                     );
-                    const char* recorrencia =
-                        strcmp(proximoAlarmeRelogio.recorrencia, "SEG-SEX") == 0
-                            ? "SEG - SEX"
-                            : proximoAlarmeRelogio.recorrencia;
                     copiarTextoTft(
                         estado.proximoAlarmeRecorrencia,
                         sizeof(estado.proximoAlarmeRecorrencia),
-                        recorrencia
+                        proximoAlarmeRelogio.recorrencia
                     );
                     copiarTextoTft(
                         estado.proximoAlarmeFonte,

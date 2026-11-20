@@ -1,4 +1,4 @@
-# Interface TFT ST7789V 320x240
+# Interface TFT NV3007 428x142
 
 ## Escopo
 
@@ -19,7 +19,7 @@ produtores (FM / Web / volume / RTC / alarmes)
                          v
               DisplayService (unico escritor)
                          |
-                    ST7789V
+                     NV3007
 ```
 
 O snapshot e montado sob mutex e desenhado depois que o mutex e liberado.
@@ -28,13 +28,13 @@ snapshot com o anterior e redesenha apenas os campos alterados.
 
 ## Hardware e aparencia
 
-- Painel ST7789V 240x320 rotacionado para 320x240.
-- SPI a 40 MHz: SCK GPIO10, MOSI GPIO9, CS GPIO8, DC GPIO18 e RST GPIO15.
+- Painel NV3007 142x428 rotacionado para 428x142.
+- SPI a 20 MHz: SCK GPIO10, MOSI GPIO9, CS GPIO8, DC GPIO18 e RST GPIO15.
+- Inicializacao do modulo de 2,79 polegadas com offsets 12/0/14/0.
 - Backlight no GPIO46, com PWM a 5 kHz/12 bits.
 - Fonte Noto Sans convertida para bitmaps antialiasing 4-bpp.
 - Tema unico: fundo preto e paleta laranja Nixie.
 - Inversao de cores configuravel e persistida.
-- Ordem RGB/BGR definida pelo firmware, sem configuracao local.
 - Repouso apaga temporariamente o backlight e conserva o estado do aparelho.
 
 ## Telas mantidas
@@ -44,7 +44,9 @@ snapshot com o anterior e redesenha apenas os campos alterados.
 - Radio Web, com estacao, faixa, codec, bitrate, Wi-Fi e buffer.
 - Lista e edicao de alarmes.
 - Lista e edicao do chime.
-- Menu principal e configuracoes usando o mesmo renderizador de listas.
+- Menu principal, configuracoes e menu do Relogio com item selecionado ao
+  centro, anterior a esquerda e proximo a direita.
+- Listas paginadas com duas linhas completas por tela.
 - Mensagens, configuracao inicial de Wi-Fi, volume e alarme em execucao.
 
 Nao existem telas locais de ajustes FM, detalhes de rede Web, temas, brilho,
@@ -53,7 +55,8 @@ ordem de cores, atenuacao, ajuste de relogio ou diagnostico.
 ## Validacao no equipamento
 
 1. Confirmar tema laranja, ausencia de sobreposicao e atualizacao parcial.
-2. Percorrer as quatro entradas do menu principal com o encoder A.
+2. Percorrer as quatro entradas do menu principal e conferir a composicao
+   anterior/selecionado/proximo.
 3. No Relogio, clicar B para acessar Alarmes e Chime.
 4. No FM, girar B nos dois sentidos e confirmar busca por scanner.
 5. No Web, selecionar e reproduzir estacoes sem tela adicional de rede.

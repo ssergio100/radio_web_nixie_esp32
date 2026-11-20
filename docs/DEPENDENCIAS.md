@@ -8,8 +8,7 @@ O perfil de compilação fixa estas versões:
 | ESP32-audioI2S | 3.4.7 |
 | ArduinoJson | 7.4.3 |
 | WiFiManager | 2.0.17 |
-| Adafruit GFX Library | 1.12.6 |
-| Adafruit ST7735 and ST7789 Library | 1.11.0 |
+| GFX Library for Arduino | 1.6.9 |
 | Ai Esp32 Rotary Encoder | 1.7 |
 | DFRobotDFPlayerMini | 1.0.6 |
 
@@ -19,10 +18,10 @@ Ao compilar com `--profile esp32s3`, o Arduino CLI pode instalar os
 componentes ausentes. Use `scripts/compilar.sh` para um build rotineiro sem
 provisionamento automático.
 
-A PoC do TFT usa o controlador ST7789 com a biblioteca Adafruit 1.11.0. Essa
-foi a mesma familia de controlador e driver encontrada no ensaio funcional
-local `teste_menu_display`; a integracao ao projeto principal fica isolada por
-`RADIO_UI_TFT_POC`.
+A interface TFT usa o controlador NV3007 com a GFX Library for Arduino 1.6.9.
+A inicialização do módulo de 2,79 polegadas reutiliza os parâmetros validados
+em `examples/radio_nv3007_nixie`: painel 142×428, rotação 1, offsets
+12/0/14/0 e SPI a 20 MHz. A integração fica isolada por `RADIO_UI_TFT_POC`.
 
 A DFRobotDFPlayerMini foi acrescentada nesta etapa e ainda precisa da primeira
 compilação e validação no módulo físico. As demais versões já pertenciam à

@@ -2,8 +2,10 @@
 
 ## Estado desta etapa
 
-Estas telas são a etapa de desenho anterior à implementação. Nenhum arquivo do
-firmware foi alterado na branch `migracao_nv3007` para aplicar a migração.
+Estas telas formaram a etapa de desenho anterior à implementação e foram
+aprovadas na branch `migracao_nv3007`. A tela do relógio foi revisada para
+manter apenas o ícone, a hora e os detalhes do próximo alarme, sem o rótulo
+"Próximo alarme".
 
 Cada PNG individual tem exatamente `428 × 142 px`. As pranchas apenas ampliam
 essas imagens em escala inteira para facilitar a revisão.
@@ -92,9 +94,8 @@ As telas-base estão numeradas de `01_radio_fm.png` a
 menu principal, as duas posições de Configurações, as duas posições do menu
 do Relógio, editores, alarmes, chime, Wi-Fi, mensagens e sobreposições.
 
-## Ponto de aprovação
+## Validação restante
 
-A implementação do renderer NV3007 deve começar somente após a aprovação ou
-ajuste desta proposta. A validação final ainda deverá ser feita no display
-físico; imagens e compilação não substituem a conferência de brilho, ordem de
-cores, inversão e legibilidade no painel.
+A proposta foi aprovada e aplicada ao renderer NV3007. A validação final ainda
+deverá ser feita no display físico; imagens e compilação não substituem a
+conferência de brilho, ordem de cores, inversão e legibilidade no painel.

@@ -2,3133 +2,1919 @@
 
 #if RADIO_UI_TFT_POC
 
-#include <Adafruit_GFX.h>
-#include <Adafruit_ST7789.h>
-#include <SPI.h>
+#include <Arduino_GFX_Library.h>
+#include <cstring>
 
 #include "src/render/icones_bitmap.h"
-#include "src/render/splash_creeper.h"
 #include "src/render/ui_tft_fontes_aa.h"
 
 namespace {
 
-    constexpr int ALTURA_TOPO = 27;
-    constexpr int TOPO_RODAPE = 205;
-    constexpr int CABECALHO_FM_TITULO_X = 8;
-    constexpr int CABECALHO_FM_TITULO_LARGURA = 90;
-    constexpr int CABECALHO_FM_DIREITO_X = 106;
-    constexpr int CABECALHO_FM_DIREITO_LARGURA =
-        TFT_LARGURA - CABECALHO_FM_DIREITO_X - 8;
-    constexpr int WEB_CARTAO_X = 14;
-    constexpr int WEB_CARTAO_Y = 112;
-    constexpr int WEB_CARTAO_LARGURA = TFT_LARGURA - 28;
-    constexpr int WEB_CARTAO_ALTURA = 48;
-    constexpr int WEB_COLUNA_LARGURA = WEB_CARTAO_LARGURA / 3;
-    constexpr int WEB_BUFFER_X = 16;
-    constexpr int WEB_BUFFER_Y = 188;
-    constexpr int WEB_BUFFER_LARGURA = TFT_LARGURA - 32;
-    constexpr int WEB_BUFFER_ALTURA = 8;
-    constexpr int VOLUME_SOBREPOSTO_X = 92;
-    constexpr int VOLUME_SOBREPOSTO_Y = 56;
-    constexpr int VOLUME_SOBREPOSTO_LARGURA = 136;
-    constexpr int VOLUME_SOBREPOSTO_ALTURA = 108;
-    constexpr size_t QUANTIDADE_AMOSTRAS_LATENCIA = 64;
+constexpr int ALTURA_CABECALHO = 22;
+constexpr int TOPO_RODAPE = 122;
+constexpr int ALTURA_RODAPE = TFT_ALTURA - TOPO_RODAPE;
+constexpr int ALTURA_CONTEUDO = TOPO_RODAPE - ALTURA_CABECALHO;
+constexpr size_t MAXIMO_GLIFOS = 96;
 
-    Adafruit_ST7789 tft(
-        &SPI,
-        PIN_TFT_CS,
-        PIN_TFT_DC,
-        PIN_TFT_RST
-    );
+// Regioes exclusivas da tela FM. A fonte de frequencia declara 77 px de
+// linha, mas os glifos numericos visiveis cabem em 64 px. Essa altura preserva
+// a base arredondada dos digitos e deixa uma faixa independente para MHz.
+constexpr int FM_FREQUENCIA_X = 8;
+constexpr int FM_FREQUENCIA_Y = 27;
+constexpr int FM_FREQUENCIA_LARGURA = 213;
+constexpr int FM_FREQUENCIA_ALTURA = 64;
+constexpr int FM_MODO_Y = 94;
+constexpr int FM_MODO_ALTURA = 17;
+constexpr int FM_COLUNA_DIREITA_X = 240;
+constexpr int FM_COLUNA_DIREITA_LARGURA = 176;
+constexpr int FM_SINAL_Y = 88;
+constexpr int FM_SINAL_ALTURA = 17;
+constexpr size_t QUANTIDADE_AMOSTRAS_LATENCIA = 64;
 
-    bool disponivel = false;
-    bool possuiEstadoAnterior = false;
-    bool tftLigadoAplicado = true;
-    bool coresInvertidasAplicadas = TFT_CORES_INVERTIDAS;
-    bool pwmBacklightDisponivel = false;
-    uint8_t brilhoTftAplicado = BRILHO_TFT_PADRAO_PERCENTUAL;
-    PaletaUiTft paletaAtual = PALETA_UI_TFT_LARANJA;
-    EstadoUiTftPoc estadoAnterior;
-    MetricasUiTftPoc metricas;
-    uint64_t somaDuracoesUs = 0;
-    uint32_t ultimaSequenciaBuscandoMedida = 0;
-    uint32_t ultimaSequenciaResultadoMedida = 0;
-    uint32_t ultimaSequenciaAlarmesMedida = 0;
+Arduino_DataBus* barramentoTft = new Arduino_ESP32SPI(
+    PIN_TFT_DC,
+    PIN_TFT_CS,
+    PIN_TFT_SCK,
+    PIN_TFT_MOSI,
+    GFX_NOT_DEFINED,
+    FSPI,
+    true
+);
 
-    struct HistoricoLatencia {
-        uint32_t valores[QUANTIDADE_AMOSTRAS_LATENCIA] = {};
-        size_t quantidade = 0;
-        size_t proxima = 0;
-    };
+Arduino_NV3007 tft(
+    barramentoTft,
+    PIN_TFT_RST,
+    1,
+    false,
+    142,
+    428,
+    12,
+    0,
+    14,
+    0,
+    nv3007_279_init_operations,
+    sizeof(nv3007_279_init_operations)
+);
 
-    HistoricoLatencia historicoBuscando;
-    HistoricoLatencia historicoResultado;
-    HistoricoLatencia historicoAlarmes;
+bool disponivel = false;
+bool possuiEstadoAnterior = false;
+bool tftLigadoAplicado = true;
+bool coresInvertidasAplicadas = TFT_CORES_INVERTIDAS;
+bool pwmBacklightDisponivel = false;
+uint8_t brilhoTftAplicado = BRILHO_TFT_PADRAO_PERCENTUAL;
+PaletaUiTft paletaAtual = PALETA_UI_TFT_LARANJA;
+EstadoUiTftPoc estadoAnterior;
+MetricasUiTftPoc metricas;
+uint64_t somaDuracoesUs = 0;
+uint16_t linhaCampo[TFT_LARGURA];
+uint32_t ultimaSequenciaBuscandoMedida = 0;
+uint32_t ultimaSequenciaResultadoMedida = 0;
+uint32_t ultimaSequenciaAlarmesMedida = 0;
 
-    constexpr uint32_t DUTY_MAXIMO_TFT_BL =
+struct HistoricoLatencia {
+    uint32_t valores[QUANTIDADE_AMOSTRAS_LATENCIA] = {};
+    size_t quantidade = 0;
+    size_t proxima = 0;
+};
+
+HistoricoLatencia historicoBuscando;
+HistoricoLatencia historicoResultado;
+HistoricoLatencia historicoAlarmes;
+
+struct GlifoPosicionado {
+    GlifoFonteAa glifo;
+    int16_t x;
+    int16_t y;
+};
+
+GlifoPosicionado glifosCampo[MAXIMO_GLIFOS];
+
+uint32_t converterBrilhoParaDuty(uint8_t percentual) {
+    constexpr uint32_t DUTY_MAXIMO =
         (uint32_t{1} << RESOLUCAO_PWM_TFT_BL_BITS) - 1U;
+    const uint32_t duty =
+        (static_cast<uint32_t>(percentual) * DUTY_MAXIMO + 50U) / 100U;
+    return TFT_BL_ATIVO_EM_HIGH ? duty : DUTY_MAXIMO - duty;
+}
 
-    uint32_t converterBrilhoTftParaDuty(uint8_t percentual) {
-        const uint32_t duty =
-            (static_cast<uint32_t>(percentual) * DUTY_MAXIMO_TFT_BL + 50U) /
-            100U;
-        return TFT_BL_ATIVO_EM_HIGH
-            ? duty
-            : DUTY_MAXIMO_TFT_BL - duty;
-    }
-
-    void aplicarBacklightTft(uint8_t percentual, bool ligado) {
-        const uint8_t brilhoEfetivo = ligado
-            ? constrain(
-                percentual,
-                BRILHO_TFT_MINIMO_PERCENTUAL,
-                BRILHO_TFT_MAXIMO_PERCENTUAL
-            )
-            : 0;
-
-        if (pwmBacklightDisponivel) {
-            ledcWrite(
-                PIN_TFT_BL,
-                converterBrilhoTftParaDuty(brilhoEfetivo)
-            );
-            return;
-        }
-
-        const bool nivelAtivo = brilhoEfetivo > 0;
+void aplicarBacklight(uint8_t percentual, bool ligado) {
+    const uint8_t brilho = ligado
+        ? constrain(
+            percentual,
+            BRILHO_TFT_MINIMO_PERCENTUAL,
+            BRILHO_TFT_MAXIMO_PERCENTUAL
+        )
+        : 0;
+    if (pwmBacklightDisponivel) {
+        ledcWrite(PIN_TFT_BL, converterBrilhoParaDuty(brilho));
+    } else {
+        const bool ativo = brilho > 0;
         digitalWrite(
             PIN_TFT_BL,
-            nivelAtivo == TFT_BL_ATIVO_EM_HIGH ? HIGH : LOW
+            ativo == TFT_BL_ATIVO_EM_HIGH ? HIGH : LOW
         );
     }
+}
 
-    void iniciarBacklightTft() {
-        pinMode(PIN_TFT_BL, OUTPUT);
-        digitalWrite(PIN_TFT_BL, TFT_BL_ATIVO_EM_HIGH ? LOW : HIGH);
-        pwmBacklightDisponivel = ledcAttach(
-            PIN_TFT_BL,
-            FREQUENCIA_PWM_TFT_BL_HZ,
-            RESOLUCAO_PWM_TFT_BL_BITS
-        );
-        aplicarBacklightTft(BRILHO_TFT_PADRAO_PERCENTUAL, true);
+void iniciarBacklight() {
+    pinMode(PIN_TFT_BL, OUTPUT);
+    digitalWrite(PIN_TFT_BL, TFT_BL_ATIVO_EM_HIGH ? LOW : HIGH);
+    pwmBacklightDisponivel = ledcAttach(
+        PIN_TFT_BL,
+        FREQUENCIA_PWM_TFT_BL_HZ,
+        RESOLUCAO_PWM_TFT_BL_BITS
+    );
+    aplicarBacklight(BRILHO_TFT_PADRAO_PERCENTUAL, true);
+}
 
-        Serial.printf(
-            "TFT backlight: GPIO%d, %s, %lu Hz/%u bits.\n",
-            PIN_TFT_BL,
-            pwmBacklightDisponivel ? "PWM ativo" : "somente liga/desliga",
-            static_cast<unsigned long>(FREQUENCIA_PWM_TFT_BL_HZ),
-            static_cast<unsigned>(RESOLUCAO_PWM_TFT_BL_BITS)
+uint32_t calcularPercentil95(const HistoricoLatencia& historico) {
+    if (historico.quantidade == 0) {
+        return 0;
+    }
+    uint32_t ordenadas[QUANTIDADE_AMOSTRAS_LATENCIA];
+    for (size_t indice = 0; indice < historico.quantidade; ++indice) {
+        ordenadas[indice] = historico.valores[indice];
+    }
+    for (size_t indice = 1; indice < historico.quantidade; ++indice) {
+        const uint32_t valor = ordenadas[indice];
+        size_t posicao = indice;
+        while (posicao > 0 && ordenadas[posicao - 1] > valor) {
+            ordenadas[posicao] = ordenadas[posicao - 1];
+            --posicao;
+        }
+        ordenadas[posicao] = valor;
+    }
+    const size_t ordem = (historico.quantidade * 95 + 99) / 100;
+    return ordenadas[ordem - 1];
+}
+
+void registrarAmostraLatencia(
+    HistoricoLatencia& historico,
+    uint32_t valorUs,
+    uint32_t& ultimaUs,
+    uint32_t& maximaUs,
+    uint32_t& percentil95Us,
+    uint32_t& quantidadeTotal
+) {
+    historico.valores[historico.proxima] = valorUs;
+    historico.proxima =
+        (historico.proxima + 1) % QUANTIDADE_AMOSTRAS_LATENCIA;
+    if (historico.quantidade < QUANTIDADE_AMOSTRAS_LATENCIA) {
+        ++historico.quantidade;
+    }
+    ultimaUs = valorUs;
+    maximaUs = max(maximaUs, valorUs);
+    ++quantidadeTotal;
+    percentil95Us = calcularPercentil95(historico);
+}
+
+const GlifoFonteAa* localizarGlifo(
+    const FonteAa& fonte,
+    uint16_t codigo,
+    GlifoFonteAa& destino
+) {
+    for (uint16_t indice = 0; indice < fonte.quantidadeGlifos; ++indice) {
+        memcpy_P(&destino, fonte.glifos + indice, sizeof(destino));
+        if (destino.codigo == codigo) {
+            return fonte.glifos + indice;
+        }
+    }
+    return codigo == '?' ? nullptr : localizarGlifo(fonte, '?', destino);
+}
+
+uint16_t proximoCodigoUtf8(const char*& texto) {
+    const uint8_t primeiro = static_cast<uint8_t>(*texto++);
+    if (primeiro < 0x80) {
+        return primeiro;
+    }
+    if ((primeiro & 0xE0) == 0xC0 && *texto != '\0') {
+        const uint8_t segundo = static_cast<uint8_t>(*texto++);
+        return static_cast<uint16_t>(
+            ((primeiro & 0x1F) << 6) | (segundo & 0x3F)
         );
     }
+    while ((*texto & 0xC0) == 0x80) {
+        ++texto;
+    }
+    return '?';
+}
 
-    struct GlifoPosicionado {
+uint16_t misturarCor(uint16_t fundo, uint16_t frente, uint8_t alfa4) {
+    const uint8_t fundoR = (fundo >> 11) & 0x1F;
+    const uint8_t fundoG = (fundo >> 5) & 0x3F;
+    const uint8_t fundoB = fundo & 0x1F;
+    const uint8_t frenteR = (frente >> 11) & 0x1F;
+    const uint8_t frenteG = (frente >> 5) & 0x3F;
+    const uint8_t frenteB = frente & 0x1F;
+    const uint8_t r =
+        (fundoR * (15 - alfa4) + frenteR * alfa4 + 7) / 15;
+    const uint8_t g =
+        (fundoG * (15 - alfa4) + frenteG * alfa4 + 7) / 15;
+    const uint8_t b =
+        (fundoB * (15 - alfa4) + frenteB * alfa4 + 7) / 15;
+    return static_cast<uint16_t>((r << 11) | (g << 5) | b);
+}
+
+uint16_t larguraTexto(
+    const char* texto,
+    const FonteAa& fonte,
+    int ajusteAvanco = 0
+) {
+    uint16_t largura = 0;
+    const char* cursor = texto;
+    while (*cursor != '\0') {
         GlifoFonteAa glifo;
-        int16_t x;
-        int16_t y;
-    };
-
-    constexpr size_t MAXIMO_GLIFOS_CAMPO = 96;
-    GlifoPosicionado glifosCampo[MAXIMO_GLIFOS_CAMPO];
-    uint16_t linhaCampo[TFT_LARGURA];
-
-    static_assert(
-        SPLASH_CREEPER_W == TFT_LARGURA &&
-        SPLASH_CREEPER_H == TFT_ALTURA,
-        "A splash deve ocupar exatamente os 320x240 pixels do TFT."
-    );
-    static_assert(
-        sizeof(SPLASH_CREEPER) / sizeof(SPLASH_CREEPER[0]) ==
-            SPLASH_CREEPER_W * SPLASH_CREEPER_H,
-        "Quantidade de pixels invalida na splash."
-    );
-
-    void desenharSplashCreeper() {
-        tft.startWrite();
-        tft.setAddrWindow(
-            0,
-            0,
-            SPLASH_CREEPER_W,
-            SPLASH_CREEPER_H
-        );
-
-        for (uint16_t y = 0; y < SPLASH_CREEPER_H; y++) {
-            const size_t inicioLinha =
-                static_cast<size_t>(y) * SPLASH_CREEPER_W;
-            for (uint16_t x = 0; x < SPLASH_CREEPER_W; x++) {
-                linhaCampo[x] = pgm_read_word(
-                    &SPLASH_CREEPER[inicioLinha + x]
-                );
-            }
-            tft.writePixels(
-                linhaCampo,
-                SPLASH_CREEPER_W,
-                true
-            );
+        const uint16_t codigo = proximoCodigoUtf8(cursor);
+        if (localizarGlifo(fonte, codigo, glifo) != nullptr) {
+            largura += max(1, glifo.avanco + ajusteAvanco);
         }
-
-        tft.endWrite();
     }
+    return largura;
+}
 
-    uint32_t calcularPercentil95(const HistoricoLatencia& historico) {
-        if (historico.quantidade == 0) {
-            return 0;
+struct CaixaTextoVisivel {
+    int esquerda = 0;
+    int topo = 0;
+    int direita = 0;
+    int base = 0;
+    bool valida = false;
+};
+
+CaixaTextoVisivel medirTextoVisivel(
+    const char* texto,
+    const FonteAa& fonte,
+    int ajusteAvanco = 0
+) {
+    CaixaTextoVisivel caixa;
+    int cursorX = 0;
+    const char* cursor = texto;
+    while (*cursor != '\0') {
+        GlifoFonteAa glifo;
+        const uint16_t codigo = proximoCodigoUtf8(cursor);
+        if (localizarGlifo(fonte, codigo, glifo) == nullptr) {
+            continue;
         }
-
-        uint32_t ordenadas[QUANTIDADE_AMOSTRAS_LATENCIA];
-        for (size_t i = 0; i < historico.quantidade; i++) {
-            ordenadas[i] = historico.valores[i];
-        }
-
-        for (size_t i = 1; i < historico.quantidade; i++) {
-            uint32_t valor = ordenadas[i];
-            size_t posicao = i;
-            while (posicao > 0 && ordenadas[posicao - 1] > valor) {
-                ordenadas[posicao] = ordenadas[posicao - 1];
-                --posicao;
-            }
-            ordenadas[posicao] = valor;
-        }
-
-        size_t ordem =
-            (historico.quantidade * 95 + 99) / 100;
-        return ordenadas[ordem - 1];
-    }
-
-    void registrarAmostraLatencia(
-        HistoricoLatencia& historico,
-        uint32_t valorUs,
-        uint32_t& ultimaUs,
-        uint32_t& maximaUs,
-        uint32_t& percentil95Us,
-        uint32_t& quantidadeTotal
-    ) {
-        historico.valores[historico.proxima] = valorUs;
-        historico.proxima =
-            (historico.proxima + 1) % QUANTIDADE_AMOSTRAS_LATENCIA;
-        if (historico.quantidade < QUANTIDADE_AMOSTRAS_LATENCIA) {
-            ++historico.quantidade;
-        }
-
-        ultimaUs = valorUs;
-        if (valorUs > maximaUs) {
-            maximaUs = valorUs;
-        }
-        ++quantidadeTotal;
-        percentil95Us = calcularPercentil95(historico);
-    }
-
-    const GlifoFonteAa* localizarGlifo(
-        const FonteAa& fonte,
-        uint16_t codigo,
-        GlifoFonteAa& destino
-    ) {
-        for (uint16_t indice = 0; indice < fonte.quantidadeGlifos; indice++) {
-            memcpy_P(
-                &destino,
-                fonte.glifos + indice,
-                sizeof(destino)
-            );
-
-            if (destino.codigo == codigo) {
-                return fonte.glifos + indice;
+        if (glifo.largura > 0 && glifo.altura > 0) {
+            const int esquerda = cursorX + glifo.deslocamentoX;
+            const int direita = esquerda + glifo.largura;
+            const int topo = glifo.deslocamentoY;
+            const int base = topo + glifo.altura;
+            if (!caixa.valida) {
+                caixa = {esquerda, topo, direita, base, true};
+            } else {
+                caixa.esquerda = min(caixa.esquerda, esquerda);
+                caixa.topo = min(caixa.topo, topo);
+                caixa.direita = max(caixa.direita, direita);
+                caixa.base = max(caixa.base, base);
             }
         }
-
-        if (codigo != '?') {
-            return localizarGlifo(fonte, '?', destino);
-        }
-
-        return nullptr;
+        cursorX += max(1, glifo.avanco + ajusteAvanco);
     }
+    return caixa;
+}
 
-    uint16_t proximoCodigoUtf8(const char*& texto) {
-        uint8_t primeiro = static_cast<uint8_t>(*texto++);
+bool textoVisivelCabe(
+    const char* texto,
+    const FonteAa& fonte,
+    int largura,
+    int altura
+) {
+    const CaixaTextoVisivel caixa = medirTextoVisivel(texto, fonte);
+    return
+        caixa.valida &&
+        caixa.direita - caixa.esquerda <= largura &&
+        caixa.base - caixa.topo <= altura;
+}
 
-        if (primeiro < 0x80) {
-            return primeiro;
-        }
-
-        if ((primeiro & 0xE0) == 0xC0 && *texto != '\0') {
-            uint8_t segundo = static_cast<uint8_t>(*texto++);
-            return static_cast<uint16_t>(
-                ((primeiro & 0x1F) << 6) |
-                (segundo & 0x3F)
-            );
-        }
-
-        // O conjunto da PoC cobre Latin-1; caracteres fora dele usam '?'.
-        while ((*texto & 0xC0) == 0x80) {
-            texto++;
-        }
-        return '?';
+const FonteAa& maiorFonteVisivel(
+    const char* texto,
+    int largura,
+    int altura,
+    bool numerica = false
+) {
+    if (numerica && textoVisivelCabe(texto, FONTE_AA_RELOGIO, largura, altura)) {
+        return FONTE_AA_RELOGIO;
     }
+    if (numerica && textoVisivelCabe(texto, FONTE_AA_FREQUENCIA, largura, altura)) {
+        return FONTE_AA_FREQUENCIA;
+    }
+    if (textoVisivelCabe(texto, FONTE_AA_VALOR, largura, altura)) {
+        return FONTE_AA_VALOR;
+    }
+    if (textoVisivelCabe(texto, FONTE_AA_DESTAQUE, largura, altura)) {
+        return FONTE_AA_DESTAQUE;
+    }
+    if (textoVisivelCabe(texto, FONTE_AA_NORMAL, largura, altura)) {
+        return FONTE_AA_NORMAL;
+    }
+    return FONTE_AA_PEQUENA;
+}
 
-    uint16_t misturarCor(
-        uint16_t fundo,
-        uint16_t frente,
-        uint8_t alfa4
+const FonteAa& fonteQueCabe(
+    const char* texto,
+    int largura,
+    int altura,
+    bool permitirValor = false
+) {
+    if (
+        permitirValor &&
+        FONTE_AA_VALOR.ascendente + FONTE_AA_VALOR.descendente <= altura &&
+        larguraTexto(texto, FONTE_AA_VALOR) <= largura
     ) {
-        uint8_t fundoR = (fundo >> 11) & 0x1F;
-        uint8_t fundoG = (fundo >> 5) & 0x3F;
-        uint8_t fundoB = fundo & 0x1F;
-        uint8_t frenteR = (frente >> 11) & 0x1F;
-        uint8_t frenteG = (frente >> 5) & 0x3F;
-        uint8_t frenteB = frente & 0x1F;
+        return FONTE_AA_VALOR;
+    }
+    if (
+        FONTE_AA_DESTAQUE.ascendente + FONTE_AA_DESTAQUE.descendente <= altura &&
+        larguraTexto(texto, FONTE_AA_DESTAQUE) <= largura
+    ) {
+        return FONTE_AA_DESTAQUE;
+    }
+    if (
+        FONTE_AA_NORMAL.ascendente + FONTE_AA_NORMAL.descendente <= altura &&
+        larguraTexto(texto, FONTE_AA_NORMAL) <= largura
+    ) {
+        return FONTE_AA_NORMAL;
+    }
+    return FONTE_AA_PEQUENA;
+}
 
-        uint8_t r = (fundoR * (15 - alfa4) + frenteR * alfa4 + 7) / 15;
-        uint8_t g = (fundoG * (15 - alfa4) + frenteG * alfa4 + 7) / 15;
-        uint8_t b = (fundoB * (15 - alfa4) + frenteB * alfa4 + 7) / 15;
-        return static_cast<uint16_t>((r << 11) | (g << 5) | b);
+void desenharTexto(
+    const char* texto,
+    int x,
+    int y,
+    int largura,
+    int altura,
+    const FonteAa& fonte,
+    uint16_t cor,
+    uint16_t fundo,
+    bool centralizar = false,
+    bool alinharDireita = false,
+    int ajusteAvanco = 0,
+    int deslocamentoVertical = 0,
+    int deslocamentoHorizontal = 0
+) {
+    if (largura <= 0 || altura <= 0 || largura > TFT_LARGURA) {
+        return;
     }
 
-    uint16_t larguraTexto(
-        const char* texto,
-        const FonteAa& fonte,
-        int ajusteAvanco = 0
-    ) {
-        uint16_t largura = 0;
-        const char* cursor = texto;
+    int cursorX = x + deslocamentoHorizontal;
+    const int medida = larguraTexto(texto, fonte, ajusteAvanco);
+    if (centralizar) {
+        cursorX += max(0, (largura - medida) / 2);
+    } else if (alinharDireita) {
+        cursorX += max(0, largura - medida);
+    }
 
-        while (*cursor != '\0') {
-            GlifoFonteAa glifo;
-            uint16_t codigo = proximoCodigoUtf8(cursor);
-            if (localizarGlifo(fonte, codigo, glifo) != nullptr) {
-                largura += max(1, glifo.avanco + ajusteAvanco);
-            }
+    const int alturaLinha = fonte.ascendente + fonte.descendente;
+    const int linhaBase =
+        y + max(0, (altura - alturaLinha) / 2) + fonte.ascendente +
+        deslocamentoVertical;
+    const char* cursor = texto;
+    size_t quantidade = 0;
+    uint16_t paletaAlfa[16];
+    for (uint8_t alfa = 0; alfa < 16; ++alfa) {
+        paletaAlfa[alfa] = misturarCor(fundo, cor, alfa);
+    }
+
+    while (*cursor != '\0' && quantidade < MAXIMO_GLIFOS) {
+        GlifoFonteAa glifo;
+        const uint16_t codigo = proximoCodigoUtf8(cursor);
+        if (localizarGlifo(fonte, codigo, glifo) == nullptr) {
+            continue;
         }
-
-        return largura;
+        const int avanco = max(1, glifo.avanco + ajusteAvanco);
+        if (cursorX + avanco > x + largura) {
+            break;
+        }
+        glifosCampo[quantidade++] = {
+            glifo,
+            static_cast<int16_t>(cursorX + glifo.deslocamentoX),
+            static_cast<int16_t>(linhaBase + glifo.deslocamentoY)
+        };
+        cursorX += avanco;
     }
 
-    struct CaixaTextoVisivel {
-        int esquerda = 0;
-        int topo = 0;
-        int direita = 0;
-        int base = 0;
-        bool valida = false;
-    };
-
-    CaixaTextoVisivel medirTextoVisivel(
-        const char* texto,
-        const FonteAa& fonte,
-        int ajusteAvanco = 0
-    ) {
-        CaixaTextoVisivel caixa;
-        int cursorX = 0;
-        const char* cursor = texto;
-
-        while (*cursor != '\0') {
-            GlifoFonteAa glifo;
-            uint16_t codigo = proximoCodigoUtf8(cursor);
-            if (localizarGlifo(fonte, codigo, glifo) == nullptr) {
+    tft.startWrite();
+    // Arduino_TFT::setAddrWindow() abre e fecha sua propria transacao. Como
+    // os pixels das linhas sao enviados dentro da mesma transacao, usamos a
+    // variante writeAddrWindow() depois de startWrite(). A combinacao antiga
+    // encerrava o SPI antes de writePixels() e deixava o NV3007 sem imagem.
+    tft.writeAddrWindow(x, y, largura, altura);
+    for (int linha = 0; linha < altura; ++linha) {
+        for (int coluna = 0; coluna < largura; ++coluna) {
+            linhaCampo[coluna] = fundo;
+        }
+        const int yAbsoluto = y + linha;
+        for (size_t indice = 0; indice < quantidade; ++indice) {
+            const GlifoPosicionado& posicionado = glifosCampo[indice];
+            const GlifoFonteAa& glifo = posicionado.glifo;
+            const int linhaGlifo = yAbsoluto - posicionado.y;
+            if (linhaGlifo < 0 || linhaGlifo >= glifo.altura) {
                 continue;
             }
-            if (glifo.largura > 0 && glifo.altura > 0) {
-                int esquerda = cursorX + glifo.deslocamentoX;
-                int direita = esquerda + glifo.largura;
-                int topo = glifo.deslocamentoY;
-                int base = topo + glifo.altura;
-                if (!caixa.valida) {
-                    caixa.esquerda = esquerda;
-                    caixa.topo = topo;
-                    caixa.direita = direita;
-                    caixa.base = base;
-                    caixa.valida = true;
-                } else {
-                    caixa.esquerda = min(caixa.esquerda, esquerda);
-                    caixa.topo = min(caixa.topo, topo);
-                    caixa.direita = max(caixa.direita, direita);
-                    caixa.base = max(caixa.base, base);
-                }
-            }
-            cursorX += max(1, glifo.avanco + ajusteAvanco);
-        }
-        return caixa;
-    }
-
-    const FonteAa& maiorFonteTexto(
-        const char* texto,
-        int largura,
-        int altura
-    ) {
-        if (
-            FONTE_AA_DESTAQUE.ascendente +
-                FONTE_AA_DESTAQUE.descendente <= altura &&
-            larguraTexto(texto, FONTE_AA_DESTAQUE) <= largura
-        ) {
-            return FONTE_AA_DESTAQUE;
-        }
-        if (
-            FONTE_AA_NORMAL.ascendente +
-                FONTE_AA_NORMAL.descendente <= altura &&
-            larguraTexto(texto, FONTE_AA_NORMAL) <= largura
-        ) {
-            return FONTE_AA_NORMAL;
-        }
-        return FONTE_AA_PEQUENA;
-    }
-
-    const FonteAa& maiorFonteValorConfiguracao(
-        const char* texto,
-        int largura,
-        int altura
-    ) {
-        if (
-            FONTE_AA_VALOR.ascendente +
-                FONTE_AA_VALOR.descendente <= altura &&
-            larguraTexto(texto, FONTE_AA_VALOR) <= largura
-        ) {
-            return FONTE_AA_VALOR;
-        }
-        return maiorFonteTexto(texto, largura, altura);
-    }
-
-    void desenharTexto(
-        const char* texto,
-        int x,
-        int y,
-        int largura,
-        int altura,
-        const FonteAa& fonte,
-        uint16_t cor,
-        uint16_t fundo = paletaAtual.fundo,
-        bool centralizar = false,
-        bool alinharDireita = false,
-        int deslocamentoVertical = 0,
-        int deslocamentoHorizontal = 0,
-        int ajusteAvanco = 0
-    ) {
-        if (
-            largura <= 0 || altura <= 0 ||
-            largura > TFT_LARGURA
-        ) {
-            return;
-        }
-
-        int cursorX = x + deslocamentoHorizontal;
-        if (centralizar) {
-            int medida = larguraTexto(texto, fonte, ajusteAvanco);
-            cursorX = x + max(0, (largura - medida) / 2);
-        } else if (alinharDireita) {
-            int medida = larguraTexto(texto, fonte, ajusteAvanco);
-            cursorX = x + max(0, largura - medida);
-        }
-
-        int alturaLinha = fonte.ascendente + fonte.descendente;
-        int linhaBase =
-            y + max(0, (altura - alturaLinha) / 2) +
-            fonte.ascendente + deslocamentoVertical;
-        const char* cursor = texto;
-        size_t quantidadeGlifos = 0;
-        uint16_t paletaAlfa[16];
-
-        for (uint8_t alfa = 0; alfa < 16; alfa++) {
-            paletaAlfa[alfa] = misturarCor(fundo, cor, alfa);
-        }
-
-        while (
-            *cursor != '\0' &&
-            quantidadeGlifos < MAXIMO_GLIFOS_CAMPO
-        ) {
-            GlifoFonteAa glifo;
-            uint16_t codigo = proximoCodigoUtf8(cursor);
-            if (localizarGlifo(fonte, codigo, glifo) == nullptr) {
-                continue;
-            }
-            int avanco = max(1, glifo.avanco + ajusteAvanco);
-            if (cursorX + avanco > x + largura) {
-                break;
-            }
-
-            glifosCampo[quantidadeGlifos++] = {
-                glifo,
-                static_cast<int16_t>(cursorX + glifo.deslocamentoX),
-                static_cast<int16_t>(linhaBase + glifo.deslocamentoY)
-            };
-            cursorX += avanco;
-        }
-
-        // Um unico retangulo e uma unica transacao SPI por campo: a limpeza e
-        // os glifos antialiasing seguem juntos e nao duplicam pixels no fio.
-        tft.startWrite();
-        tft.setAddrWindow(x, y, largura, altura);
-
-        for (int linha = 0; linha < altura; linha++) {
-            for (int coluna = 0; coluna < largura; coluna++) {
-                linhaCampo[coluna] = fundo;
-            }
-
-            int yAbsoluto = y + linha;
-            for (size_t indice = 0; indice < quantidadeGlifos; indice++) {
-                const GlifoPosicionado& posicionado = glifosCampo[indice];
-                const GlifoFonteAa& glifo = posicionado.glifo;
-                int linhaGlifo = yAbsoluto - posicionado.y;
-
-                if (linhaGlifo < 0 || linhaGlifo >= glifo.altura) {
+            for (int coluna = 0; coluna < glifo.largura; ++coluna) {
+                const int destino = posicionado.x - x + coluna;
+                if (destino < 0 || destino >= largura) {
                     continue;
                 }
-
-                for (int coluna = 0; coluna < glifo.largura; coluna++) {
-                    int colunaDestino = posicionado.x - x + coluna;
-                    if (colunaDestino < 0 || colunaDestino >= largura) {
-                        continue;
-                    }
-
-                    uint32_t pixel =
-                        static_cast<uint32_t>(linhaGlifo) * glifo.largura +
-                        coluna;
-                    uint8_t empacotado = pgm_read_byte(
-                        fonte.bitmap + glifo.offset + pixel / 2
-                    );
-                    uint8_t alfa = (pixel & 1)
-                        ? empacotado & 0x0F
-                        : empacotado >> 4;
-                    linhaCampo[colunaDestino] = paletaAlfa[alfa];
-                }
-            }
-
-            tft.writePixels(linhaCampo, largura, true);
-        }
-
-        tft.endWrite();
-    }
-
-    void desenharTextoVisivel(
-        const char* texto,
-        int x,
-        int y,
-        int largura,
-        int altura,
-        const FonteAa& fonte,
-        uint16_t cor,
-        uint16_t fundo,
-        bool centralizar = false,
-        bool alinharDireita = false,
-        int ajusteAvanco = 0
-    ) {
-        CaixaTextoVisivel caixa = medirTextoVisivel(
-            texto,
-            fonte,
-            ajusteAvanco
-        );
-        if (!caixa.valida) {
-            tft.fillRect(x, y, largura, altura, fundo);
-            return;
-        }
-
-        int larguraVisivel = caixa.direita - caixa.esquerda;
-        int esquerdaVisivel = x;
-        if (centralizar) {
-            esquerdaVisivel = x + max(0, (largura - larguraVisivel) / 2);
-        } else if (alinharDireita) {
-            esquerdaVisivel = x + max(0, largura - larguraVisivel);
-        }
-
-        int alturaLinha = fonte.ascendente + fonte.descendente;
-        int basePadrao =
-            max(0, (altura - alturaLinha) / 2) + fonte.ascendente;
-        int deslocamentoVertical = -caixa.topo - basePadrao;
-        int deslocamentoHorizontal =
-            esquerdaVisivel - x - caixa.esquerda;
-
-        desenharTexto(
-            texto,
-            x,
-            y,
-            largura,
-            altura,
-            fonte,
-            cor,
-            fundo,
-            false,
-            false,
-            deslocamentoVertical,
-            deslocamentoHorizontal,
-            ajusteAvanco
-        );
-    }
-
-    void desenharIconeAlpha4(
-        const uint8_t* bitmap,
-        int largura,
-        int altura,
-        int x,
-        int y,
-        uint16_t cor,
-        uint16_t fundo
-    ) {
-        const int bytesPorLinha = (largura + 1) / 2;
-        uint16_t paletaAlfa[16];
-        for (uint8_t alfa = 0; alfa < 16; alfa++) {
-            paletaAlfa[alfa] = misturarCor(fundo, cor, alfa);
-        }
-
-        tft.startWrite();
-        tft.setAddrWindow(x, y, largura, altura);
-        for (int linha = 0; linha < altura; linha++) {
-            for (int coluna = 0; coluna < largura; coluna++) {
-                const int indice =
-                    linha * bytesPorLinha + coluna / 2;
-                const uint8_t empacotado = pgm_read_byte(bitmap + indice);
-                const uint8_t alfa = (coluna & 1)
-                    ? empacotado & 0x0F
-                    : empacotado >> 4;
-                linhaCampo[coluna] = paletaAlfa[alfa];
-            }
-            tft.writePixels(linhaCampo, largura, true);
-        }
-        tft.endWrite();
-    }
-
-    void desenharAvaliacaoEstrelas(
-        int x,
-        int y,
-        int largura,
-        int altura,
-        uint8_t estrelas
-    ) {
-        constexpr uint8_t QUANTIDADE_ESTRELAS = 5;
-        constexpr int LARGURA_AVALIACAO =
-            QUANTIDADE_ESTRELAS * ICON_STAR_W +
-            (QUANTIDADE_ESTRELAS - 1) * ICON_STAR_GAP;
-        const int inicioX = x + (largura - LARGURA_AVALIACAO) / 2;
-        const int inicioY = y + (altura - ICON_STAR_H) / 2;
-        const uint8_t preenchidas = estrelas > 5 ? 5 : estrelas;
-
-        tft.fillRect(x, y, largura, altura, paletaAtual.fundo);
-        for (
-            uint8_t indice = 0;
-            indice < QUANTIDADE_ESTRELAS;
-            indice++
-        ) {
-            const bool preenchida = indice < preenchidas;
-            desenharIconeAlpha4(
-                preenchida
-                    ? ICON_STAR_FILLED_A4
-                    : ICON_STAR_OUTLINE_A4,
-                ICON_STAR_W,
-                ICON_STAR_H,
-                inicioX + indice * (ICON_STAR_W + ICON_STAR_GAP),
-                inicioY,
-                preenchida
-                    ? paletaAtual.primaria
-                    : paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-        }
-    }
-
-    uint8_t coberturaRetanguloArredondado(
-        int coluna,
-        int linha,
-        int largura,
-        int altura,
-        int raio
-    ) {
-        if (
-            coluna < 0 || linha < 0 ||
-            coluna >= largura || linha >= altura
-        ) {
-            return 0;
-        }
-
-        int raioLimitado = min(raio, min(largura, altura) / 2);
-        if (raioLimitado <= 0) {
-            return 15;
-        }
-
-        bool colunaNoCanto =
-            coluna < raioLimitado ||
-            coluna >= largura - raioLimitado;
-        bool linhaNoCanto =
-            linha < raioLimitado ||
-            linha >= altura - raioLimitado;
-        if (!colunaNoCanto || !linhaNoCanto) {
-            return 15;
-        }
-
-        // Quatro amostras por eixo. As coordenadas ímpares representam o
-        // centro de cada subpixel em uma grade com oito unidades por pixel.
-        int centroX8 = coluna < raioLimitado
-            ? raioLimitado * 8
-            : (largura - raioLimitado) * 8;
-        int centroY8 = linha < raioLimitado
-            ? raioLimitado * 8
-            : (altura - raioLimitado) * 8;
-        int raio8 = raioLimitado * 8;
-        int raioQuadrado = raio8 * raio8;
-        uint8_t amostrasInternas = 0;
-
-        for (int amostraY = 1; amostraY < 8; amostraY += 2) {
-            int distanciaY = linha * 8 + amostraY - centroY8;
-            for (int amostraX = 1; amostraX < 8; amostraX += 2) {
-                int distanciaX = coluna * 8 + amostraX - centroX8;
-                if (
-                    distanciaX * distanciaX +
-                    distanciaY * distanciaY <= raioQuadrado
-                ) {
-                    amostrasInternas++;
-                }
-            }
-        }
-
-        return static_cast<uint8_t>(
-            (amostrasInternas * 15U + 8U) / 16U
-        );
-    }
-
-    // Cartão e borda são compostos em uma única transferência. Apenas os
-    // cantos usam superamostragem; as regiões retas têm cobertura integral.
-    void desenharCartao(
-        int x,
-        int y,
-        int largura,
-        int altura,
-        int raio,
-        uint16_t corBorda,
-        uint16_t corInterior,
-        int espessura = 1,
-        uint16_t corExterior = paletaAtual.fundo
-    ) {
-        if (
-            largura <= 0 || altura <= 0 ||
-            largura > TFT_LARGURA
-        ) {
-            return;
-        }
-
-        int raioExterno = max(
-            0,
-            min(raio, min(largura, altura) / 2)
-        );
-        int borda = max(1, espessura);
-        int larguraInterior = largura - borda * 2;
-        int alturaInterior = altura - borda * 2;
-        int raioInterior = max(0, raioExterno - borda);
-
-        tft.startWrite();
-        tft.setAddrWindow(x, y, largura, altura);
-
-        for (int linha = 0; linha < altura; linha++) {
-            for (int coluna = 0; coluna < largura; coluna++) {
-                uint8_t coberturaExterna =
-                    coberturaRetanguloArredondado(
-                        coluna,
-                        linha,
-                        largura,
-                        altura,
-                        raioExterno
-                    );
-                uint16_t corPixel = misturarCor(
-                    corExterior,
-                    corBorda,
-                    coberturaExterna
+                const uint32_t pixel =
+                    static_cast<uint32_t>(linhaGlifo) * glifo.largura + coluna;
+                const uint8_t empacotado = pgm_read_byte(
+                    fonte.bitmap + glifo.offset + pixel / 2
                 );
-
-                if (larguraInterior > 0 && alturaInterior > 0) {
-                    uint8_t coberturaInterna =
-                        coberturaRetanguloArredondado(
-                            coluna - borda,
-                            linha - borda,
-                            larguraInterior,
-                            alturaInterior,
-                            raioInterior
-                        );
-                    if (coberturaInterna > 0) {
-                        corPixel = misturarCor(
-                            corPixel,
-                            corInterior,
-                            coberturaInterna
-                        );
-                    }
-                }
-
-                linhaCampo[coluna] = corPixel;
+                const uint8_t alfa =
+                    (pixel & 1) ? (empacotado & 0x0F) : (empacotado >> 4);
+                linhaCampo[destino] = paletaAlfa[alfa];
             }
-
-            tft.writePixels(linhaCampo, largura, true);
         }
+        tft.writePixels(linhaCampo, largura);
+    }
+    tft.endWrite();
+}
 
-        tft.endWrite();
+void desenharTextoVisivel(
+    const char* texto,
+    int x,
+    int y,
+    int largura,
+    int altura,
+    const FonteAa& fonte,
+    uint16_t cor,
+    uint16_t fundo,
+    bool centralizar = false,
+    bool alinharDireita = false
+) {
+    const CaixaTextoVisivel caixa = medirTextoVisivel(texto, fonte);
+    if (!caixa.valida) {
+        tft.fillRect(x, y, largura, altura, fundo);
+        return;
     }
 
-    const char* textoOuTraco(const char* texto) {
-        return texto[0] == '\0' ? "-" : texto;
+    const int larguraVisivel = caixa.direita - caixa.esquerda;
+    const int alturaVisivel = caixa.base - caixa.topo;
+    int esquerdaVisivel = x;
+    if (centralizar) {
+        esquerdaVisivel = x + max(0, (largura - larguraVisivel) / 2);
+    } else if (alinharDireita) {
+        esquerdaVisivel = x + max(0, largura - larguraVisivel);
+    }
+    const int topoVisivel = y + max(0, (altura - alturaVisivel) / 2);
+    const int alturaLinha = fonte.ascendente + fonte.descendente;
+    const int basePadrao =
+        max(0, (altura - alturaLinha) / 2) + fonte.ascendente;
+
+    desenharTexto(
+        texto,
+        x,
+        y,
+        largura,
+        altura,
+        fonte,
+        cor,
+        fundo,
+        false,
+        false,
+        0,
+        topoVisivel - y - caixa.topo - basePadrao,
+        esquerdaVisivel - x - caixa.esquerda
+    );
+}
+
+void desenharIconeAlpha4(
+    const uint8_t* bitmap,
+    int largura,
+    int altura,
+    int x,
+    int y,
+    uint16_t cor,
+    uint16_t fundo
+) {
+    const int bytesPorLinha = (largura + 1) / 2;
+    uint16_t paletaAlfa[16];
+    for (uint8_t alfa = 0; alfa < 16; ++alfa) {
+        paletaAlfa[alfa] = misturarCor(fundo, cor, alfa);
     }
 
-    void desenharTituloCabecalho(const EstadoUiTftPoc& estado) {
-        bool radioComIndicador =
-            estado.tela == TelaUiTftPoc::RADIO_FM ||
-            estado.tela == TelaUiTftPoc::RADIO_WEB ||
-            estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES;
-        int x = 8;
-        int largura = radioComIndicador
-            ? CABECALHO_FM_TITULO_LARGURA
-            : TFT_LARGURA - 16;
-        const FonteAa& fonte = maiorFonteTexto(
-            textoOuTraco(estado.titulo),
-            largura,
-            ALTURA_TOPO
-        );
-        desenharTexto(
-            textoOuTraco(estado.titulo),
-            radioComIndicador ? CABECALHO_FM_TITULO_X : x,
-            0,
-            largura,
-            ALTURA_TOPO,
-            fonte,
-            paletaAtual.primaria,
-            paletaAtual.superficie
-        );
-    }
-
-    void desenharIndicadorDireitoCabecalho(
-        const EstadoUiTftPoc& estado
-    ) {
-        int x = CABECALHO_FM_DIREITO_X;
-        int largura = TFT_LARGURA - x - 8;
-        desenharTexto(
-            estado.indicadorTopoDireito,
-            x,
-            0,
-            largura,
-            ALTURA_TOPO,
-            FONTE_AA_PEQUENA,
-            paletaAtual.atenuada,
-            paletaAtual.superficie,
-            false,
-            true
-        );
-    }
-
-    void desenharEstrutura(const EstadoUiTftPoc& estado) {
-        if (estado.tela == TelaUiTftPoc::RELOGIO) {
-            tft.fillScreen(paletaAtual.fundo);
-            return;
+    tft.startWrite();
+    tft.writeAddrWindow(x, y, largura, altura);
+    for (int linha = 0; linha < altura; ++linha) {
+        for (int coluna = 0; coluna < largura; ++coluna) {
+            const int indice = linha * bytesPorLinha + coluna / 2;
+            const uint8_t empacotado = pgm_read_byte(bitmap + indice);
+            const uint8_t alfa = (coluna & 1)
+                ? empacotado & 0x0F
+                : empacotado >> 4;
+            linhaCampo[coluna] = paletaAlfa[alfa];
         }
-
-        tft.fillScreen(paletaAtual.fundo);
-        tft.fillRect(0, 0, TFT_LARGURA, ALTURA_TOPO, paletaAtual.superficie);
-        tft.fillRect(
-            0,
-            TOPO_RODAPE,
-            TFT_LARGURA,
-            TFT_ALTURA - TOPO_RODAPE,
-            paletaAtual.superficie
-        );
-        desenharTituloCabecalho(estado);
-        if (
-            estado.tela == TelaUiTftPoc::RADIO_FM ||
-            estado.tela == TelaUiTftPoc::RADIO_WEB ||
-            estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES
-        ) {
-            desenharIndicadorDireitoCabecalho(estado);
-        }
+        tft.writePixels(linhaCampo, largura);
     }
+    tft.endWrite();
+}
 
-    void desenharVolumeSobreposto(int volume) {
-        desenharCartao(
-            VOLUME_SOBREPOSTO_X,
-            VOLUME_SOBREPOSTO_Y,
-            VOLUME_SOBREPOSTO_LARGURA,
-            VOLUME_SOBREPOSTO_ALTURA,
-            8,
-            paletaAtual.primaria,
-            paletaAtual.superficie,
-            2,
-            paletaAtual.fundo
+void desenharAvaliacaoEstrelas(const EstadoUiTftPoc& estado) {
+    constexpr int INICIO_X = 99;
+    constexpr int Y = 82;
+    for (uint8_t indice = 0; indice < 5; ++indice) {
+        const bool preenchida = indice < min(
+            estado.estrelasWeb,
+            static_cast<uint8_t>(5)
         );
-
-        desenharTexto(
-            "VOLUME",
-            VOLUME_SOBREPOSTO_X + 8,
-            VOLUME_SOBREPOSTO_Y + 6,
-            VOLUME_SOBREPOSTO_LARGURA - 16,
-            20,
-            FONTE_AA_PEQUENA,
-            paletaAtual.atenuada,
-            paletaAtual.superficie,
-            true
-        );
-
-        char texto[8];
-        snprintf(texto, sizeof(texto), "%d", volume);
-        desenharTextoVisivel(
-            texto,
-            VOLUME_SOBREPOSTO_X + 8,
-            VOLUME_SOBREPOSTO_Y + 27,
-            VOLUME_SOBREPOSTO_LARGURA - 16,
-            VOLUME_SOBREPOSTO_ALTURA - 33,
-            FONTE_AA_FREQUENCIA,
-            paletaAtual.primaria,
-            paletaAtual.superficie,
-            true,
-            false,
-            -2
-        );
-    }
-
-    void limparAreaVolumeSobreposto() {
-        tft.fillRect(
-            VOLUME_SOBREPOSTO_X,
-            VOLUME_SOBREPOSTO_Y,
-            VOLUME_SOBREPOSTO_LARGURA,
-            VOLUME_SOBREPOSTO_ALTURA,
+        desenharIconeAlpha4(
+            preenchida ? ICON_STAR_FILLED_A4 : ICON_STAR_OUTLINE_A4,
+            ICON_STAR_W,
+            ICON_STAR_H,
+            INICIO_X + indice * (ICON_STAR_W + ICON_STAR_GAP),
+            Y,
+            preenchida ? paletaAtual.primaria : paletaAtual.atenuada,
             paletaAtual.fundo
         );
     }
+}
 
-    bool telaAceitaVolumeSobreposto(const EstadoUiTftPoc& estado) {
-        return
-            estado.tela == TelaUiTftPoc::RADIO_FM ||
-            estado.tela == TelaUiTftPoc::RADIO_WEB;
-    }
+void textoAuto(
+    const char* texto,
+    int x,
+    int y,
+    int largura,
+    int altura,
+    uint16_t cor,
+    uint16_t fundo,
+    bool centralizar = false,
+    bool alinharDireita = false,
+    bool permitirValor = false
+) {
+    const FonteAa& fonte = fonteQueCabe(
+        texto[0] == '\0' ? "-" : texto,
+        largura,
+        altura,
+        permitirValor
+    );
+    desenharTexto(
+        texto[0] == '\0' ? "-" : texto,
+        x,
+        y,
+        largura,
+        altura,
+        fonte,
+        cor,
+        fundo,
+        centralizar,
+        alinharDireita
+    );
+}
 
-    void desenharRodapeAlarmes(const EstadoUiTftPoc& estado) {
-        const char* esquerda = "A: GIRAR · NAVEGAR";
-        const char* direita = "A: ENTRAR · B: VOLTAR";
+void desenharCabecalho(const char* titulo, const char* indicador = "") {
+    tft.fillRect(0, 0, TFT_LARGURA, ALTURA_CABECALHO, paletaAtual.superficie);
+    textoAuto(
+        titulo,
+        8,
+        0,
+        200,
+        ALTURA_CABECALHO,
+        paletaAtual.primaria,
+        paletaAtual.superficie
+    );
+    textoAuto(
+        indicador,
+        212,
+        0,
+        TFT_LARGURA - 220,
+        ALTURA_CABECALHO,
+        paletaAtual.atenuada,
+        paletaAtual.superficie,
+        false,
+        true
+    );
+}
 
-        switch (estado.vistaAlarmes) {
-            case VistaAlarmesUiTft::LISTA:
-                esquerda = "A: GIRAR · NAVEGAR";
-                direita = "A: ENTRAR · B: VOLTAR";
-                break;
-            case VistaAlarmesUiTft::DIAS_PERSONALIZADOS:
-                esquerda = "A: GIRAR · MARCAR";
-                direita = "CONCLUIR · B: CANCELAR";
-                break;
-            case VistaAlarmesUiTft::EDITAR_NOME:
-                esquerda = "A: POSIÇÃO · CONFIRMA";
-                direita = "B: LETRA · CANCELA";
-                break;
-            case VistaAlarmesUiTft::CONFIRMAR_EXCLUSAO:
-                esquerda = "A: GIRAR · ESCOLHER";
-                direita = "A: CONFIRMAR · B: VOLTAR";
-                break;
-            case VistaAlarmesUiTft::EDITOR:
-                break;
-            case VistaAlarmesUiTft::EDITOR_CAMPO:
-                esquerda = "A: CONFIRMAR";
-                direita = "B: GIRAR · CANCELAR";
-                break;
-            case VistaAlarmesUiTft::DATA_UNICA:
-                esquerda = "A: CAMPO · CONFIRMA";
-                direita = "B: DATA · CANCELA";
-                break;
-            case VistaAlarmesUiTft::CONFIRMAR_SAIDA:
-                esquerda = "A: ESCOLHER · CONFIRMAR";
-            direita = "B: DESCARTAR";
-                break;
-            case VistaAlarmesUiTft::AVISO_SALVO:
-                esquerda = "SALVO";
-                direita = "";
-                break;
-        }
+void desenharRodape(const char* esquerda, const char* direita = "") {
+    tft.fillRect(
+        0,
+        TOPO_RODAPE,
+        TFT_LARGURA,
+        ALTURA_RODAPE,
+        paletaAtual.superficie
+    );
+    desenharTexto(
+        esquerda,
+        8,
+        TOPO_RODAPE,
+        205,
+        ALTURA_RODAPE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.superficie
+    );
+    desenharTexto(
+        direita,
+        215,
+        TOPO_RODAPE,
+        TFT_LARGURA - 223,
+        ALTURA_RODAPE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.primaria,
+        paletaAtual.superficie,
+        false,
+        true
+    );
+}
 
-        if (estado.erroPersistenciaAlarme) {
-            esquerda = estado.vistaAlarmes ==
-                    VistaAlarmesUiTft::DIAS_PERSONALIZADOS
-                ? "ESCOLHA AO MENOS 1 DIA"
-                : "NÃO FOI POSSÍVEL SALVAR";
-        }
+void desenharCartao(
+    int x,
+    int y,
+    int largura,
+    int altura,
+    bool selecionado = false
+) {
+    tft.fillRoundRect(
+        x,
+        y,
+        largura,
+        altura,
+        5,
+        selecionado ? paletaAtual.superficie : paletaAtual.fundo
+    );
+    tft.drawRoundRect(
+        x,
+        y,
+        largura,
+        altura,
+        5,
+        selecionado ? paletaAtual.primaria : paletaAtual.atenuada
+    );
+}
 
-        desenharTexto(
-            esquerda,
-            8,
-            TOPO_RODAPE,
-            150,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            estado.erroPersistenciaAlarme
-                ? paletaAtual.primaria
-                : paletaAtual.atenuada,
-            paletaAtual.superficie
-        );
-        desenharTexto(
-            direita,
-            162,
-            TOPO_RODAPE,
-            TFT_LARGURA - 170,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            paletaAtual.primaria,
-            paletaAtual.superficie,
-            false,
-            true
-        );
-    }
-
-    void desenharItemListaAlarmes(
-        const EstadoUiTftPoc& estado,
-        uint8_t indice
-    ) {
-        constexpr int ALTURA_ITEM = 43;
-        const int y = ALTURA_TOPO + 2 + indice * ALTURA_ITEM;
-        const bool selecionado =
-            indice < estado.quantidadeItensAlarmes &&
-            indice == estado.itemAlarmeSelecionado;
-        const uint16_t fundo = selecionado
+void desenharLista(
+    const ItemAlarmesUiTft* itens,
+    uint8_t quantidade,
+    uint8_t selecionado
+) {
+    constexpr uint8_t MAXIMO_LINHAS = 2;
+    constexpr int TOPO = ALTURA_CABECALHO + 2;
+    constexpr int ALTURA_ITEM = 47;
+    const uint8_t linhas = min(quantidade, MAXIMO_LINHAS);
+    tft.fillRect(
+        0,
+        ALTURA_CABECALHO,
+        TFT_LARGURA,
+        TOPO_RODAPE - ALTURA_CABECALHO,
+        paletaAtual.fundo
+    );
+    for (uint8_t indice = 0; indice < linhas; ++indice) {
+        const int y = TOPO + indice * ALTURA_ITEM;
+        const bool foco = indice == selecionado;
+        const uint16_t fundo = foco
             ? paletaAtual.superficie
             : paletaAtual.fundo;
-
-        tft.fillRect(0, y, TFT_LARGURA, ALTURA_ITEM - 1, fundo);
-        if (selecionado) {
-            tft.fillRect(
-                0,
-                y,
-                4,
-                ALTURA_ITEM - 1,
-                paletaAtual.primaria
-            );
+        tft.fillRect(0, y, TFT_LARGURA, ALTURA_ITEM - 3, fundo);
+        if (foco) {
+            tft.fillRect(0, y, 4, ALTURA_ITEM - 3, paletaAtual.primaria);
         }
-        if (indice >= estado.quantidadeItensAlarmes) {
-            return;
-        }
-
-        const ItemAlarmesUiTft& item = estado.itensAlarmes[indice];
-        desenharTexto(
-            item.titulo,
-            10,
-            y,
-            222,
-            23,
+        desenharTextoVisivel(
+            itens[indice].titulo,
+            12,
+            y + 2,
+            250,
+            21,
             FONTE_AA_NORMAL,
-            selecionado
-                ? paletaAtual.primaria
-                : paletaAtual.secundaria,
+            foco ? paletaAtual.primaria : paletaAtual.secundaria,
             fundo
         );
-        desenharTexto(
-            item.valor,
-            235,
-            y,
-            75,
-            23,
-            FONTE_AA_PEQUENA,
-            selecionado
-                ? paletaAtual.primaria
-                : paletaAtual.atenuada,
-            fundo,
-            false,
-            true
-        );
-        desenharTexto(
-            item.subtitulo,
-            10,
-            y + 22,
-            300,
-            18,
+        desenharTextoVisivel(
+            itens[indice].subtitulo,
+            12,
+            y + 25,
+            404,
+            16,
             FONTE_AA_PEQUENA,
             paletaAtual.atenuada,
             fundo
         );
-    }
-
-    uint32_t desenharListaAlarmes(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = 0;
-        uint8_t quantidadeAnterior = completo
-            ? 0
-            : anterior->quantidadeItensAlarmes;
-        uint8_t quantidade = max(
-            atual.quantidadeItensAlarmes,
-            quantidadeAnterior
+        desenharTextoVisivel(
+            itens[indice].valor,
+            282,
+            y + 2,
+            134,
+            21,
+            foco ? FONTE_AA_NORMAL : FONTE_AA_PEQUENA,
+            foco ? paletaAtual.primaria : paletaAtual.secundaria,
+            fundo,
+            false,
+            true
         );
-        quantidade = min(
-            quantidade,
-            static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_UI_TFT)
+    }
+}
+
+void desenharMensagem(const EstadoUiTftPoc& estado) {
+    desenharCabecalho(estado.titulo, "");
+    desenharCartao(34, 43, TFT_LARGURA - 68, 52, false);
+    const bool falha =
+        strstr(estado.mensagem, "FALHA") != nullptr ||
+        strstr(estado.mensagem, "Falha") != nullptr ||
+        strstr(estado.mensagem, "ERRO") != nullptr;
+    if (falha) {
+        tft.drawTriangle(50, 80, 64, 52, 78, 80, paletaAtual.primaria);
+        desenharTexto("!", 56, 58, 16, 18, FONTE_AA_NORMAL, paletaAtual.primaria, paletaAtual.fundo, true);
+    } else {
+        for (uint8_t indice = 0; indice < 8; ++indice) {
+            const int x = 64 + (indice % 2 == 0 ? (indice < 4 ? -10 : 10) : 0);
+            const int y = 68 + (indice % 2 != 0 ? (indice < 4 ? -10 : 10) : 0);
+            tft.fillCircle(x, y, indice == 0 ? 3 : 2, paletaAtual.primaria);
+        }
+    }
+    textoAuto(
+        estado.mensagem,
+        84,
+        49,
+        TFT_LARGURA - 130,
+        40,
+        paletaAtual.primaria,
+        paletaAtual.fundo,
+        true,
+        false,
+        true
+    );
+    desenharRodape("TELA NÃO INTERATIVA", "");
+}
+
+void desenharWifi(const EstadoUiTftPoc& estado) {
+    desenharCabecalho("CONECTE-SE À REDE", "WI-FI");
+    tft.drawFastVLine(132, 30, 80, paletaAtual.primaria);
+    tft.drawLine(45, 53, 74, 35, paletaAtual.primaria);
+    tft.drawLine(74, 35, 103, 53, paletaAtual.primaria);
+    tft.drawLine(54, 68, 74, 56, paletaAtual.primaria);
+    tft.drawLine(74, 56, 94, 68, paletaAtual.primaria);
+    tft.drawLine(64, 82, 74, 76, paletaAtual.primaria);
+    tft.drawLine(74, 76, 84, 82, paletaAtual.primaria);
+    tft.fillCircle(74, 94, 4, paletaAtual.primaria);
+    desenharCartao(146, 31, 264, 35, false);
+    desenharTexto("REDE", 157, 33, 64, 13, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo);
+    textoAuto(estado.wifiSsid, 157, 44, 242, 18, paletaAtual.primaria, paletaAtual.fundo);
+    desenharCartao(146, 72, 264, 36, false);
+    desenharTexto("ABRA NO NAVEGADOR", 157, 74, 160, 13, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo);
+    textoAuto(estado.wifiIp, 157, 86, 242, 18, paletaAtual.primaria, paletaAtual.fundo);
+    desenharRodape("AGUARDANDO CONFIGURAÇÃO", "");
+}
+
+void desenharVolume(const EstadoUiTftPoc& estado) {
+    const int x = 105;
+    const int y = 29;
+    const int largura = 218;
+    const int altura = 86;
+    tft.fillRoundRect(x, y, largura, altura, 8, paletaAtual.fundo);
+    tft.drawRoundRect(x, y, largura, altura, 8, paletaAtual.primaria);
+    desenharTexto("VOLUME", x + 8, y + 3, largura - 16, 14, FONTE_AA_PEQUENA, paletaAtual.primaria, paletaAtual.fundo, true);
+    char valor[8];
+    snprintf(valor, sizeof(valor), "%d", constrain(estado.volume, 0, 21));
+    textoAuto(valor, x + 8, y + 17, largura - 16, 35, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
+    desenharTexto("MUTE 0", x + 13, y + 52, 75, 12, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo);
+    desenharTexto("MAX 21", x + largura - 88, y + 52, 75, 12, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo, false, true);
+    const int volume = constrain(estado.volume, 0, 21);
+    for (int segmento = 0; segmento < 11; ++segmento) {
+        const int segmentoX = x + 13 + segmento * 18;
+        const bool ativo = volume * 11 >= (segmento + 1) * 21;
+        tft.fillRoundRect(
+            segmentoX,
+            y + 69,
+            13,
+            8,
+            2,
+            ativo ? paletaAtual.primaria : paletaAtual.superficie
         );
-
-        for (uint8_t indice = 0; indice < quantidade; indice++) {
-            bool selecaoAfetaLinha =
-                !completo &&
-                atual.itemAlarmeSelecionado !=
-                    anterior->itemAlarmeSelecionado &&
-                (
-                    indice == atual.itemAlarmeSelecionado ||
-                    indice == anterior->itemAlarmeSelecionado
-                );
-            bool mudou =
-                completo ||
-                indice >= atual.quantidadeItensAlarmes ||
-                indice >= quantidadeAnterior ||
-                memcmp(
-                    &atual.itensAlarmes[indice],
-                    &anterior->itensAlarmes[indice],
-                    sizeof(ItemAlarmesUiTft)
-                ) != 0 ||
-                selecaoAfetaLinha;
-            if (mudou) {
-                desenharItemListaAlarmes(atual, indice);
-                campos++;
-            }
-        }
-
-        if (
-            completo ||
-            atual.erroPersistenciaAlarme !=
-                anterior->erroPersistenciaAlarme
-        ) {
-            desenharRodapeAlarmes(atual);
-            campos += 2;
-        }
-        return campos;
     }
+}
 
-    uint32_t desenharResumoEditorAlarme(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = 0;
-        constexpr int Y = 32;
-        constexpr int ALTURA = 30;
-        if (completo) {
-            tft.fillRoundRect(
-                10,
-                Y,
-                300,
-                ALTURA,
-                4,
-                paletaAtual.superficie
-            );
-        }
-        if (
-            completo ||
-            strcmp(
-                atual.horarioResumoAlarme,
-                anterior->horarioResumoAlarme
-            ) != 0
-        ) {
-            desenharTexto(
-                atual.horarioResumoAlarme,
-                18,
-                Y,
-                75,
-                ALTURA,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.primaria,
-                paletaAtual.superficie
-            );
-            campos++;
-        }
-        if (
-            completo ||
-            strcmp(atual.resumoAlarme, anterior->resumoAlarme) != 0
-        ) {
-            desenharTexto(
-                atual.resumoAlarme,
-                98,
-                Y,
-                150,
-                ALTURA,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            campos++;
-        }
-        if (
-            completo ||
-            strcmp(
-                atual.estadoResumoAlarme,
-                anterior->estadoResumoAlarme
-            ) != 0
-        ) {
-            desenharTexto(
-                atual.estadoResumoAlarme,
-                252,
-                Y,
-                48,
-                ALTURA,
-                FONTE_AA_PEQUENA,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                false,
-                true
-            );
-            campos++;
-        }
-        return campos;
-    }
+void desenharFrequenciaFm(const EstadoUiTftPoc& estado) {
+    char frequencia[16];
+    snprintf(
+        frequencia,
+        sizeof(frequencia),
+        "%u.%02u",
+        estado.frequenciaFm10kHz / 100,
+        estado.frequenciaFm10kHz % 100
+    );
+    desenharTexto(
+        frequencia,
+        FM_FREQUENCIA_X,
+        FM_FREQUENCIA_Y,
+        FM_FREQUENCIA_LARGURA,
+        FM_FREQUENCIA_ALTURA,
+        FONTE_AA_FREQUENCIA,
+        paletaAtual.primaria,
+        paletaAtual.fundo,
+        true
+    );
+}
 
-    uint32_t desenharEditorAlarme(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = desenharResumoEditorAlarme(
-            atual,
-            anterior,
-            completo
+void desenharModoFm(const EstadoUiTftPoc& estado) {
+    char modo[32];
+    snprintf(
+        modo,
+        sizeof(modo),
+        "MHz · %s",
+        estado.fmBuscando
+            ? "BUSCANDO"
+            : (estado.pilotoEstereoFmValido && estado.pilotoEstereoFm
+                ? "ESTÉREO"
+                : "MONO")
+    );
+    desenharTexto(
+        modo,
+        FM_FREQUENCIA_X,
+        FM_MODO_Y,
+        FM_FREQUENCIA_LARGURA,
+        FM_MODO_ALTURA,
+        FONTE_AA_PEQUENA,
+        paletaAtual.secundaria,
+        paletaAtual.fundo,
+        true
+    );
+}
+
+void desenharNomeEstacaoFm(const EstadoUiTftPoc& estado) {
+    textoAuto(
+        estado.psFmValido ? estado.psFm : "SEM RDS",
+        FM_COLUNA_DIREITA_X,
+        29,
+        FM_COLUNA_DIREITA_LARGURA,
+        27,
+        paletaAtual.primaria,
+        paletaAtual.fundo,
+        true
+    );
+}
+
+void desenharRadioTextoFm(const EstadoUiTftPoc& estado) {
+    desenharTexto(
+        estado.radioTextoFmValido ? estado.radioTextoFm : estado.estadoFm,
+        FM_COLUNA_DIREITA_X,
+        59,
+        FM_COLUNA_DIREITA_LARGURA,
+        18,
+        FONTE_AA_PEQUENA,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+}
+
+void desenharSinalFm(const EstadoUiTftPoc& estado) {
+    char sinal[40];
+    if (estado.sinalFmValido) {
+        snprintf(
+            sinal,
+            sizeof(sinal),
+            "SINAL %d.%d dBµV",
+            estado.sinalFmDecimosDbuv / 10,
+            abs(estado.sinalFmDecimosDbuv % 10)
         );
-        const bool valorHorarioGrande =
-            strcmp(atual.rotuloCampoAlarme, "HORAS") == 0 ||
-            strcmp(atual.rotuloCampoAlarme, "MINUTOS") == 0;
-        constexpr int CARTAO_X = 10;
-        constexpr int CARTAO_Y = 68;
-        constexpr int CARTAO_LARGURA = 300;
-        constexpr int CARTAO_ALTURA = 112;
-
-        if (completo) {
-            desenharCartao(
-                CARTAO_X,
-                CARTAO_Y,
-                CARTAO_LARGURA,
-                CARTAO_ALTURA,
-                5,
-                paletaAtual.primaria,
-                paletaAtual.fundo
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            strcmp(
-                atual.rotuloCampoAlarme,
-                anterior->rotuloCampoAlarme
-            ) != 0
-        ) {
-            desenharTexto(
-                atual.rotuloCampoAlarme,
-                22,
-                valorHorarioGrande ? 70 : 75,
-                276,
-                20,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            strcmp(
-                atual.valorCampoAlarme,
-                anterior->valorCampoAlarme
-            ) != 0 ||
-            strcmp(
-                atual.rotuloCampoAlarme,
-                anterior->rotuloCampoAlarme
-            ) != 0
-        ) {
-            const FonteAa& fonteValor = valorHorarioGrande
-                ? FONTE_AA_FREQUENCIA
-                : maiorFonteTexto(
-                    atual.valorCampoAlarme,
-                    276,
-                    52
-                );
-            desenharTexto(
-                atual.valorCampoAlarme,
-                22,
-                valorHorarioGrande ? 88 : 96,
-                276,
-                valorHorarioGrande ? 72 : 52,
-                fonteValor,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            strcmp(
-                atual.ajudaCampoAlarme,
-                anterior->ajudaCampoAlarme
-            ) != 0
-        ) {
-            desenharTexto(
-                atual.ajudaCampoAlarme,
-                22,
-                valorHorarioGrande ? 160 : 150,
-                276,
-                valorHorarioGrande ? 18 : 22,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.campoAtualAlarme != anterior->campoAtualAlarme ||
-            atual.quantidadeCamposAlarme !=
-                anterior->quantidadeCamposAlarme
-        ) {
-            tft.fillRect(
-                10,
-                186,
-                300,
-                12,
-                paletaAtual.fundo
-            );
-            uint8_t quantidade = min(
-                atual.quantidadeCamposAlarme,
-                static_cast<uint8_t>(12)
-            );
-            int larguraTotal = quantidade == 0
-                ? 0
-                : quantidade * 17 - 4;
-            int x = (TFT_LARGURA - larguraTotal) / 2;
-            for (uint8_t indice = 0; indice < quantidade; indice++) {
-                tft.fillRoundRect(
-                    x + indice * 17,
-                    190,
-                    13,
-                    3,
-                    2,
-                    indice == atual.campoAtualAlarme
-                        ? paletaAtual.primaria
-                        : paletaAtual.superficie
-                );
-            }
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.erroPersistenciaAlarme !=
-                anterior->erroPersistenciaAlarme
-        ) {
-            desenharRodapeAlarmes(atual);
-            campos += 2;
-        }
-        return campos;
+    } else {
+        strlcpy(sinal, "SINAL -", sizeof(sinal));
     }
+    desenharTexto(
+        sinal,
+        FM_COLUNA_DIREITA_X,
+        FM_SINAL_Y,
+        FM_COLUNA_DIREITA_LARGURA,
+        FM_SINAL_ALTURA,
+        FONTE_AA_PEQUENA,
+        paletaAtual.primaria,
+        paletaAtual.fundo
+    );
+}
 
-    uint32_t desenharDiasAlarme(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = desenharResumoEditorAlarme(
-            atual,
-            anterior,
-            completo
-        );
-        static constexpr const char* DIAS[] = {
-            "DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"
-        };
-        if (
-            completo ||
-            atual.mascaraDiasAlarme != anterior->mascaraDiasAlarme ||
-            atual.diaSelecionadoAlarme !=
-                anterior->diaSelecionadoAlarme
-        ) {
-            desenharCartao(
-                10,
-                68,
-                300,
-                112,
-                5,
-                paletaAtual.primaria,
-                paletaAtual.fundo
-            );
-            desenharTexto(
-                "DIAS PERSONALIZADOS",
-                20,
-                75,
-                280,
-                20,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            for (uint8_t indice = 0; indice < 7; indice++) {
-                int x = 18 + indice * 41;
-                bool ativo =
-                    (atual.mascaraDiasAlarme & (1U << indice)) != 0;
-                bool selecionado =
-                    atual.diaSelecionadoAlarme == indice;
-                uint16_t fundo = ativo
-                    ? paletaAtual.superficie
-                    : paletaAtual.fundo;
-                tft.fillRect(x, 105, 37, 32, fundo);
-                tft.drawRect(
-                    x,
-                    105,
-                    37,
-                    32,
-                    selecionado
-                        ? paletaAtual.primaria
-                        : paletaAtual.atenuada
-                );
-                desenharTexto(
-                    DIAS[indice],
-                    x + 2,
-                    107,
-                    33,
-                    27,
-                    FONTE_AA_PEQUENA,
-                    ativo
-                        ? paletaAtual.primaria
-                        : paletaAtual.atenuada,
-                    fundo,
-                    true
-                );
-                if (ativo) {
-                    // Mantém a seleção visível mesmo quando o cursor vai
-                    // para outro dia; o contorno continua indicando apenas
-                    // o dia atualmente focalizado pelo encoder A.
-                    tft.fillRect(
-                        x + 7,
-                        133,
-                        23,
-                        3,
-                        paletaAtual.primaria
-                    );
-                }
-            }
-            bool concluirSelecionado =
-                atual.diaSelecionadoAlarme == 7;
-            desenharCartao(
-                92,
-                145,
-                136,
-                25,
-                4,
-                concluirSelecionado
-                    ? paletaAtual.primaria
-                    : paletaAtual.atenuada,
-                concluirSelecionado
-                    ? paletaAtual.superficie
-                    : paletaAtual.fundo
-            );
-            desenharTexto(
-                "CONCLUÍDO",
-                96,
-                146,
-                128,
-                22,
-                FONTE_AA_PEQUENA,
-                concluirSelecionado
-                    ? paletaAtual.primaria
-                    : paletaAtual.atenuada,
-                concluirSelecionado
-                    ? paletaAtual.superficie
-                    : paletaAtual.fundo,
-                true
-            );
-            campos += 10;
-        }
-        if (
-            completo ||
-            atual.erroPersistenciaAlarme !=
-                anterior->erroPersistenciaAlarme
-        ) {
-            desenharRodapeAlarmes(atual);
-            campos += 2;
-        }
-        return campos;
+void desenharRadioFm(const EstadoUiTftPoc& estado) {
+    desenharCabecalho(
+        estado.titulo,
+        estado.pilotoEstereoFmValido && estado.pilotoEstereoFm
+            ? "ESTÉREO"
+            : "MONO"
+    );
+    desenharFrequenciaFm(estado);
+    desenharModoFm(estado);
+    tft.drawFastVLine(228, 30, 80, paletaAtual.atenuada);
+    desenharNomeEstacaoFm(estado);
+    desenharRadioTextoFm(estado);
+    desenharSinalFm(estado);
+    desenharRodape("A: VOL · CLIQUE MENU", "B: GIRAR · BUSCAR");
+    if (estado.volumeSobreposto) {
+        desenharVolume(estado);
     }
+}
 
-    uint32_t desenharConfirmacaoExclusao(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = 0;
-        if (completo) {
-            desenharTexto(
-                "EXCLUIR ESTE ALARME?",
-                20,
-                55,
-                280,
-                28,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            desenharTexto(
-                atual.resumoAlarme,
-                20,
-                84,
-                280,
-                22,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            campos += 2;
-        }
-        if (
-            completo ||
-            atual.confirmarExclusaoAlarme !=
-                anterior->confirmarExclusaoAlarme
-        ) {
-            for (uint8_t indice = 0; indice < 2; indice++) {
-                bool selecionado =
-                    atual.confirmarExclusaoAlarme == (indice == 1);
-                uint16_t fundo = selecionado
-                    ? paletaAtual.superficie
-                    : paletaAtual.fundo;
-                int x = indice == 0 ? 42 : 166;
-                desenharCartao(
-                    x,
-                    120,
-                    112,
-                    40,
-                    5,
-                    selecionado
-                        ? paletaAtual.primaria
-                        : paletaAtual.atenuada,
-                    fundo
-                );
-                desenharTexto(
-                    indice == 0 ? "CANCELAR" : "EXCLUIR",
-                    x + 4,
-                    122,
-                    104,
-                    36,
-                    FONTE_AA_NORMAL,
-                    selecionado
-                        ? paletaAtual.primaria
-                        : paletaAtual.atenuada,
-                    fundo,
-                    true
-                );
-            }
-            campos += 2;
-        }
-        if (
-            completo ||
-            atual.erroPersistenciaAlarme !=
-                anterior->erroPersistenciaAlarme
-        ) {
-            desenharRodapeAlarmes(atual);
-            campos += 2;
-        }
-        return campos;
+uint32_t atualizarRadioFmParcial(
+    const EstadoUiTftPoc& estado,
+    const EstadoUiTftPoc& anterior
+) {
+    // A sobreposicao cobre varias regioes. Entrada/saida exige recompor a
+    // tela uma vez; enquanto ela esta visivel, apenas o proprio cartao muda.
+    if (estado.volumeSobreposto != anterior.volumeSobreposto) {
+        tft.fillRect(104, 28, 220, 88, paletaAtual.fundo);
+        desenharRadioFm(estado);
+        return 8;
     }
-
-    uint32_t desenharConfiguracaoAlarmes(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        bool vistaMudou =
-            completo ||
-            atual.vistaAlarmes != anterior->vistaAlarmes;
-        if (vistaMudou && !completo) {
-            tft.fillRect(
-                0,
-                ALTURA_TOPO,
-                TFT_LARGURA,
-                TOPO_RODAPE - ALTURA_TOPO,
-                paletaAtual.fundo
-            );
-        }
-
-        switch (atual.vistaAlarmes) {
-            case VistaAlarmesUiTft::LISTA:
-                return desenharListaAlarmes(
-                    atual,
-                    anterior,
-                    vistaMudou
-                );
-            case VistaAlarmesUiTft::EDITOR:
-            case VistaAlarmesUiTft::EDITOR_CAMPO:
-            case VistaAlarmesUiTft::DATA_UNICA:
-            case VistaAlarmesUiTft::CONFIRMAR_SAIDA:
-            case VistaAlarmesUiTft::AVISO_SALVO:
-                return desenharEditorAlarme(
-                    atual,
-                    anterior,
-                    vistaMudou
-                );
-            case VistaAlarmesUiTft::DIAS_PERSONALIZADOS:
-                return desenharDiasAlarme(
-                    atual,
-                    anterior,
-                    vistaMudou
-                );
-            case VistaAlarmesUiTft::EDITAR_NOME:
-                return desenharEditorAlarme(
-                    atual,
-                    anterior,
-                    vistaMudou
-                );
-            case VistaAlarmesUiTft::CONFIRMAR_EXCLUSAO:
-                return desenharConfirmacaoExclusao(
-                    atual,
-                    anterior,
-                    vistaMudou
-                );
+    if (estado.volumeSobreposto) {
+        if (estado.volume != anterior.volume) {
+            desenharVolume(estado);
+            return 1;
         }
         return 0;
     }
 
-    void copiarConfiguracoesParaCamposAlarmes(
-        const EstadoUiTftPoc& origem,
-        EstadoUiTftPoc& destino
+    uint32_t campos = 0;
+    if (
+        strcmp(estado.titulo, anterior.titulo) != 0 ||
+        estado.pilotoEstereoFm != anterior.pilotoEstereoFm ||
+        estado.pilotoEstereoFmValido != anterior.pilotoEstereoFmValido
     ) {
-        destino.quantidadeItensAlarmes =
-            origem.quantidadeItensConfiguracoes;
-        destino.itemAlarmeSelecionado =
-            origem.itemConfiguracaoSelecionado;
-        for (
-            uint8_t indice = 0;
-            indice < origem.quantidadeItensConfiguracoes;
-            indice++
-        ) {
-            destino.itensAlarmes[indice] =
-                origem.itensConfiguracoes[indice];
-        }
-        strlcpy(
-            destino.rotuloCampoAlarme,
-            origem.rotuloConfiguracao,
-            sizeof(destino.rotuloCampoAlarme)
+        desenharCabecalho(
+            estado.titulo,
+            estado.pilotoEstereoFmValido && estado.pilotoEstereoFm
+                ? "ESTÉREO"
+                : "MONO"
         );
-        strlcpy(
-            destino.valorCampoAlarme,
-            origem.valorConfiguracao,
-            sizeof(destino.valorCampoAlarme)
-        );
-        strlcpy(
-            destino.ajudaCampoAlarme,
-            origem.ajudaConfiguracao,
-            sizeof(destino.ajudaCampoAlarme)
-        );
-        destino.vistaAlarmes = origem.configuracoesEmLista
-            ? VistaAlarmesUiTft::LISTA
-            : VistaAlarmesUiTft::EDITOR;
-        destino.quantidadeCamposAlarme = 0;
-        destino.campoAtualAlarme = 0;
-        destino.erroPersistenciaAlarme = false;
+        ++campos;
     }
-
-    void desenharRodapeValorConfiguracao() {
-        desenharTexto(
-            "A: CONFIRMAR",
-            8,
-            TOPO_RODAPE,
-            150,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            paletaAtual.atenuada,
-            paletaAtual.superficie
-        );
-        desenharTexto(
-            "B: GIRAR · CLIQUE VOLTA",
-            162,
-            TOPO_RODAPE,
-            TFT_LARGURA - 170,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            paletaAtual.primaria,
-            paletaAtual.superficie,
-            false,
-            true
-        );
+    if (estado.frequenciaFm10kHz != anterior.frequenciaFm10kHz) {
+        desenharFrequenciaFm(estado);
+        ++campos;
     }
-
-    uint32_t desenharValorConfiguracao(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
+    if (
+        estado.fmBuscando != anterior.fmBuscando ||
+        estado.pilotoEstereoFm != anterior.pilotoEstereoFm ||
+        estado.pilotoEstereoFmValido != anterior.pilotoEstereoFmValido
     ) {
-        constexpr int CARTAO_X = 10;
-        constexpr int CARTAO_Y = 34;
-        constexpr int CARTAO_LARGURA = 300;
-        constexpr int CARTAO_ALTURA = 162;
-        constexpr int CONTEUDO_X = 20;
-        constexpr int CONTEUDO_LARGURA = 280;
-        uint32_t campos = 0;
-
-        if (completo) {
-            desenharCartao(
-                CARTAO_X,
-                CARTAO_Y,
-                CARTAO_LARGURA,
-                CARTAO_ALTURA,
-                5,
-                paletaAtual.primaria,
-                paletaAtual.fundo
-            );
-            campos++;
-        }
-
-        const bool rotuloMudou =
-            completo ||
-            anterior == nullptr ||
-            strcmp(
-                atual.rotuloConfiguracao,
-                anterior->rotuloConfiguracao
-            ) != 0;
-        const bool valorMudou =
-            completo ||
-            anterior == nullptr ||
-            strcmp(
-                atual.valorConfiguracao,
-                anterior->valorConfiguracao
-            ) != 0;
-        const bool ajudaMudou =
-            completo ||
-            anterior == nullptr ||
-            strcmp(
-                atual.ajudaConfiguracao,
-                anterior->ajudaConfiguracao
-            ) != 0;
-
-        if (rotuloMudou) {
-            desenharTexto(
-                atual.rotuloConfiguracao,
-                CONTEUDO_X,
-                40,
-                CONTEUDO_LARGURA,
-                26,
-                maiorFonteTexto(
-                    atual.rotuloConfiguracao,
-                    CONTEUDO_LARGURA,
-                    26
-                ),
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (valorMudou || rotuloMudou) {
-            desenharTexto(
-                atual.valorConfiguracao,
-                CONTEUDO_X,
-                68,
-                CONTEUDO_LARGURA,
-                72,
-                maiorFonteValorConfiguracao(
-                    atual.valorConfiguracao,
-                    CONTEUDO_LARGURA,
-                    72
-                ),
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (ajudaMudou) {
-            desenharTexto(
-                atual.ajudaConfiguracao,
-                CONTEUDO_X,
-                148,
-                CONTEUDO_LARGURA,
-                38,
-                maiorFonteTexto(
-                    atual.ajudaConfiguracao,
-                    CONTEUDO_LARGURA,
-                    38
-                ),
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (completo) {
-            desenharRodapeValorConfiguracao();
-            campos += 2;
-        }
-        return campos;
+        desenharModoFm(estado);
+        ++campos;
     }
-
-    uint32_t desenharConfiguracoes(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
+    if (
+        estado.psFmValido != anterior.psFmValido ||
+        strcmp(estado.psFm, anterior.psFm) != 0
     ) {
-        // EstadoUiTftPoc contém textos, listas e todos os dados das telas.
-        // Duas instâncias locais excediam a pilha da DisplayService ao abrir
-        // Configurações. Estes adaptadores pertencem somente à tarefa do
-        // display e ficam em armazenamento estático, fora da pilha.
-        static EstadoUiTftPoc atualMapeado;
-        static EstadoUiTftPoc anteriorMapeado;
-        atualMapeado = atual;
-        copiarConfiguracoesParaCamposAlarmes(atual, atualMapeado);
-        if (anterior != nullptr) {
-            anteriorMapeado = *anterior;
-            copiarConfiguracoesParaCamposAlarmes(
-                *anterior,
-                anteriorMapeado
-            );
-        }
-
-        bool vistaMudou =
-            completo ||
-            anterior == nullptr ||
-            atual.configuracoesEmLista !=
-                anterior->configuracoesEmLista;
-        if (vistaMudou && !completo) {
-            tft.fillRect(
-                0,
-                ALTURA_TOPO,
-                TFT_LARGURA,
-                TOPO_RODAPE - ALTURA_TOPO,
-                paletaAtual.fundo
-            );
-        }
-
-        if (atual.configuracoesEmLista) {
-            return desenharListaAlarmes(
-                atualMapeado,
-                anterior != nullptr ? &anteriorMapeado : nullptr,
-                vistaMudou
-            );
-        }
-
-        return desenharValorConfiguracao(
-            atual,
-            anterior,
-            vistaMudou
-        );
+        desenharNomeEstacaoFm(estado);
+        ++campos;
     }
-
-    uint32_t desenharRodapeRadioWeb(bool selecao) {
-        desenharTexto(
-            selecao
-                ? "A: CLIQUE CONFIRMA"
-                : "A: VOL · CLIQUE MENU",
-            8,
-            TOPO_RODAPE,
-            148,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            paletaAtual.atenuada,
-            paletaAtual.superficie
-        );
-        desenharTexto(
-            selecao
-                ? "B: CLIQUE VOLTA"
-                : "B: GIRAR · LISTA",
-            160,
-            TOPO_RODAPE,
-            TFT_LARGURA - 168,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            paletaAtual.primaria,
-            paletaAtual.superficie,
-            false,
-            true
-        );
-        return 2;
-    }
-
-    uint32_t desenharRadioWeb(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
+    if (
+        estado.radioTextoFmValido != anterior.radioTextoFmValido ||
+        strcmp(estado.radioTextoFm, anterior.radioTextoFm) != 0 ||
+        strcmp(estado.estadoFm, anterior.estadoFm) != 0
     ) {
-        uint32_t campos = 0;
+        desenharRadioTextoFm(estado);
+        ++campos;
+    }
+    if (
+        estado.sinalFmValido != anterior.sinalFmValido ||
+        estado.sinalFmDecimosDbuv != anterior.sinalFmDecimosDbuv
+    ) {
+        desenharSinalFm(estado);
+        ++campos;
+    }
+    return campos;
+}
 
-        if (completo) {
-            desenharCartao(
-                WEB_CARTAO_X,
-                WEB_CARTAO_Y,
-                WEB_CARTAO_LARGURA,
-                WEB_CARTAO_ALTURA,
-                6,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            tft.drawFastVLine(
-                WEB_CARTAO_X + WEB_COLUNA_LARGURA,
-                WEB_CARTAO_Y + 8,
-                WEB_CARTAO_ALTURA - 16,
-                paletaAtual.atenuada
-            );
-            tft.drawFastVLine(
-                WEB_CARTAO_X + WEB_COLUNA_LARGURA * 2,
-                WEB_CARTAO_Y + 8,
-                WEB_CARTAO_ALTURA - 16,
-                paletaAtual.atenuada
-            );
-            desenharTexto(
-                "CODEC",
-                WEB_CARTAO_X + 1,
-                WEB_CARTAO_Y + 2,
-                WEB_COLUNA_LARGURA - 2,
-                17,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            desenharTexto(
-                "BITRATE",
-                WEB_CARTAO_X + WEB_COLUNA_LARGURA + 1,
-                WEB_CARTAO_Y + 2,
-                WEB_COLUNA_LARGURA - 2,
-                17,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            desenharTexto(
-                "Wi-Fi",
-                WEB_CARTAO_X + WEB_COLUNA_LARGURA * 2 + 1,
-                WEB_CARTAO_Y + 2,
-                WEB_COLUNA_LARGURA - 3,
-                17,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            desenharTexto(
-                "BUFFER DE ÁUDIO",
-                16, 165, 190, 18,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada
-            );
-            campos += 8;
-            campos += desenharRodapeRadioWeb(atual.selecaoWeb);
-        } else if (atual.selecaoWeb != anterior->selecaoWeb) {
-            campos += desenharRodapeRadioWeb(atual.selecaoWeb);
-        }
+void desenharCabecalhoRadioWeb(const EstadoUiTftPoc& estado) {
+    char indicador[32];
+    if (estado.wifiConectado) {
+        snprintf(
+            indicador,
+            sizeof(indicador),
+            "Wi-Fi  %d dBm",
+            estado.wifiRssi
+        );
+    } else {
+        strlcpy(indicador, "Wi-Fi  --", sizeof(indicador));
+    }
+    desenharCabecalho(estado.titulo, indicador);
+}
 
-        if (completo || strcmp(atual.estacao, anterior->estacao) != 0) {
-            desenharTexto(
-                textoOuTraco(atual.estacao),
-                12, 36, 296, 34,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-        if (
-            completo ||
-            strcmp(atual.faixa, anterior->faixa) != 0 ||
-            atual.selecaoWeb != anterior->selecaoWeb ||
-            atual.estrelasWeb != anterior->estrelasWeb
-        ) {
-            if (atual.selecaoWeb) {
-                desenharAvaliacaoEstrelas(
-                    12, 70, 296, 19, atual.estrelasWeb
-                );
-            } else {
-                desenharTexto(
-                    textoOuTraco(atual.faixa),
-                    12, 70, 296, 19,
-                    FONTE_AA_PEQUENA,
-                    paletaAtual.atenuada,
-                    paletaAtual.fundo,
-                    true
-                );
-            }
-            campos++;
-        }
-        if (
-            completo ||
-            strcmp(atual.estadoWeb, anterior->estadoWeb) != 0 ||
-            atual.estrelasWeb != anterior->estrelasWeb
-        ) {
-            if (strcmp(atual.estadoWeb, "REPRODUZINDO") == 0) {
-                desenharAvaliacaoEstrelas(
-                    12, 91, 296, 18, atual.estrelasWeb
-                );
-            } else {
-                desenharTexto(
-                    textoOuTraco(atual.estadoWeb),
-                    12, 91, 296, 18,
-                    FONTE_AA_PEQUENA,
-                    paletaAtual.secundaria,
-                    paletaAtual.fundo,
-                    true
-                );
-            }
-            campos++;
-        }
-        if (
-            completo ||
-            atual.dadosWebValidos != anterior->dadosWebValidos ||
-            strcmp(atual.codec, anterior->codec) != 0
-        ) {
-            desenharTexto(
-                atual.dadosWebValidos
-                    ? textoOuTraco(atual.codec)
-                    : "-",
-                WEB_CARTAO_X + 1,
-                WEB_CARTAO_Y + 19,
-                WEB_COLUNA_LARGURA - 2,
-                26,
-                FONTE_AA_NORMAL,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                true
-            );
-            campos++;
-        }
-        if (
-            completo ||
-            atual.dadosWebValidos != anterior->dadosWebValidos ||
-            atual.bitrate != anterior->bitrate
-        ) {
-            char texto[24];
-            if (atual.dadosWebValidos && atual.bitrate > 0) {
-                snprintf(
-                    texto,
-                    sizeof(texto),
-                    "%lu kbps",
-                    static_cast<unsigned long>(
-                        (atual.bitrate + 500) / 1000
-                    )
-                );
-            } else {
-                snprintf(texto, sizeof(texto), "-");
-            }
-            desenharTexto(
-                texto,
-                WEB_CARTAO_X + WEB_COLUNA_LARGURA + 1,
-                WEB_CARTAO_Y + 19,
-                WEB_COLUNA_LARGURA - 2,
-                26,
-                FONTE_AA_NORMAL,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                true
-            );
-            campos++;
-        }
-        if (
-            completo ||
-            atual.dadosWebValidos != anterior->dadosWebValidos ||
-            atual.bufferMs != anterior->bufferMs ||
-            atual.bufferBytes != anterior->bufferBytes ||
-            atual.bufferTotalBytes != anterior->bufferTotalBytes
-        ) {
-            char texto[24];
-            if (atual.dadosWebValidos && atual.bitrate > 0) {
-                snprintf(
-                    texto,
-                    sizeof(texto),
-                    "%lu,%lu s",
-                    static_cast<unsigned long>(atual.bufferMs / 1000),
-                    static_cast<unsigned long>(
-                        (atual.bufferMs % 1000) / 100
-                    )
-                );
-            } else {
-                snprintf(texto, sizeof(texto), "-");
-            }
-            desenharTexto(
-                texto,
-                206, 165, 98, 18,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                false,
-                true
-            );
+void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
+    const char* estacao = estado.estacao[0] ? estado.estacao : "-";
+    const FonteAa& fonte = maiorFonteVisivel(estacao, 266, 29);
+    desenharTextoVisivel(
+        estacao,
+        10, 27, 266, 29,
+        fonte,
+        paletaAtual.primaria,
+        paletaAtual.fundo,
+        true
+    );
+}
 
+void desenharFaixaRadioWeb(const EstadoUiTftPoc& estado) {
+    const char* faixa = estado.selecaoWeb
+        ? "Selecionar estação"
+        : (estado.faixa[0] ? estado.faixa : estado.estadoWeb);
+    const FonteAa& fonte = maiorFonteVisivel(faixa, 266, 19);
+    desenharTextoVisivel(
+        faixa[0] ? faixa : "-",
+        10, 58, 266, 19,
+        fonte,
+        paletaAtual.secundaria,
+        paletaAtual.fundo,
+        true
+    );
+}
+
+void desenharEstrelasRadioWeb(const EstadoUiTftPoc& estado) {
+    tft.fillRect(10, 80, 266, 20, paletaAtual.fundo);
+    desenharAvaliacaoEstrelas(estado);
+}
+
+void desenharCodecRadioWeb(const EstadoUiTftPoc& estado) {
+    desenharTexto(
+        "CODEC",
+        298, 33, 48, 15,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.superficie
+    );
+    desenharTextoVisivel(
+        estado.dadosWebValidos && estado.codec[0] ? estado.codec : "-",
+        350, 31, 58, 19,
+        FONTE_AA_NORMAL,
+        paletaAtual.primaria,
+        paletaAtual.superficie,
+        false,
+        true
+    );
+}
+
+void desenharBitrateRadioWeb(const EstadoUiTftPoc& estado) {
+    char valor[20];
+    if (estado.dadosWebValidos && estado.bitrate > 0) {
+        const uint32_t kbps = estado.bitrate > 1000
+            ? (estado.bitrate + 500) / 1000
+            : estado.bitrate;
+        snprintf(
+            valor,
+            sizeof(valor),
+            "%lu kbps",
+            static_cast<unsigned long>(kbps)
+        );
+    } else {
+        strlcpy(valor, "-", sizeof(valor));
+    }
+    desenharTexto(
+        "BITRATE",
+        298, 55, 48, 15,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.superficie
+    );
+    desenharTextoVisivel(
+        valor,
+        348, 53, 60, 19,
+        FONTE_AA_PEQUENA,
+        paletaAtual.primaria,
+        paletaAtual.superficie,
+        false,
+        true
+    );
+}
+
+void desenharBufferRadioWeb(const EstadoUiTftPoc& estado) {
+    char valor[16];
+    if (estado.dadosWebValidos) {
+        snprintf(
+            valor,
+            sizeof(valor),
+            "%lu.%lu s",
+            static_cast<unsigned long>(estado.bufferMs / 1000),
+            static_cast<unsigned long>((estado.bufferMs % 1000) / 100)
+        );
+    } else {
+        strlcpy(valor, "-", sizeof(valor));
+    }
+    desenharTexto(
+        "BUFFER",
+        298, 77, 48, 15,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.superficie
+    );
+    desenharTextoVisivel(
+        valor,
+        348, 75, 60, 19,
+        FONTE_AA_NORMAL,
+        paletaAtual.primaria,
+        paletaAtual.superficie,
+        false,
+        true
+    );
+
+    tft.fillRoundRect(298, 99, 110, 6, 3, paletaAtual.fundo);
+    tft.drawRoundRect(298, 99, 110, 6, 3, paletaAtual.atenuada);
+    if (estado.dadosWebValidos && estado.bufferTotalBytes > 0) {
+        const uint32_t largura = min(
+            static_cast<uint32_t>(108),
+            static_cast<uint32_t>(
+                static_cast<uint64_t>(estado.bufferBytes) * 108 /
+                estado.bufferTotalBytes
+            )
+        );
+        if (largura > 0) {
             tft.fillRoundRect(
-                WEB_BUFFER_X,
-                WEB_BUFFER_Y,
-                WEB_BUFFER_LARGURA,
-                WEB_BUFFER_ALTURA,
+                299,
+                100,
+                max(2, static_cast<int>(largura)),
                 4,
-                paletaAtual.superficie
+                2,
+                paletaAtual.primaria
             );
-
-            if (
-                atual.dadosWebValidos &&
-                atual.bufferTotalBytes > 0
-            ) {
-                // A biblioteca reserva mais memória do que o fluxo alcança
-                // em operação normal. Para a apresentação, metade da
-                // capacidade física representa 100% da barra; telemetria e
-                // duração em segundos continuam usando os valores reais.
-                uint32_t capacidadeVisualBytes =
-                    atual.bufferTotalBytes / 2;
-                if (capacidadeVisualBytes == 0) {
-                    capacidadeVisualBytes = 1;
-                }
-                uint32_t bytesPreenchidos = min(
-                    atual.bufferBytes,
-                    capacidadeVisualBytes
-                );
-                uint32_t larguraPreenchida =
-                    static_cast<uint32_t>(
-                        (
-                            static_cast<uint64_t>(bytesPreenchidos) *
-                            WEB_BUFFER_LARGURA
-                        ) / capacidadeVisualBytes
-                    );
-                if (larguraPreenchida > 0) {
-                    if (larguraPreenchida >= WEB_BUFFER_ALTURA) {
-                        tft.fillRoundRect(
-                            WEB_BUFFER_X,
-                            WEB_BUFFER_Y,
-                            static_cast<int>(larguraPreenchida),
-                            WEB_BUFFER_ALTURA,
-                            4,
-                            paletaAtual.primaria
-                        );
-                    } else {
-                        tft.fillRect(
-                            WEB_BUFFER_X,
-                            WEB_BUFFER_Y,
-                            static_cast<int>(larguraPreenchida),
-                            WEB_BUFFER_ALTURA,
-                            paletaAtual.primaria
-                        );
-                    }
-                }
-            }
-            campos++;
         }
-        if (
-            completo ||
-            atual.dadosWebValidos != anterior->dadosWebValidos ||
-            atual.wifiConectado != anterior->wifiConectado ||
-            atual.wifiRssi != anterior->wifiRssi
-        ) {
-            char texto[32];
-            if (atual.dadosWebValidos && atual.wifiConectado) {
-                snprintf(texto, sizeof(texto), "%d dBm", atual.wifiRssi);
-            } else {
-                snprintf(texto, sizeof(texto), "-");
-            }
-            desenharTexto(
-                texto,
-                WEB_CARTAO_X + WEB_COLUNA_LARGURA * 2 + 1,
-                WEB_CARTAO_Y + 19,
-                WEB_COLUNA_LARGURA - 3,
-                26,
-                FONTE_AA_NORMAL,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                true
-            );
-            campos++;
-        }
-        return campos;
     }
-
-    uint32_t desenharRodapeRadioFm(bool detalhesTecnicos) {
-        desenharTexto(
-            "A: VOL · CLIQUE MENU",
-            8,
-            TOPO_RODAPE,
-            148,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            paletaAtual.atenuada,
-            paletaAtual.superficie
-        );
-        desenharTexto(
-            detalhesTecnicos
-                ? "B: CLIQUE VOLTA"
-                : "B: GIRAR · BUSCAR",
-            160,
-            TOPO_RODAPE,
-            TFT_LARGURA - 168,
-            TFT_ALTURA - TOPO_RODAPE,
-            FONTE_AA_PEQUENA,
-            paletaAtual.primaria,
-            paletaAtual.superficie,
-            false,
-            true
-        );
-        return 2;
-    }
-
-    uint32_t desenharDetalhesRadioFm(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = 0;
-        if (completo) {
-            desenharTexto(
-                "DADOS DE RECEPÇÃO",
-                8,
-                32,
-                304,
-                28,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-
-            constexpr int CARTAO_Y = 68;
-            constexpr int CARTAO_ALTURA = 112;
-            constexpr int CARTAO_LARGURA = 140;
-            desenharCartao(
-                12, CARTAO_Y, CARTAO_LARGURA, CARTAO_ALTURA,
-                5, paletaAtual.primaria, paletaAtual.superficie
-            );
-            desenharCartao(
-                168, CARTAO_Y, CARTAO_LARGURA, CARTAO_ALTURA,
-                5, paletaAtual.primaria, paletaAtual.superficie
-            );
-            desenharTexto(
-                "DX",
-                20, 74, 124, 22,
-                FONTE_AA_NORMAL,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            desenharTexto(
-                "-",
-                20, 99, 124, 52,
-                FONTE_AA_VALOR,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                true
-            );
-            desenharTexto(
-                "NÃO DISP.",
-                20, 152, 124, 20,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            desenharTexto(
-                "BW",
-                176, 74, 124, 22,
-                FONTE_AA_NORMAL,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            campos += 8;
-        }
-
-        if (
-            completo ||
-            atual.larguraBandaFmValida !=
-                anterior->larguraBandaFmValida ||
-            atual.larguraBandaFmDecimosKHz !=
-                anterior->larguraBandaFmDecimosKHz
-        ) {
-            char texto[16];
-            if (atual.larguraBandaFmValida) {
-                snprintf(
-                    texto,
-                    sizeof(texto),
-                    "%u.%u",
-                    static_cast<unsigned>(
-                        atual.larguraBandaFmDecimosKHz / 10
-                    ),
-                    static_cast<unsigned>(
-                        atual.larguraBandaFmDecimosKHz % 10
-                    )
-                );
-            } else {
-                strlcpy(texto, "-", sizeof(texto));
-            }
-            desenharTexto(
-                texto,
-                176, 99, 124, 52,
-                maiorFonteValorConfiguracao(texto, 124, 52),
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                true
-            );
-            desenharTexto(
-                atual.larguraBandaFmValida ? "kHz" : "NÃO DISP.",
-                176, 152, 124, 20,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            campos += 2;
-        }
-
-        if (completo) {
-            campos += desenharRodapeRadioFm(true);
-        }
-        return campos;
-    }
-
-    uint32_t desenharRadioFm(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo,
-        bool& estadoOperacaoRedesenhado
-    ) {
-        const bool vistaMudou =
-            completo ||
-            atual.detalhesTecnicosFm !=
-                anterior->detalhesTecnicosFm;
-        if (vistaMudou && !completo) {
-            tft.fillRect(
-                0,
-                ALTURA_TOPO,
-                TFT_LARGURA,
-                TOPO_RODAPE - ALTURA_TOPO,
-                paletaAtual.fundo
-            );
-            tft.fillRect(
-                0,
-                TOPO_RODAPE,
-                TFT_LARGURA,
-                TFT_ALTURA - TOPO_RODAPE,
-                paletaAtual.superficie
-            );
-        }
-        completo = vistaMudou;
-        if (atual.detalhesTecnicosFm) {
-            return desenharDetalhesRadioFm(
-                atual,
-                anterior,
-                completo
-            );
-        }
-
-        uint32_t campos = 0;
-        if (completo || atual.frequenciaFm10kHz != anterior->frequenciaFm10kHz) {
-            char texto[16];
-            if (atual.frequenciaFm10kHz > 0) {
-                snprintf(texto, sizeof(texto), "%u.%02u", atual.frequenciaFm10kHz / 100, atual.frequenciaFm10kHz % 100);
-            } else {
-                snprintf(texto, sizeof(texto), "-.-");
-            }
-            desenharTexto(
-                texto,
-                8, 28, 304, 67,
-                FONTE_AA_FREQUENCIA,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.fmBuscando != anterior->fmBuscando ||
-            atual.pilotoEstereoFm != anterior->pilotoEstereoFm ||
-            atual.pilotoEstereoFmValido != anterior->pilotoEstereoFmValido ||
-            strcmp(atual.estadoFm, anterior->estadoFm) != 0
-        ) {
-            estadoOperacaoRedesenhado = true;
-            char texto[80];
-            if (atual.fmBuscando) {
-                snprintf(texto, sizeof(texto), "MHz  ·  BUSCANDO");
-            } else if (atual.estadoFm[0] != '\0') {
-                snprintf(texto, sizeof(texto), "MHz  ·  %s", atual.estadoFm);
-            } else if (atual.pilotoEstereoFmValido) {
-                snprintf(
-                    texto,
-                    sizeof(texto),
-                    "MHz  ·  %s",
-                    atual.pilotoEstereoFm ? "ESTÉREO" : "MONO"
-                );
-            } else {
-                snprintf(texto, sizeof(texto), "MHz  ·  -");
-            }
-            desenharTexto(
-                texto,
-                8, 95, 304, 18,
-                FONTE_AA_PEQUENA,
-                atual.fmBuscando
-                    ? paletaAtual.primaria
-                    : paletaAtual.secundaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.psFmValido != anterior->psFmValido ||
-            strcmp(atual.psFm, anterior->psFm) != 0
-        ) {
-            desenharTexto(
-                atual.psFmValido ? textoOuTraco(atual.psFm) : "-",
-                8, 114, 304, 28,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.radioTextoFmValido != anterior->radioTextoFmValido ||
-            strcmp(atual.radioTextoFm, anterior->radioTextoFm) != 0
-        ) {
-            desenharTexto(
-                atual.radioTextoFmValido
-                    ? textoOuTraco(atual.radioTextoFm)
-                    : "-",
-                8, 143, 304, 24,
-                FONTE_AA_PEQUENA,
-                paletaAtual.secundaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.sinalFmValido != anterior->sinalFmValido ||
-            atual.sinalFmDecimosDbuv != anterior->sinalFmDecimosDbuv
-        ) {
-            char texto[40];
-            if (atual.sinalFmValido) {
-                int32_t sinal = atual.sinalFmDecimosDbuv;
-                bool negativo = sinal < 0;
-                uint32_t absoluto = static_cast<uint32_t>(
-                    negativo ? -sinal : sinal
-                );
-                snprintf(
-                    texto,
-                    sizeof(texto),
-                    "SINAL  %s%lu.%01lu dBµV",
-                    negativo ? "-" : "",
-                    static_cast<unsigned long>(absoluto / 10),
-                    static_cast<unsigned long>(absoluto % 10)
-                );
-            } else {
-                snprintf(texto, sizeof(texto), "SINAL  -");
-            }
-            desenharTexto(
-                texto,
-                8, 174, 304, 25,
-                FONTE_AA_NORMAL,
-                paletaAtual.secundaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (completo) {
-            campos += desenharRodapeRadioFm(false);
-        }
-
-        return campos;
-    }
-
-    uint32_t desenharRelogio(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = 0;
-        if (completo) {
-            tft.drawFastHLine(10, 53, 300, paletaAtual.atenuada);
-            tft.drawFastHLine(10, 202, 300, paletaAtual.atenuada);
-            desenharCartao(
-                9,
-                136,
-                302,
-                58,
-                5,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                1,
-                paletaAtual.fundo
-            );
-            tft.fillRect(130, 154, 1, 33, paletaAtual.atenuada);
-            tft.fillRect(240, 154, 1, 33, paletaAtual.atenuada);
-            tft.fillRect(108, 210, 1, 25, paletaAtual.atenuada);
-            tft.fillRect(211, 210, 1, 25, paletaAtual.atenuada);
-            campos += 7;
-        }
-
-        if (
-            completo ||
-            strcmp(atual.titulo, anterior->titulo) != 0
-        ) {
-            desenharTextoVisivel(
-                textoOuTraco(atual.titulo),
-                13, 7, 126, 19,
-                FONTE_AA_NORMAL,
-                paletaAtual.secundaria,
-                paletaAtual.fundo
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.climaValido != anterior->climaValido ||
-            atual.temperaturaDecimosC !=
-                anterior->temperaturaDecimosC ||
-            atual.umidadePercentual != anterior->umidadePercentual
-        ) {
-            constexpr int Y_ICONE = 15;
-            constexpr int ALTURA_CAMPO = 24;
-            constexpr int X_ICONE_TEMPERATURA = 140;
-            constexpr int X_TEXTO_TEMPERATURA = 168;
-            constexpr int LARGURA_TEXTO_TEMPERATURA = 49;
-            constexpr int X_ICONE_UMIDADE = 230;
-            constexpr int X_TEXTO_UMIDADE = 258;
-            constexpr int LARGURA_TEXTO_UMIDADE = 31;
-
-            // Uma unica regiao reservada aos dois indicadores impede que a
-            // atualizacao parcial apague a data ou o sino do chime.
-            tft.fillRect(140, 14, 161, 26, paletaAtual.fundo);
-            desenharIconeAlpha4(
-                ICON_TEMPERATURA_24_A4,
-                ICON_CLIMA_W,
-                ICON_CLIMA_H,
-                X_ICONE_TEMPERATURA,
-                Y_ICONE,
-                paletaAtual.primaria,
-                paletaAtual.fundo
-            );
-            desenharIconeAlpha4(
-                ICON_UMIDADE_24_A4,
-                ICON_CLIMA_W,
-                ICON_CLIMA_H,
-                X_ICONE_UMIDADE,
-                Y_ICONE,
-                paletaAtual.secundaria,
-                paletaAtual.fundo
-            );
-
-            char temperatura[12];
-            char umidade[8];
-            if (atual.climaValido) {
-                const int32_t temperaturaDecimos =
-                    atual.temperaturaDecimosC;
-                const uint32_t temperaturaAbsoluta =
-                    temperaturaDecimos < 0
-                        ? static_cast<uint32_t>(-temperaturaDecimos)
-                        : static_cast<uint32_t>(temperaturaDecimos);
-                snprintf(
-                    temperatura,
-                    sizeof(temperatura),
-                    "%s%lu.%lu°C",
-                    temperaturaDecimos < 0 ? "-" : "",
-                    static_cast<unsigned long>(temperaturaAbsoluta / 10U),
-                    static_cast<unsigned long>(temperaturaAbsoluta % 10U)
-                );
-                snprintf(
-                    umidade,
-                    sizeof(umidade),
-                    "%u%%",
-                    atual.umidadePercentual
-                );
-            } else {
-                snprintf(temperatura, sizeof(temperatura), "--°C");
-                snprintf(umidade, sizeof(umidade), "--%%");
-            }
-
-            desenharTexto(
-                temperatura,
-                X_TEXTO_TEMPERATURA,
-                Y_ICONE,
-                LARGURA_TEXTO_TEMPERATURA,
-                ALTURA_CAMPO,
-                maiorFonteTexto(
-                    temperatura,
-                    LARGURA_TEXTO_TEMPERATURA,
-                    ALTURA_CAMPO
-                ),
-                paletaAtual.secundaria,
-                paletaAtual.fundo
-            );
-            desenharTexto(
-                umidade,
-                X_TEXTO_UMIDADE,
-                Y_ICONE,
-                LARGURA_TEXTO_UMIDADE,
-                ALTURA_CAMPO,
-                maiorFonteTexto(
-                    umidade,
-                    LARGURA_TEXTO_UMIDADE,
-                    ALTURA_CAMPO
-                ),
-                paletaAtual.secundaria,
-                paletaAtual.fundo
-            );
-            tft.drawFastVLine(223, 15, 24, paletaAtual.atenuada);
-            tft.drawFastVLine(295, 15, 24, paletaAtual.atenuada);
-            campos += 7;
-        }
-
-        if (
-            completo ||
-            atual.chimeAtivo != anterior->chimeAtivo
-        ) {
-            // O sino identifica o chime; a área é limpa também ao desativá-lo.
-            tft.fillRect(301, 14, 19, 26, paletaAtual.fundo);
-            if (atual.chimeAtivo) {
-                desenharIconeAlpha4(
-                    ICON_BELL_A4,
-                    ICON_BELL_W,
-                    ICON_BELL_H,
-                    302, 18,
-                    paletaAtual.primaria,
-                    paletaAtual.fundo
-                );
-            }
-            campos++;
-        }
-
-        if (
-            completo ||
-            strcmp(atual.data, anterior->data) != 0
-        ) {
-            desenharTextoVisivel(
-                textoOuTraco(atual.data),
-                13, 30, 126, 14,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.horarioDisponivel != anterior->horarioDisponivel ||
-            atual.hora != anterior->hora ||
-            atual.minuto != anterior->minuto
-        ) {
-            char texto[12];
-            if (atual.horarioDisponivel) {
-                snprintf(texto, sizeof(texto), "%02u:%02u", atual.hora, atual.minuto);
-            } else {
-                snprintf(texto, sizeof(texto), "--:--");
-            }
-            desenharTextoVisivel(
-                texto,
-                14,
-                59,
-                228,
-                71,
-                FONTE_AA_RELOGIO,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true,
-                false,
-                -5
-            );
-            campos++;
-        }
-
-        if (completo) {
-            tft.fillRect(250, 66, 1, 63, paletaAtual.atenuada);
-        }
-        if (
-            completo ||
-            atual.horarioDisponivel != anterior->horarioDisponivel ||
-            atual.segundo != anterior->segundo
-        ) {
-            char segundos[4];
-            if (atual.horarioDisponivel) {
-                snprintf(
-                    segundos,
-                    sizeof(segundos),
-                    "%02u",
-                    static_cast<unsigned>(atual.segundo)
-                );
-            } else {
-                strlcpy(segundos, "--", sizeof(segundos));
-            }
-            desenharTextoVisivel(
-                segundos,
-                258, 77, 48, 31,
-                FONTE_AA_VALOR,
-                paletaAtual.secundaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-        if (completo) {
-            desenharTextoVisivel(
-                "SEG",
-                258, 112, 48, 11,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        bool proximoMudou =
-            completo ||
-            atual.proximoAlarmeDisponivel !=
-                anterior->proximoAlarmeDisponivel ||
-            strcmp(
-                atual.proximoAlarmeHorario,
-                anterior->proximoAlarmeHorario
-            ) != 0 ||
-            strcmp(
-                atual.proximoAlarmeRecorrencia,
-                anterior->proximoAlarmeRecorrencia
-            ) != 0 ||
-            strcmp(
-                atual.proximoAlarmeFonte,
-                anterior->proximoAlarmeFonte
-            ) != 0;
-        if (proximoMudou) {
-            desenharCartao(
-                9, 136, 302, 58, 5,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                1,
-                paletaAtual.fundo
-            );
-            tft.fillRect(130, 154, 1, 33, paletaAtual.atenuada);
-            tft.fillRect(240, 154, 1, 33, paletaAtual.atenuada);
-
-            desenharTextoVisivel(
-                "PRÓXIMO ALARME",
-                18, 143, 104, 11,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            if (atual.proximoAlarmeDisponivel) {
-                desenharTextoVisivel(
-                    atual.proximoAlarmeHorario,
-                    18, 158, 104, 29,
-                    FONTE_AA_VALOR,
-                    paletaAtual.primaria,
-                    paletaAtual.superficie
-                );
-                desenharTextoVisivel(
-                    atual.proximoAlarmeRecorrencia,
-                    137, 155, 96, 16,
-                    FONTE_AA_NORMAL,
-                    paletaAtual.secundaria,
-                    paletaAtual.superficie,
-                    true
-                );
-                desenharTextoVisivel(
-                    atual.proximoAlarmeFonte,
-                    137, 174, 96, 13,
-                    FONTE_AA_PEQUENA,
-                    paletaAtual.atenuada,
-                    paletaAtual.superficie,
-                    true
-                );
-                desenharIconeAlpha4(
-                    ICON_ALARM_CLOCK_A4,
-                    ICON_ALARM_CLOCK_W,
-                    ICON_ALARM_CLOCK_H,
-                    266, 144,
-                    paletaAtual.primaria,
-                    paletaAtual.superficie
-                );
-                desenharTextoVisivel(
-                    "ATIVO",
-                    247, 174, 56, 13,
-                    FONTE_AA_PEQUENA,
-                    paletaAtual.secundaria,
-                    paletaAtual.superficie,
-                    true
-                );
-                campos += 6;
-            } else {
-                desenharTextoVisivel(
-                    "--:--",
-                    18, 158, 104, 29,
-                    FONTE_AA_VALOR,
-                    paletaAtual.atenuada,
-                    paletaAtual.superficie
-                );
-                desenharTextoVisivel(
-                    "NENHUM",
-                    137, 155, 96, 16,
-                    FONTE_AA_NORMAL,
-                    paletaAtual.atenuada,
-                    paletaAtual.superficie,
-                    true
-                );
-                desenharTextoVisivel(
-                    "ALARME ATIVO",
-                    137, 174, 96, 13,
-                    FONTE_AA_PEQUENA,
-                    paletaAtual.atenuada,
-                    paletaAtual.superficie,
-                    true
-                );
-                campos += 4;
-            }
-        }
-
-        if (
-            completo ||
-            atual.rtcRespondendo != anterior->rtcRespondendo ||
-            atual.sincronizacaoNtpValida !=
-                anterior->sincronizacaoNtpValida ||
-            atual.quantidadeAlarmes != anterior->quantidadeAlarmes
-        ) {
-            tft.fillRect(10, 203, 300, 37, paletaAtual.fundo);
-            tft.fillRect(108, 210, 1, 25, paletaAtual.atenuada);
-            tft.fillRect(211, 210, 1, 25, paletaAtual.atenuada);
-
-            desenharIconeAlpha4(
-                ICON_CLOCK_A4,
-                ICON_CLOCK_W,
-                ICON_CLOCK_H,
-                18, 212,
-                paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-            desenharTextoVisivel(
-                "RTC",
-                42, 208, 58, 12,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-            desenharTextoVisivel(
-                atual.rtcRespondendo ? "OK" : "--",
-                42, 224, 58, 12,
-                FONTE_AA_PEQUENA,
-                paletaAtual.secundaria,
-                paletaAtual.fundo
-            );
-
-            desenharIconeAlpha4(
-                ICON_GLOBE_A4,
-                ICON_GLOBE_W,
-                ICON_GLOBE_H,
-                119, 211,
-                paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-            desenharTextoVisivel(
-                "NTP",
-                144, 208, 58, 12,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-            desenharTextoVisivel(
-                atual.sincronizacaoNtpValida ? "OK" : "--",
-                144, 224, 58, 12,
-                FONTE_AA_PEQUENA,
-                paletaAtual.secundaria,
-                paletaAtual.fundo
-            );
-
-            desenharIconeAlpha4(
-                ICON_ALARM_CLOCK_A4,
-                ICON_ALARM_CLOCK_W,
-                ICON_ALARM_CLOCK_H,
-                220, 210,
-                paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-            desenharTextoVisivel(
-                "ALARMES",
-                245, 208, 62, 12,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo
-            );
-            char quantidade[5];
-            snprintf(
-                quantidade,
-                sizeof(quantidade),
-                "%u",
-                static_cast<unsigned>(atual.quantidadeAlarmes)
-            );
-            desenharTextoVisivel(
-                quantidade,
-                245, 224, 62, 12,
-                FONTE_AA_PEQUENA,
-                paletaAtual.primaria,
-                paletaAtual.fundo
-            );
-            campos += 9;
-        }
-        return campos;
-    }
-
-    uint32_t desenharMensagem(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        if (!completo && strcmp(atual.mensagem, anterior->mensagem) == 0) {
-            return 0;
-        }
-        const char* texto = textoOuTraco(atual.mensagem);
-        const bool mensagemConexaoRadioWeb =
-            strcmp(texto, "CONECTANDO À ESTAÇÃO...") == 0 ||
-            strcmp(texto, "CONECTANDO AO WI-FI...") == 0 ||
-            strcmp(texto, "BUFFERIZANDO ÁUDIO...") == 0;
-        const FonteAa& fonte =
-            mensagemConexaoRadioWeb
-                ? FONTE_AA_NORMAL
-                : maiorFonteTexto(texto, 300, 52);
-        desenharTexto(
-            texto,
-            10,
-            82,
-            300,
-            52,
-            fonte,
-            paletaAtual.primaria,
-            paletaAtual.fundo,
-            true
-        );
-        return 1;
-    }
-
-    uint32_t desenharAlarme(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = 0;
-        const bool nomeMudou =
-            completo ||
-            strcmp(atual.mensagem, anterior->mensagem) != 0;
-        const bool volumeMudou =
-            completo ||
-            atual.volume != anterior->volume;
-
-        if (completo) {
-            desenharTexto(
-                "ALARME ATIVO",
-                10, 38, 300, 18,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (nomeMudou) {
-            const char* nome = textoOuTraco(atual.mensagem);
-            desenharTexto(
-                nome,
-                10, 57, 300, 46,
-                maiorFonteTexto(nome, 300, 46),
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (volumeMudou) {
-            char volume[20];
-            snprintf(
-                volume,
-                sizeof(volume),
-                "VOLUME %d/%d",
-                atual.volume,
-                VOLUME_MAXIMO
-            );
-            desenharTexto(
-                volume,
-                10, 112, 300, 34,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.secundaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (completo) {
-            char soneca[32];
-            snprintf(
-                soneca,
-                sizeof(soneca),
-                "SONECA %u/%u MIN",
-                static_cast<unsigned>(atual.minutosSonecaAlarme),
-                static_cast<unsigned>(LIMITE_SONECA_ALARME_MINUTOS)
-            );
-            desenharTexto(
-                soneca,
-                10, 157, 300, 26,
-                FONTE_AA_NORMAL,
-                atual.minutosSonecaAlarme >=
-                        LIMITE_SONECA_ALARME_MINUTOS
-                    ? paletaAtual.atenuada
-                    : paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            desenharTexto(
-                atual.minutosSonecaAlarme >=
-                        LIMITE_SONECA_ALARME_MINUTOS
-                    ? "A: LIMITE 30 MIN"
-                    : "A: SONECA +5 MIN",
-                8,
-                TOPO_RODAPE,
-                150,
-                TFT_ALTURA - TOPO_RODAPE,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            desenharTexto(
-                "B: CANCELAR",
-                162,
-                TOPO_RODAPE,
-                TFT_LARGURA - 170,
-                TFT_ALTURA - TOPO_RODAPE,
-                FONTE_AA_PEQUENA,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                false,
-                true
-            );
-            campos += 3;
-        }
-
-        return campos;
-    }
-
-    uint32_t desenharConfiguracaoWifi(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        const bool redeMudou =
-            completo ||
-            strcmp(atual.wifiSsid, anterior->wifiSsid) != 0;
-        const bool enderecoMudou =
-            completo ||
-            strcmp(atual.wifiIp, anterior->wifiIp) != 0;
-        uint32_t campos = 0;
-
-        if (completo) {
-            desenharTexto(
-                "CONECTE-SE À REDE",
-                10, 46, 300, 22,
-                FONTE_AA_NORMAL,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            desenharTexto(
-                "NO NAVEGADOR, ACESSE",
-                10, 126, 300, 22,
-                FONTE_AA_NORMAL,
-                paletaAtual.atenuada,
-                paletaAtual.fundo,
-                true
-            );
-            desenharTexto(
-                "AGUARDANDO CONFIGURAÇÃO",
-                8,
-                TOPO_RODAPE,
-                TFT_LARGURA - 16,
-                TFT_ALTURA - TOPO_RODAPE,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie,
-                true
-            );
-            campos += 3;
-        }
-
-        if (redeMudou) {
-            desenharTexto(
-                textoOuTraco(atual.wifiSsid),
-                10, 72, 300, 40,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        if (enderecoMudou) {
-            desenharTexto(
-                textoOuTraco(atual.wifiIp),
-                10, 152, 300, 40,
-                FONTE_AA_DESTAQUE,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-            campos++;
-        }
-
-        return campos;
-    }
-
 }
 
-void aplicarOrdemCoresTft(bool bgr) {
-    // setRotation() da Adafruit grava MADCTL sem o bit BGR (0x08), anulando
-    // o 0x08 enviado pela tabela de init. Reaplicamos o bit preservando a
-    // orientacao escolhida. O envio tambem e necessario para remover o BGR
-    // quando o usuario volta para RGB.
-    uint8_t madctl = 0;
-    switch (tft.getRotation()) {
-        case 0:
-            madctl = ST77XX_MADCTL_MX | ST77XX_MADCTL_MY;
+void desenharRadioWeb(const EstadoUiTftPoc& estado) {
+    desenharCabecalhoRadioWeb(estado);
+    desenharEstacaoRadioWeb(estado);
+    desenharFaixaRadioWeb(estado);
+    desenharEstrelasRadioWeb(estado);
+
+    tft.fillRoundRect(288, 28, 130, 83, 6, paletaAtual.superficie);
+    tft.drawRoundRect(288, 28, 130, 83, 6, paletaAtual.atenuada);
+    desenharCodecRadioWeb(estado);
+    desenharBitrateRadioWeb(estado);
+    desenharBufferRadioWeb(estado);
+
+    desenharRodape(
+        estado.selecaoWeb
+            ? "A: CLIQUE CONFIRMA"
+            : "A: VOL · CLIQUE MENU",
+        estado.selecaoWeb
+            ? "B: CLIQUE VOLTA"
+            : "B: GIRAR · LISTA"
+    );
+    if (estado.volumeSobreposto) {
+        desenharVolume(estado);
+    }
+}
+
+uint32_t atualizarRadioWebParcial(
+    const EstadoUiTftPoc& estado,
+    const EstadoUiTftPoc& anterior
+) {
+    if (
+        estado.selecaoWeb != anterior.selecaoWeb ||
+        estado.volumeSobreposto != anterior.volumeSobreposto
+    ) {
+        tft.fillScreen(paletaAtual.fundo);
+        desenharRadioWeb(estado);
+        return 10;
+    }
+    if (estado.volumeSobreposto) {
+        if (estado.volume != anterior.volume) {
+            desenharVolume(estado);
+            return 1;
+        }
+        return 0;
+    }
+
+    uint32_t campos = 0;
+    if (
+        strcmp(estado.titulo, anterior.titulo) != 0 ||
+        estado.wifiRssi != anterior.wifiRssi ||
+        estado.wifiConectado != anterior.wifiConectado
+    ) {
+        desenharCabecalhoRadioWeb(estado);
+        ++campos;
+    }
+    if (strcmp(estado.estacao, anterior.estacao) != 0) {
+        desenharEstacaoRadioWeb(estado);
+        ++campos;
+    }
+    if (
+        strcmp(estado.faixa, anterior.faixa) != 0 ||
+        strcmp(estado.estadoWeb, anterior.estadoWeb) != 0
+    ) {
+        desenharFaixaRadioWeb(estado);
+        ++campos;
+    }
+    if (estado.estrelasWeb != anterior.estrelasWeb) {
+        desenharEstrelasRadioWeb(estado);
+        ++campos;
+    }
+    if (
+        estado.dadosWebValidos != anterior.dadosWebValidos ||
+        strcmp(estado.codec, anterior.codec) != 0
+    ) {
+        desenharCodecRadioWeb(estado);
+        ++campos;
+    }
+    if (
+        estado.dadosWebValidos != anterior.dadosWebValidos ||
+        estado.bitrate != anterior.bitrate
+    ) {
+        desenharBitrateRadioWeb(estado);
+        ++campos;
+    }
+    if (
+        estado.dadosWebValidos != anterior.dadosWebValidos ||
+        estado.bufferMs != anterior.bufferMs ||
+        estado.bufferBytes != anterior.bufferBytes ||
+        estado.bufferTotalBytes != anterior.bufferTotalBytes
+    ) {
+        desenharBufferRadioWeb(estado);
+        ++campos;
+    }
+    return campos;
+}
+
+void desenharDataRelogio(const EstadoUiTftPoc& estado) {
+    char data[64];
+    if (estado.horarioDisponivel) {
+        snprintf(
+            data,
+            sizeof(data),
+            "%s · %s",
+            estado.titulo,
+            estado.data
+        );
+    } else {
+        strlcpy(data, estado.titulo, sizeof(data));
+    }
+    tft.fillRect(10, 3, 190, 25, paletaAtual.fundo);
+    const FonteAa& fonte = maiorFonteVisivel(data, 190, 20);
+    desenharTextoVisivel(
+        data,
+        10, 4, 190, 20,
+        fonte,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+}
+
+void desenharClimaRelogio(const EstadoUiTftPoc& estado) {
+    tft.fillRect(238, 2, 190, 27, paletaAtual.fundo);
+    desenharIconeAlpha4(
+        ICON_TEMPERATURA_24_A4,
+        ICON_CLIMA_W,
+        ICON_CLIMA_H,
+        240, 3,
+        paletaAtual.primaria,
+        paletaAtual.fundo
+    );
+    desenharIconeAlpha4(
+        ICON_UMIDADE_24_A4,
+        ICON_CLIMA_W,
+        ICON_CLIMA_H,
+        343, 3,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+
+    char temperatura[12];
+    char umidade[8];
+    if (estado.climaValido) {
+        const int32_t temperaturaDecimos = estado.temperaturaDecimosC;
+        const uint32_t absoluto = static_cast<uint32_t>(
+            temperaturaDecimos < 0
+                ? -temperaturaDecimos
+                : temperaturaDecimos
+        );
+        snprintf(
+            temperatura,
+            sizeof(temperatura),
+            "%s%lu.%lu°C",
+            temperaturaDecimos < 0 ? "-" : "",
+            static_cast<unsigned long>(absoluto / 10),
+            static_cast<unsigned long>(absoluto % 10)
+        );
+        snprintf(
+            umidade,
+            sizeof(umidade),
+            "%u%%",
+            static_cast<unsigned>(estado.umidadePercentual)
+        );
+    } else {
+        strlcpy(temperatura, "--°C", sizeof(temperatura));
+        strlcpy(umidade, "--%", sizeof(umidade));
+    }
+
+    textoAuto(
+        temperatura,
+        267, 3, 61, 24,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+    tft.drawFastVLine(335, 5, 20, paletaAtual.atenuada);
+    textoAuto(
+        umidade,
+        370, 3, 36, 24,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+    if (estado.chimeAtivo) {
+        desenharIconeAlpha4(
+            ICON_BELL_A4,
+            ICON_BELL_W,
+            ICON_BELL_H,
+            410, 6,
+            paletaAtual.primaria,
+            paletaAtual.fundo
+        );
+    }
+}
+
+void desenharHorarioRelogio(const EstadoUiTftPoc& estado) {
+    char horario[12];
+    if (estado.horarioDisponivel) {
+        snprintf(
+            horario,
+            sizeof(horario),
+            "%02u:%02u",
+            estado.hora,
+            estado.minuto
+        );
+    } else {
+        strlcpy(horario, "--:--", sizeof(horario));
+    }
+    desenharTextoVisivel(
+        horario,
+        10, 35, 246, 59,
+        FONTE_AA_FREQUENCIA,
+        paletaAtual.primaria,
+        paletaAtual.fundo,
+        true
+    );
+}
+
+void desenharSegundosRelogio(const EstadoUiTftPoc& estado) {
+    tft.fillRect(266, 38, 62, 53, paletaAtual.fundo);
+    tft.drawFastVLine(264, 41, 47, paletaAtual.atenuada);
+    char segundos[4];
+    if (estado.horarioDisponivel) {
+        snprintf(
+            segundos,
+            sizeof(segundos),
+            "%02u",
+            static_cast<unsigned>(estado.segundo)
+        );
+    } else {
+        strlcpy(segundos, "--", sizeof(segundos));
+    }
+    desenharTextoVisivel(
+        segundos,
+        275, 44, 48, 30,
+        FONTE_AA_DESTAQUE,
+        paletaAtual.secundaria,
+        paletaAtual.fundo,
+        true
+    );
+    desenharTextoVisivel(
+        "SEG",
+        275, 75, 48, 13,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.fundo,
+        true
+    );
+}
+
+void desenharStatusRelogio(const EstadoUiTftPoc& estado) {
+    tft.fillRect(332, 38, 86, 49, paletaAtual.fundo);
+    char linha[20];
+    snprintf(
+        linha,
+        sizeof(linha),
+        "RTC  %s",
+        estado.rtcRespondendo ? "OK" : "--"
+    );
+    desenharTextoVisivel(
+        linha,
+        332, 38, 86, 14,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.fundo,
+        false,
+        true
+    );
+    snprintf(
+        linha,
+        sizeof(linha),
+        "NTP  %s",
+        estado.sincronizacaoNtpValida ? "OK" : "--"
+    );
+    desenharTextoVisivel(
+        linha,
+        332, 55, 86, 14,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.fundo,
+        false,
+        true
+    );
+    snprintf(
+        linha,
+        sizeof(linha),
+        "%u ALARMES",
+        static_cast<unsigned>(estado.quantidadeAlarmes)
+    );
+    desenharTextoVisivel(
+        linha,
+        332, 72, 86, 14,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.fundo,
+        false,
+        true
+    );
+}
+
+void desenharProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
+    tft.fillRoundRect(9, 100, 410, 37, 5, paletaAtual.superficie);
+    tft.drawRoundRect(9, 100, 410, 37, 5, paletaAtual.atenuada);
+    desenharIconeAlpha4(
+        ICON_ALARM_CLOCK_A4,
+        ICON_ALARM_CLOCK_W,
+        ICON_ALARM_CLOCK_H,
+        18, 110,
+        paletaAtual.primaria,
+        paletaAtual.superficie
+    );
+    desenharTextoVisivel(
+        estado.proximoAlarmeDisponivel
+            ? estado.proximoAlarmeHorario
+            : "--:--",
+        45, 104, 80, 31,
+        FONTE_AA_DESTAQUE,
+        estado.proximoAlarmeDisponivel
+            ? paletaAtual.primaria
+            : paletaAtual.atenuada,
+        paletaAtual.superficie
+    );
+
+    char detalhes[64];
+    if (estado.proximoAlarmeDisponivel) {
+        snprintf(
+            detalhes,
+            sizeof(detalhes),
+            "%s · %s",
+            estado.proximoAlarmeRecorrencia,
+            estado.proximoAlarmeFonte
+        );
+    } else {
+        strlcpy(detalhes, "NENHUM ALARME", sizeof(detalhes));
+    }
+    const FonteAa& fonte = maiorFonteVisivel(detalhes, 266, 21);
+    desenharTextoVisivel(
+        detalhes,
+        139, 108, 266, 21,
+        fonte,
+        estado.proximoAlarmeDisponivel
+            ? paletaAtual.secundaria
+            : paletaAtual.atenuada,
+        paletaAtual.superficie,
+        false,
+        true
+    );
+}
+
+void desenharRelogio(const EstadoUiTftPoc& estado) {
+    desenharDataRelogio(estado);
+    desenharClimaRelogio(estado);
+    tft.drawFastHLine(10, 30, 408, paletaAtual.atenuada);
+    desenharHorarioRelogio(estado);
+    desenharSegundosRelogio(estado);
+    desenharStatusRelogio(estado);
+    desenharProximoAlarmeRelogio(estado);
+}
+
+uint32_t atualizarRelogioParcial(
+    const EstadoUiTftPoc& estado,
+    const EstadoUiTftPoc& anterior
+) {
+    uint32_t campos = 0;
+    if (
+        estado.horarioDisponivel != anterior.horarioDisponivel ||
+        estado.hora != anterior.hora ||
+        estado.minuto != anterior.minuto
+    ) {
+        desenharHorarioRelogio(estado);
+        ++campos;
+    }
+    if (
+        estado.horarioDisponivel != anterior.horarioDisponivel ||
+        estado.segundo != anterior.segundo
+    ) {
+        desenharSegundosRelogio(estado);
+        ++campos;
+    }
+    if (
+        strcmp(estado.titulo, anterior.titulo) != 0 ||
+        strcmp(estado.data, anterior.data) != 0
+    ) {
+        desenharDataRelogio(estado);
+        ++campos;
+    }
+    if (
+        estado.climaValido != anterior.climaValido ||
+        estado.temperaturaDecimosC != anterior.temperaturaDecimosC ||
+        estado.umidadePercentual != anterior.umidadePercentual ||
+        estado.chimeAtivo != anterior.chimeAtivo
+    ) {
+        desenharClimaRelogio(estado);
+        ++campos;
+    }
+    if (
+        estado.proximoAlarmeDisponivel != anterior.proximoAlarmeDisponivel ||
+        strcmp(
+            estado.proximoAlarmeHorario,
+            anterior.proximoAlarmeHorario
+        ) != 0 ||
+        strcmp(
+            estado.proximoAlarmeRecorrencia,
+            anterior.proximoAlarmeRecorrencia
+        ) != 0 ||
+        strcmp(
+            estado.proximoAlarmeFonte,
+            anterior.proximoAlarmeFonte
+        ) != 0
+    ) {
+        desenharProximoAlarmeRelogio(estado);
+        ++campos;
+    }
+    if (
+        estado.rtcRespondendo != anterior.rtcRespondendo ||
+        estado.sincronizacaoNtpValida !=
+            anterior.sincronizacaoNtpValida ||
+        estado.quantidadeAlarmes != anterior.quantidadeAlarmes
+    ) {
+        desenharStatusRelogio(estado);
+        ++campos;
+    }
+    return campos;
+}
+
+void desenharAlarmeAtivo(const EstadoUiTftPoc& estado) {
+    desenharCabecalho("ALARME", estado.horarioDisponivel ? estado.indicadorTopoDireito : "");
+    desenharIconeAlpha4(
+        ICON_ALARM_CLOCK_A4,
+        ICON_ALARM_CLOCK_W,
+        ICON_ALARM_CLOCK_H,
+        66, 58,
+        paletaAtual.primaria,
+        paletaAtual.fundo
+    );
+    tft.drawFastVLine(138, 31, 79, paletaAtual.primaria);
+    textoAuto(estado.mensagem, 154, 35, 254, 42, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
+    char resumo[64];
+    snprintf(
+        resumo,
+        sizeof(resumo),
+        "VOL %d · ADIADO %u min",
+        estado.volume,
+        estado.minutosSonecaAlarme
+    );
+    desenharTexto(resumo, 154, 80, 254, 25, FONTE_AA_NORMAL, paletaAtual.primaria, paletaAtual.fundo, true);
+    desenharRodape("A: ADIAR / SILENCIAR", "B: CANCELAR");
+}
+
+void desenharDiasAlarme(const EstadoUiTftPoc& estado) {
+    static constexpr const char* DIAS[] = {
+        "DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"
+    };
+    desenharTexto("DIAS PERSONALIZADOS", 10, 28, 408, 20, FONTE_AA_NORMAL, paletaAtual.primaria, paletaAtual.fundo, true);
+    for (uint8_t dia = 0; dia < 7; ++dia) {
+        const int x = 9 + dia * 60;
+        const bool marcado = (estado.mascaraDiasAlarme & (1U << dia)) != 0;
+        const bool foco = dia == estado.diaSelecionadoAlarme;
+        desenharCartao(x, 58, 52, 32, foco);
+        desenharTexto(
+            DIAS[dia],
+            x + 2,
+            62,
+            48,
+            24,
+            FONTE_AA_PEQUENA,
+            marcado ? paletaAtual.primaria : paletaAtual.atenuada,
+            foco ? paletaAtual.superficie : paletaAtual.fundo,
+            true
+        );
+    }
+    desenharTexto(estado.ajudaCampoAlarme, 10, 97, 408, 18, FONTE_AA_PEQUENA, paletaAtual.secundaria, paletaAtual.fundo, true);
+}
+
+void desenharListaAlarmes(const EstadoUiTftPoc& estado) {
+    const uint8_t quantidade = min(
+        estado.quantidadeItensAlarmes,
+        static_cast<uint8_t>(2)
+    );
+    desenharLista(
+        estado.itensAlarmes,
+        quantidade,
+        min(
+            estado.itemAlarmeSelecionado,
+            quantidade > 0
+                ? static_cast<uint8_t>(quantidade - 1)
+                : static_cast<uint8_t>(0)
+        )
+    );
+}
+
+void desenharCampoAlarme(const EstadoUiTftPoc& estado) {
+    desenharCartao(42, 35, 344, 66, false);
+    desenharTexto(estado.rotuloCampoAlarme, 56, 40, 316, 18, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo, true);
+    textoAuto(estado.valorCampoAlarme, 56, 58, 316, 34, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
+    desenharTexto(estado.ajudaCampoAlarme, 20, 102, 388, 17, FONTE_AA_PEQUENA, paletaAtual.secundaria, paletaAtual.fundo, true);
+}
+
+void desenharConfiguracaoAlarmes(const EstadoUiTftPoc& estado) {
+    desenharCabecalho(estado.titulo, estado.indicadorTopoDireito);
+    switch (estado.vistaAlarmes) {
+        case VistaAlarmesUiTft::LISTA:
+            desenharListaAlarmes(estado);
             break;
-        case 1:
-            madctl = ST77XX_MADCTL_MY | ST77XX_MADCTL_MV;
+        case VistaAlarmesUiTft::EDITOR:
+            desenharCampoAlarme(estado);
             break;
-        case 2:
-            madctl = 0;
+        case VistaAlarmesUiTft::DIAS_PERSONALIZADOS:
+            desenharDiasAlarme(estado);
             break;
-        case 3:
+        case VistaAlarmesUiTft::CONFIRMAR_EXCLUSAO:
+            desenharCampoAlarme(estado);
+            desenharCartao(87, 45, 254, 58, true);
+            desenharTexto("EXCLUIR ALARME?", 98, 49, 232, 20, FONTE_AA_NORMAL, paletaAtual.primaria, paletaAtual.superficie, true);
+            desenharTexto("A: NÃO          B: SIM", 98, 74, 232, 18, FONTE_AA_PEQUENA, paletaAtual.primaria, paletaAtual.superficie, true);
+            break;
+        case VistaAlarmesUiTft::CONFIRMAR_SAIDA:
+        case VistaAlarmesUiTft::AVISO_SALVO:
+        case VistaAlarmesUiTft::EDITOR_CAMPO:
+        case VistaAlarmesUiTft::DATA_UNICA:
+        case VistaAlarmesUiTft::EDITAR_NOME:
         default:
-            madctl = ST77XX_MADCTL_MX | ST77XX_MADCTL_MV;
+            desenharCampoAlarme(estado);
             break;
     }
-    if (bgr) {
-        madctl |= 0x08;
+    if (estado.erroPersistenciaAlarme) {
+        desenharTexto("FALHA AO SALVAR", 100, 103, 228, 16, FONTE_AA_PEQUENA, paletaAtual.primaria, paletaAtual.fundo, true);
     }
-    tft.sendCommand(ST77XX_MADCTL, &madctl, 1);
+    switch (estado.vistaAlarmes) {
+        case VistaAlarmesUiTft::LISTA:
+            desenharRodape("A: GIRA · ENTRA", "B: VOLTA");
+            break;
+        case VistaAlarmesUiTft::DIAS_PERSONALIZADOS:
+            desenharRodape("A: GIRA · MARCA", "B: VOLTA");
+            break;
+        case VistaAlarmesUiTft::EDITOR:
+            desenharRodape("A: GIRA · ENTRA", "B: AJUSTA · VOLTA");
+            break;
+        default:
+            desenharRodape("A: CONFIRMA", "B: CANCELA / VOLTA");
+            break;
+    }
 }
+
+bool ehMenuHorizontal(const EstadoUiTftPoc& estado) {
+    if (!estado.configuracoesEmLista) {
+        return false;
+    }
+    if (strncmp(estado.titulo, "MENU ", 5) == 0) {
+        return true;
+    }
+    return
+        estado.quantidadeItensConfiguracoes == 2 &&
+        (
+            strcmp(estado.titulo, "CONFIGURAÇÕES") == 0 ||
+            strcmp(estado.titulo, "RELÓGIO") == 0
+        );
+}
+
+void desenharItemLateralMenu(
+    const char* texto,
+    int x
+) {
+    if (texto == nullptr || texto[0] == '\0') {
+        return;
+    }
+    const FonteAa& fonte = maiorFonteVisivel(texto, 121, 34);
+    desenharTextoVisivel(
+        texto,
+        x, 42, 121, 34,
+        fonte,
+        paletaAtual.atenuada,
+        paletaAtual.fundo,
+        true
+    );
+}
+
+void desenharMenuHorizontal(const EstadoUiTftPoc& estado) {
+    char tituloCabecalho[32];
+    if (strncmp(estado.titulo, "MENU ", 5) == 0) {
+        strlcpy(
+            tituloCabecalho,
+            estado.titulo,
+            sizeof(tituloCabecalho)
+        );
+    } else {
+        snprintf(
+            tituloCabecalho,
+            sizeof(tituloCabecalho),
+            "%s %u/%u",
+            estado.titulo,
+            static_cast<unsigned>(estado.itemConfiguracaoSelecionado + 1),
+            static_cast<unsigned>(estado.quantidadeItensConfiguracoes)
+        );
+    }
+    desenharCabecalho(tituloCabecalho, estado.indicadorTopoDireito);
+    tft.fillRect(
+        0,
+        ALTURA_CABECALHO,
+        TFT_LARGURA,
+        TOPO_RODAPE - ALTURA_CABECALHO,
+        paletaAtual.fundo
+    );
+
+    const uint8_t quantidade = estado.quantidadeItensConfiguracoes;
+    if (quantidade == 0) {
+        desenharRodape("A: GIRAR · NAVEGAR", "B: VOLTAR");
+        return;
+    }
+    const uint8_t selecionado = min(
+        estado.itemConfiguracaoSelecionado,
+        static_cast<uint8_t>(quantidade - 1)
+    );
+    if (selecionado > 0) {
+        desenharItemLateralMenu(
+            estado.itensConfiguracoes[selecionado - 1].titulo,
+            8
+        );
+    }
+    if (selecionado + 1 < quantidade) {
+        desenharItemLateralMenu(
+            estado.itensConfiguracoes[selecionado + 1].titulo,
+            299
+        );
+    }
+
+    tft.fillRoundRect(134, 31, 160, 75, 7, paletaAtual.superficie);
+    tft.drawRoundRect(134, 31, 160, 75, 7, paletaAtual.primaria);
+    const char* titulo = estado.itensConfiguracoes[selecionado].titulo;
+    const FonteAa& fonte = maiorFonteVisivel(titulo, 144, 29);
+    desenharTextoVisivel(
+        titulo,
+        142, 47, 144, 29,
+        fonte,
+        paletaAtual.primaria,
+        paletaAtual.superficie,
+        true
+    );
+
+    const char* complemento =
+        estado.itensConfiguracoes[selecionado].valor[0] != '\0'
+            ? estado.itensConfiguracoes[selecionado].valor
+            : estado.itensConfiguracoes[selecionado].subtitulo;
+    desenharTextoVisivel(
+        complemento,
+        142, 78, 144, 16,
+        FONTE_AA_PEQUENA,
+        paletaAtual.secundaria,
+        paletaAtual.superficie,
+        true
+    );
+    desenharRodape(
+        "A: GIRAR · NAVEGAR",
+        "A: ENTRAR · B: VOLTAR"
+    );
+}
+
+void desenharConfiguracoes(const EstadoUiTftPoc& estado) {
+    if (ehMenuHorizontal(estado)) {
+        desenharMenuHorizontal(estado);
+        return;
+    }
+    const bool raizConfiguracoes =
+        strcmp(estado.titulo, "CONFIGURAÇÕES") == 0;
+    desenharCabecalho(
+        estado.titulo,
+        raizConfiguracoes ? "SISTEMA" : estado.indicadorTopoDireito
+    );
+    if (estado.configuracoesEmLista) {
+        const uint8_t quantidade = raizConfiguracoes
+            ? min(
+                estado.quantidadeItensConfiguracoes,
+                static_cast<uint8_t>(3)
+            )
+            : estado.quantidadeItensConfiguracoes;
+        desenharLista(
+            estado.itensConfiguracoes,
+            quantidade,
+            min(
+                estado.itemConfiguracaoSelecionado,
+                quantidade > 0
+                    ? static_cast<uint8_t>(quantidade - 1)
+                    : static_cast<uint8_t>(0)
+            )
+        );
+        desenharRodape("A: GIRA · ENTRA", "B: VOLTA");
+        return;
+    }
+    desenharCartao(34, 34, 360, 68, false);
+    desenharTexto(estado.rotuloConfiguracao, 48, 39, 332, 18, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo, true);
+    textoAuto(estado.valorConfiguracao, 48, 57, 332, 36, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
+    desenharTexto(estado.ajudaConfiguracao, 20, 103, 388, 16, FONTE_AA_PEQUENA, paletaAtual.secundaria, paletaAtual.fundo, true);
+    desenharRodape("A: CONFIRMA", "B: CANCELA");
+}
+
+void desenharEstado(const EstadoUiTftPoc& estado) {
+    switch (estado.tela) {
+        case TelaUiTftPoc::CONFIGURACAO_WIFI:
+            desenharWifi(estado);
+            break;
+        case TelaUiTftPoc::RADIO_WEB:
+            desenharRadioWeb(estado);
+            break;
+        case TelaUiTftPoc::RADIO_FM:
+            desenharRadioFm(estado);
+            break;
+        case TelaUiTftPoc::RELOGIO:
+            desenharRelogio(estado);
+            break;
+        case TelaUiTftPoc::ALARME:
+            desenharAlarmeAtivo(estado);
+            break;
+        case TelaUiTftPoc::CONFIGURACAO_ALARMES:
+            desenharConfiguracaoAlarmes(estado);
+            break;
+        case TelaUiTftPoc::CONFIGURACOES:
+            desenharConfiguracoes(estado);
+            break;
+        case TelaUiTftPoc::MENSAGEM:
+        default:
+            desenharMensagem(estado);
+            break;
+    }
+}
+
+void desenharSplash() {
+    tft.fillScreen(0x0000);
+    PaletaUiTft paleta = PALETA_UI_TFT_LARANJA;
+    for (uint8_t indice = 0; indice < 3; ++indice) {
+        const int x = 34 + indice * 30;
+        tft.drawRoundRect(x, 24, 24, 37, 5, paleta.primaria);
+        char digito[2] = {static_cast<char>('1' + indice), '\0'};
+        desenharTexto(digito, x + 2, 30, 20, 24, FONTE_AA_NORMAL, paleta.primaria, paleta.fundo, true);
+    }
+    tft.drawRoundRect(27, 58, 98, 20, 4, paleta.primaria);
+    tft.drawCircle(42, 68, 4, paleta.primaria);
+    tft.drawCircle(110, 68, 4, paleta.primaria);
+    tft.drawFastHLine(56, 64, 40, paleta.primaria);
+    tft.drawFastHLine(56, 69, 40, paleta.primaria);
+    desenharTexto("RÁDIO NIXIE", 145, 29, 255, 38, FONTE_AA_DESTAQUE, paleta.primaria, paleta.fundo, true);
+    desenharTexto("NV3007 · INICIALIZANDO MÓDULOS", 145, 70, 255, 20, FONTE_AA_PEQUENA, paleta.secundaria, paleta.fundo, true);
+    tft.drawFastHLine(28, 108, 372, paleta.primaria);
+}
+
+}  // namespace
 
 bool iniciarUiTftPoc() {
-    uint32_t heapAntes = ESP.getFreeHeap();
-    uint32_t psramAntes = ESP.getFreePsram();
-
-    iniciarBacklightTft();
-    SPI.begin(PIN_TFT_SCK, -1, PIN_TFT_MOSI, PIN_TFT_CS);
-    tft.init(240, 320);
-    tft.invertDisplay(TFT_CORES_INVERTIDAS);
-    tft.setSPISpeed(FREQUENCIA_SPI_TFT_HZ);
-    tft.setRotation(1);
-    aplicarOrdemCoresTft(TFT_ORDEM_CORES_BGR);
-    tft.setTextWrap(false);
-    desenharSplashCreeper();
-
-    disponivel = tft.width() == TFT_LARGURA && tft.height() == TFT_ALTURA;
-    metricas.disponivel = disponivel;
-    metricas.variacaoHeapBytes = static_cast<int32_t>(ESP.getFreeHeap()) - static_cast<int32_t>(heapAntes);
-    metricas.variacaoPsramBytes = static_cast<int32_t>(ESP.getFreePsram()) - static_cast<int32_t>(psramAntes);
-
+    const uint32_t heapAntes = ESP.getFreeHeap();
+    const uint32_t psramAntes = ESP.getFreePsram();
+    Serial.println("NV3007: preparando backlight GPIO46.");
+    iniciarBacklight();
     Serial.printf(
-        "TFT ST7789V 2.8: %s, %dx%d, heap %+ld bytes, PSRAM %+ld bytes.\n",
-        disponivel ? "iniciado" : "dimensoes inesperadas",
+        "NV3007: iniciando painel 142x428 a %lu Hz.\n",
+        static_cast<unsigned long>(FREQUENCIA_SPI_TFT_HZ)
+    );
+    Serial.flush();
+    const bool iniciou = tft.begin(FREQUENCIA_SPI_TFT_HZ);
+    Serial.printf("NV3007: tft.begin=%s.\n", iniciou ? "OK" : "FALHA");
+    Serial.flush();
+    if (!iniciou) {
+        disponivel = false;
+        metricas.disponivel = false;
+        aplicarBacklight(0, false);
+        return false;
+    }
+
+    // Repete explicitamente a mesma sequencia do exemplo validado no painel.
+    // begin() ja aplica a rotacao do construtor, mas esta chamada tambem
+    // restabelece offsets e MADCTL antes das preferencias de cor.
+    tft.setRotation(1);
+    tft.invertDisplay(TFT_CORES_INVERTIDAS);
+    tft.setTextWrap(false);
+    disponivel =
+        tft.width() == TFT_LARGURA && tft.height() == TFT_ALTURA;
+    metricas.disponivel = disponivel;
+    metricas.variacaoHeapBytes =
+        static_cast<int32_t>(ESP.getFreeHeap()) -
+        static_cast<int32_t>(heapAntes);
+    metricas.variacaoPsramBytes =
+        static_cast<int32_t>(ESP.getFreePsram()) -
+        static_cast<int32_t>(psramAntes);
+    if (disponivel) {
+        Serial.println("NV3007: desenhando splash.");
+        Serial.flush();
+        desenharSplash();
+        Serial.println("NV3007: splash concluida.");
+        Serial.flush();
+    }
+    Serial.printf(
+        "TFT NV3007 2.79: %s, %dx%d, SPI %lu Hz, heap %+ld bytes, "
+        "PSRAM %+ld bytes.\n",
+        disponivel ? "iniciado" : "falha/dimensoes inesperadas",
         tft.width(),
         tft.height(),
+        static_cast<unsigned long>(FREQUENCIA_SPI_TFT_HZ),
         static_cast<long>(metricas.variacaoHeapBytes),
         static_cast<long>(metricas.variacaoPsramBytes)
     );
@@ -3140,32 +1926,24 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         return;
     }
 
-    bool estadoTftMudou = estado.tftLigado != tftLigadoAplicado;
-    bool brilhoTftMudou =
-        estado.brilhoTftPercentual != brilhoTftAplicado;
-    if (estadoTftMudou) {
-        if (!estado.tftLigado) {
-            aplicarBacklightTft(estado.brilhoTftPercentual, false);
-        }
-        tft.enableDisplay(estado.tftLigado);
-        if (estado.tftLigado) {
-            aplicarBacklightTft(estado.brilhoTftPercentual, true);
-        }
-        tftLigadoAplicado = estado.tftLigado;
-        brilhoTftAplicado = estado.brilhoTftPercentual;
-    } else if (brilhoTftMudou) {
-        aplicarBacklightTft(
-            estado.brilhoTftPercentual,
-            estado.tftLigado
-        );
-        brilhoTftAplicado = estado.brilhoTftPercentual;
-    }
-
-    bool inversaoCoresMudou =
+    const bool inversaoMudou =
+        !possuiEstadoAnterior ||
         estado.coresInvertidas != coresInvertidasAplicadas;
-    if (inversaoCoresMudou) {
+    if (inversaoMudou) {
         tft.invertDisplay(estado.coresInvertidas);
         coresInvertidasAplicadas = estado.coresInvertidas;
+        possuiEstadoAnterior = false;
+    }
+
+    const bool acordando = !tftLigadoAplicado && estado.tftLigado;
+    if (
+        !possuiEstadoAnterior ||
+        estado.tftLigado != tftLigadoAplicado ||
+        estado.brilhoTftPercentual != brilhoTftAplicado
+    ) {
+        aplicarBacklight(estado.brilhoTftPercentual, estado.tftLigado);
+        tftLigadoAplicado = estado.tftLigado;
+        brilhoTftAplicado = estado.brilhoTftPercentual;
     }
     if (!estado.tftLigado) {
         estadoAnterior = estado;
@@ -3173,164 +1951,99 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         return;
     }
 
-    bool completo =
-        !possuiEstadoAnterior ||
-        estado.tela != estadoAnterior.tela ||
-        estadoTftMudou ||
-        inversaoCoresMudou;
-    bool tituloMudou =
-        completo ||
-        strcmp(estado.titulo, estadoAnterior.titulo) != 0;
-    bool indicadorTopoDireitoMudou =
-        completo ||
-        strcmp(
-            estado.indicadorTopoDireito,
-            estadoAnterior.indicadorTopoDireito
-        ) != 0;
-    bool volumeMudou =
-        completo ||
-        estado.volume != estadoAnterior.volume;
-    bool volumeSobrepostoMudou =
-        completo ||
-        estado.volumeSobreposto != estadoAnterior.volumeSobreposto;
-    bool ocultandoVolumeSobreposto =
-        !completo &&
-        estadoAnterior.volumeSobreposto &&
-        !estado.volumeSobreposto &&
-        telaAceitaVolumeSobreposto(estado);
-    bool redesenharConteudo = completo || ocultandoVolumeSobreposto;
-
     if (
-        !completo &&
-        !tituloMudou &&
-        !indicadorTopoDireitoMudou &&
-        !volumeMudou &&
-        !volumeSobrepostoMudou &&
+        possuiEstadoAnterior &&
+        !acordando &&
+        !inversaoMudou &&
         estado.revisao == estadoAnterior.revisao
     ) {
         return;
     }
 
-    uint32_t inicioUs = micros();
-    uint32_t campos = 0;
-    bool estadoOperacaoFmRedesenhado = false;
-    bool conteudoFmRedesenhado = false;
+    const bool mesmaBaseParcial =
+        possuiEstadoAnterior &&
+        !acordando &&
+        !inversaoMudou;
+    const bool atualizacaoParcialFm =
+        mesmaBaseParcial &&
+        estado.tela == TelaUiTftPoc::RADIO_FM &&
+        estadoAnterior.tela == TelaUiTftPoc::RADIO_FM;
+    const bool atualizacaoParcialWeb =
+        mesmaBaseParcial &&
+        estado.tela == TelaUiTftPoc::RADIO_WEB &&
+        estadoAnterior.tela == TelaUiTftPoc::RADIO_WEB;
+    const bool atualizacaoParcialRelogio =
+        mesmaBaseParcial &&
+        estado.tela == TelaUiTftPoc::RELOGIO &&
+        estadoAnterior.tela == TelaUiTftPoc::RELOGIO;
 
-    if (ocultandoVolumeSobreposto) {
-        limparAreaVolumeSobreposto();
-    }
-
-    if (completo) {
-        desenharEstrutura(estado);
-        campos +=
-            estado.tela == TelaUiTftPoc::RADIO_FM ||
-            estado.tela == TelaUiTftPoc::RADIO_WEB ||
-            estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES
-                ? 4
-                : 3;
-    } else if (
-        tituloMudou &&
-        estado.tela != TelaUiTftPoc::RELOGIO
-    ) {
-        desenharTituloCabecalho(estado);
-        campos++;
-    }
-
-    if (
-        !completo &&
+    const bool composicaoAlarmesMudou =
+        possuiEstadoAnterior &&
+        estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
+        estadoAnterior.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
+        estado.vistaAlarmes != estadoAnterior.vistaAlarmes;
+    const bool composicaoConfiguracoesMudou =
+        possuiEstadoAnterior &&
+        estado.tela == TelaUiTftPoc::CONFIGURACOES &&
+        estadoAnterior.tela == TelaUiTftPoc::CONFIGURACOES &&
         (
-            estado.tela == TelaUiTftPoc::RADIO_FM ||
-            estado.tela == TelaUiTftPoc::RADIO_WEB ||
-            estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES
-        ) &&
-        indicadorTopoDireitoMudou
-    ) {
-        desenharIndicadorDireitoCabecalho(estado);
-        campos++;
-    }
+            estado.configuracoesEmLista != estadoAnterior.configuracoesEmLista ||
+            ehMenuHorizontal(estado) != ehMenuHorizontal(estadoAnterior) ||
+            (
+                estado.configuracoesEmLista &&
+                (
+                    estado.quantidadeItensConfiguracoes !=
+                        estadoAnterior.quantidadeItensConfiguracoes ||
+                    (estado.quantidadeItensConfiguracoes <= 3) !=
+                        (estadoAnterior.quantidadeItensConfiguracoes <= 3)
+                )
+            )
+        );
+    const bool composicaoMudou =
+        !possuiEstadoAnterior ||
+        acordando ||
+        inversaoMudou ||
+        estado.tela != estadoAnterior.tela ||
+        composicaoAlarmesMudou ||
+        composicaoConfiguracoesMudou;
 
-    switch (estado.tela) {
-        case TelaUiTftPoc::RADIO_WEB:
-            campos += desenharRadioWeb(
-                estado,
-                &estadoAnterior,
-                redesenharConteudo
-            );
-            break;
-        case TelaUiTftPoc::RADIO_FM:
-        {
-            uint32_t camposAntes = campos;
-            campos += desenharRadioFm(
-                estado,
-                &estadoAnterior,
-                redesenharConteudo,
-                estadoOperacaoFmRedesenhado
-            );
-            conteudoFmRedesenhado = campos > camposAntes;
-            break;
+    const uint32_t inicioUs = micros();
+    uint32_t camposRedesenhados = 0;
+    if (atualizacaoParcialFm) {
+        camposRedesenhados = atualizarRadioFmParcial(estado, estadoAnterior);
+    } else if (atualizacaoParcialWeb) {
+        camposRedesenhados = atualizarRadioWebParcial(estado, estadoAnterior);
+    } else if (atualizacaoParcialRelogio) {
+        camposRedesenhados = atualizarRelogioParcial(estado, estadoAnterior);
+    } else {
+        if (composicaoMudou) {
+            tft.fillScreen(paletaAtual.fundo);
         }
-        case TelaUiTftPoc::RELOGIO:
-            campos += desenharRelogio(estado, &estadoAnterior, completo);
-            break;
-        case TelaUiTftPoc::CONFIGURACAO_ALARMES:
-            campos += desenharConfiguracaoAlarmes(
-                estado,
-                &estadoAnterior,
-                completo
-            );
-            break;
-        case TelaUiTftPoc::CONFIGURACOES:
-            campos += desenharConfiguracoes(
-                estado,
-                &estadoAnterior,
-                completo
-            );
-            break;
-        case TelaUiTftPoc::ALARME:
-            campos += desenharAlarme(estado, &estadoAnterior, completo);
-            break;
-        case TelaUiTftPoc::MENSAGEM:
-            campos += desenharMensagem(estado, &estadoAnterior, completo);
-            break;
-        case TelaUiTftPoc::CONFIGURACAO_WIFI:
-            campos += desenharConfiguracaoWifi(
-                estado,
-                &estadoAnterior,
-                completo
-            );
-            break;
+        desenharEstado(estado);
+        camposRedesenhados = 1;
     }
-
-    if (
-        estado.volumeSobreposto &&
-        telaAceitaVolumeSobreposto(estado)
-    ) {
-        // A sobreposição é sempre o último desenho. Assim, atualizações
-        // periódicas de sinal, RDS ou buffer não passam sobre a janela.
-        desenharVolumeSobreposto(estado.volume);
-        campos += 3;
-    }
-
-    // writePixels() usa o caminho bloqueante do Adafruit_SPITFT no ESP32;
-    // o HAL espera cada transacao terminar. Portanto este instante ocorre
-    // depois de os ultimos pixels terem sido enviados ao controlador.
-    uint32_t fimUs = micros();
-    uint32_t duracaoUs = fimUs - inicioUs;
+    const uint32_t fimUs = micros();
+    const uint32_t duracaoUs = fimUs - inicioUs;
     metricas.atualizacoes++;
-    metricas.camposRedesenhados += campos;
+    metricas.camposRedesenhados += camposRedesenhados;
     metricas.duracaoUltimaUs = duracaoUs;
     metricas.duracaoMaximaUs = max(metricas.duracaoMaximaUs, duracaoUs);
     somaDuracoesUs += duracaoUs;
-    metricas.duracaoMediaUs = somaDuracoesUs / metricas.atualizacoes;
-    metricas.latenciaUltimaMs = millis() - estado.momentoAlteracaoMs;
+    metricas.duracaoMediaUs = static_cast<uint32_t>(
+        somaDuracoesUs / metricas.atualizacoes
+    );
+    metricas.latenciaUltimaMs =
+        estado.momentoAlteracaoMs == 0
+            ? 0
+            : millis() - estado.momentoAlteracaoMs;
 
     if (
         estado.tela == TelaUiTftPoc::RADIO_FM &&
+        camposRedesenhados > 0 &&
         estado.sequenciaEventoEncoderFm != 0
     ) {
         if (
             estado.fmBuscando &&
-            estadoOperacaoFmRedesenhado &&
             estado.sequenciaEventoEncoderFm !=
                 ultimaSequenciaBuscandoMedida
         ) {
@@ -3345,10 +2058,8 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
                 metricas.amostrasLatenciaBuscando
             );
         }
-
         if (
             estado.fmBuscaConcluida &&
-            conteudoFmRedesenhado &&
             estado.sequenciaEventoEncoderFm !=
                 ultimaSequenciaResultadoMedida
         ) {
@@ -3364,10 +2075,9 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
             );
         }
     }
-
     if (
         estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
-        campos > 0 &&
+        camposRedesenhados > 0 &&
         estado.sequenciaEventoEncoderAlarme != 0 &&
         estado.sequenciaEventoEncoderAlarme !=
             ultimaSequenciaAlarmesMedida
@@ -3383,7 +2093,6 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
             metricas.amostrasLatenciaAlarmes
         );
     }
-
     estadoAnterior = estado;
     possuiEstadoAnterior = true;
 }

@@ -1,7 +1,7 @@
 # Rádio Web e FM para ESP32-S3
 
 Firmware de rádio web, rádio FM TEF6686 e relógio com alarmes, DAC estéreo I2S
-PCM5102A, saída analógica de linha, display TFT ST7789, dois encoders, LED RGB,
+PCM5102A, saída analógica de linha, display TFT NV3007, dois encoders, LED RGB,
 persistência em FFat e interface HTTP para administração.
 
 ## Prioridade: isolamento elétrico no Rádio FM
@@ -56,10 +56,9 @@ separados por responsabilidade:
 | `src/radio/radio_fm.*` | Adaptador do TEF6686 para os estados e o volume do equipamento |
 | `src/radio/tef6686/` | Driver, protocolo e patch do TEF6686 |
 | `src/render/display_radio.*` | Modelo, tema e fachada das telas |
-| `src/render/ui_tft.cpp` | Backend de renderização do ST7789 |
+| `src/render/ui_tft.cpp` | Backend de renderização do NV3007 |
 | `src/render/ui_tft_fontes_aa.*` | Fonte 4-bpp gerada |
 | `src/render/icones_bitmap.h` | Ícones gerados |
-| `src/render/splash_creeper.h` | Splash gerada |
 | `src/rede/rede.*` | FFat, HTTP, upload, páginas e Wi-Fi |
 | `src/rede/api_web.*` | Rotas de alarmes, chime, DFPlayer e rádios |
 | `src/rede/diagnostico.*` | Status JSON e telemetria serial |
@@ -89,7 +88,7 @@ As opções que normalmente precisam ser adaptadas ficam em
 | `TEMPO_INATIVIDADE_SELECAO_MS` | Tempo para cancelar a seleção inativa | 10000 ms |
 | `TEMPO_MAXIMO_CLIQUE_CURTO_ENCODER_MS` | Duração máxima aceita como clique curto | 3000 ms |
 | `INTERVALO_SERVICO_DISPLAY_MS` | Cadência da tarefa do TFT | 10 ms |
-| `PIN_TFT_BL` | Controle PWM do backlight do ST7789V de 2,8 polegadas | GPIO46 |
+| `PIN_TFT_BL` | Controle PWM do backlight do NV3007 de 2,79 polegadas | GPIO46 |
 | `FREQUENCIA_PWM_TFT_BL_HZ` | Frequência PWM do backlight | 5000 Hz |
 | `RESOLUCAO_PWM_TFT_BL_BITS` | Resolução PWM do backlight | 12 bits |
 | `INTERVALO_PISCA_LED_CONEXAO_WIFI_MS` | Intervalo da piscada azul durante a conexão | 100 ms |

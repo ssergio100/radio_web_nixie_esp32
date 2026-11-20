@@ -1450,6 +1450,7 @@ void prepararPaginaLista(
     uint8_t& quantidade,
     uint8_t& selecionadoVisivel
 ) {
+    constexpr size_t ITENS_POR_PAGINA_NV3007 = 2;
     if (total == 0) {
         primeiro = 0;
         quantidade = 0;
@@ -1458,11 +1459,11 @@ void prepararPaginaLista(
     }
 
     primeiro =
-        (selecionado / MAXIMO_ITENS_ALARMES_VISIVEIS) *
-        MAXIMO_ITENS_ALARMES_VISIVEIS;
+        (selecionado / ITENS_POR_PAGINA_NV3007) *
+        ITENS_POR_PAGINA_NV3007;
     quantidade = static_cast<uint8_t>(min(
         total - primeiro,
-        MAXIMO_ITENS_ALARMES_VISIVEIS
+        ITENS_POR_PAGINA_NV3007
     ));
     selecionadoVisivel = static_cast<uint8_t>(selecionado - primeiro);
 }
@@ -1707,13 +1708,13 @@ void apresentarMenuContextoRelogio() {
     strlcpy(dados.itens[0].titulo, "ALARMES", sizeof(dados.itens[0].titulo));
     strlcpy(
         dados.itens[0].subtitulo,
-        "Programar e editar alarmes",
+        "PROGRAMAR",
         sizeof(dados.itens[0].subtitulo)
     );
     strlcpy(dados.itens[1].titulo, "CHIME", sizeof(dados.itens[1].titulo));
     strlcpy(
         dados.itens[1].subtitulo,
-        "Configurar aviso periódico",
+        "AVISO PERIÓDICO",
         sizeof(dados.itens[1].subtitulo)
     );
     mostrarConfiguracoes(dados);

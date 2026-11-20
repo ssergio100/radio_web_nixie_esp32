@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gera fontes 4-bpp embutidas para a PoC ST7789.
+"""Gera fontes 4-bpp embutidas para a interface NV3007.
 
 O arquivo TTF e usado apenas nesta etapa offline. O firmware recebe bitmaps de
 cobertura e nao depende de fonte ou sistema de arquivos em tempo de execucao.
