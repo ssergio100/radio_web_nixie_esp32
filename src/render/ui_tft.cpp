@@ -29,6 +29,10 @@ constexpr int FM_COLUNA_DIREITA_X = 240;
 constexpr int FM_COLUNA_DIREITA_LARGURA = 176;
 constexpr int FM_SINAL_Y = 88;
 constexpr int FM_SINAL_ALTURA = 17;
+constexpr int VOLUME_X = 105;
+constexpr int VOLUME_Y = 29;
+constexpr int VOLUME_LARGURA = 218;
+constexpr int VOLUME_ALTURA = 86;
 constexpr size_t QUANTIDADE_AMOSTRAS_LATENCIA = 64;
 
 Arduino_DataBus* barramentoTft = new Arduino_ESP32SPI(
@@ -756,32 +760,86 @@ void desenharWifi(const EstadoUiTftPoc& estado) {
     desenharRodape("AGUARDANDO CONFIGURAÇÃO", "");
 }
 
-void desenharVolume(const EstadoUiTftPoc& estado) {
-    const int x = 105;
-    const int y = 29;
-    const int largura = 218;
-    const int altura = 86;
-    tft.fillRoundRect(x, y, largura, altura, 8, paletaAtual.fundo);
-    tft.drawRoundRect(x, y, largura, altura, 8, paletaAtual.primaria);
-    desenharTexto("VOLUME", x + 8, y + 3, largura - 16, 14, FONTE_AA_PEQUENA, paletaAtual.primaria, paletaAtual.fundo, true);
+void desenharValorVolume(const EstadoUiTftPoc& estado) {
     char valor[8];
     snprintf(valor, sizeof(valor), "%d", constrain(estado.volume, 0, 21));
-    textoAuto(valor, x + 8, y + 17, largura - 16, 35, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
-    desenharTexto("MUTE 0", x + 13, y + 52, 75, 12, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo);
-    desenharTexto("MAX 21", x + largura - 88, y + 52, 75, 12, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo, false, true);
+    desenharTextoVisivel(
+        valor,
+        VOLUME_X + 8,
+        VOLUME_Y + 17,
+        VOLUME_LARGURA - 16,
+        35,
+        FONTE_AA_VALOR,
+        paletaAtual.primaria,
+        paletaAtual.fundo,
+        true
+    );
     const int volume = constrain(estado.volume, 0, 21);
     for (int segmento = 0; segmento < 11; ++segmento) {
-        const int segmentoX = x + 13 + segmento * 18;
+        const int segmentoX = VOLUME_X + 13 + segmento * 18;
         const bool ativo = volume * 11 >= (segmento + 1) * 21;
         tft.fillRoundRect(
             segmentoX,
-            y + 69,
+            VOLUME_Y + 69,
             13,
             8,
             2,
             ativo ? paletaAtual.primaria : paletaAtual.superficie
         );
     }
+}
+
+void desenharVolume(const EstadoUiTftPoc& estado) {
+    tft.fillRoundRect(
+        VOLUME_X,
+        VOLUME_Y,
+        VOLUME_LARGURA,
+        VOLUME_ALTURA,
+        8,
+        paletaAtual.fundo
+    );
+    tft.drawRoundRect(
+        VOLUME_X,
+        VOLUME_Y,
+        VOLUME_LARGURA,
+        VOLUME_ALTURA,
+        8,
+        paletaAtual.primaria
+    );
+    desenharTexto(
+        "VOLUME",
+        VOLUME_X + 8,
+        VOLUME_Y + 3,
+        VOLUME_LARGURA - 16,
+        14,
+        FONTE_AA_PEQUENA,
+        paletaAtual.primaria,
+        paletaAtual.fundo,
+        true
+    );
+    desenharTexto(
+        "MUTE 0",
+        VOLUME_X + 13,
+        VOLUME_Y + 52,
+        75,
+        12,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.fundo
+    );
+    desenharTexto(
+        "MAX 21",
+        VOLUME_X + VOLUME_LARGURA - 88,
+        VOLUME_Y + 52,
+        75,
+        12,
+        FONTE_AA_PEQUENA,
+        paletaAtual.atenuada,
+        paletaAtual.fundo,
+        false,
+        true
+    );
+    desenharValorVolume(estado);
 }
 
 void desenharFrequenciaFm(const EstadoUiTftPoc& estado) {
@@ -882,6 +940,15 @@ void desenharSinalFm(const EstadoUiTftPoc& estado) {
     );
 }
 
+void desenharConteudoRadioFm(const EstadoUiTftPoc& estado) {
+    desenharFrequenciaFm(estado);
+    desenharModoFm(estado);
+    tft.drawFastVLine(228, 30, 80, paletaAtual.atenuada);
+    desenharNomeEstacaoFm(estado);
+    desenharRadioTextoFm(estado);
+    desenharSinalFm(estado);
+}
+
 void desenharRadioFm(const EstadoUiTftPoc& estado) {
     desenharCabecalho(
         estado.titulo,
@@ -889,12 +956,7 @@ void desenharRadioFm(const EstadoUiTftPoc& estado) {
             ? "ESTÉREO"
             : "MONO"
     );
-    desenharFrequenciaFm(estado);
-    desenharModoFm(estado);
-    tft.drawFastVLine(228, 30, 80, paletaAtual.atenuada);
-    desenharNomeEstacaoFm(estado);
-    desenharRadioTextoFm(estado);
-    desenharSinalFm(estado);
+    desenharConteudoRadioFm(estado);
     desenharRodape("A: VOL · CLIQUE MENU", "B: GIRAR · BUSCAR");
     if (estado.volumeSobreposto) {
         desenharVolume(estado);
@@ -905,16 +967,24 @@ uint32_t atualizarRadioFmParcial(
     const EstadoUiTftPoc& estado,
     const EstadoUiTftPoc& anterior
 ) {
-    // A sobreposicao cobre varias regioes. Entrada/saida exige recompor a
-    // tela uma vez; enquanto ela esta visivel, apenas o proprio cartao muda.
     if (estado.volumeSobreposto != anterior.volumeSobreposto) {
-        tft.fillRect(104, 28, 220, 88, paletaAtual.fundo);
-        desenharRadioFm(estado);
-        return 8;
+        if (estado.volumeSobreposto) {
+            desenharVolume(estado);
+            return 1;
+        }
+        tft.fillRect(
+            VOLUME_X,
+            VOLUME_Y,
+            VOLUME_LARGURA,
+            VOLUME_ALTURA,
+            paletaAtual.fundo
+        );
+        desenharConteudoRadioFm(estado);
+        return 6;
     }
     if (estado.volumeSobreposto) {
         if (estado.volume != anterior.volume) {
-            desenharVolume(estado);
+            desenharValorVolume(estado);
             return 1;
         }
         return 0;
@@ -988,7 +1058,16 @@ void desenharCabecalhoRadioWeb(const EstadoUiTftPoc& estado) {
 
 void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
     const char* estacao = estado.estacao[0] ? estado.estacao : "-";
-    const FonteAa& fonte = maiorFonteVisivel(estacao, 266, 29);
+    const FonteAa& fonte = textoVisivelCabe(
+        estacao,
+        FONTE_AA_DESTAQUE,
+        266,
+        29
+    )
+        ? FONTE_AA_DESTAQUE
+        : textoVisivelCabe(estacao, FONTE_AA_NORMAL, 266, 29)
+            ? FONTE_AA_NORMAL
+            : FONTE_AA_PEQUENA;
     desenharTextoVisivel(
         estacao,
         10, 27, 266, 29,
@@ -1003,11 +1082,10 @@ void desenharFaixaRadioWeb(const EstadoUiTftPoc& estado) {
     const char* faixa = estado.selecaoWeb
         ? "Selecionar estação"
         : (estado.faixa[0] ? estado.faixa : estado.estadoWeb);
-    const FonteAa& fonte = maiorFonteVisivel(faixa, 266, 19);
     desenharTextoVisivel(
         faixa[0] ? faixa : "-",
         10, 58, 266, 19,
-        fonte,
+        FONTE_AA_PEQUENA,
         paletaAtual.secundaria,
         paletaAtual.fundo,
         true
@@ -1124,18 +1202,18 @@ void desenharBufferRadioWeb(const EstadoUiTftPoc& estado) {
     }
 }
 
-void desenharRadioWeb(const EstadoUiTftPoc& estado) {
-    desenharCabecalhoRadioWeb(estado);
+void desenharConteudoRadioWeb(const EstadoUiTftPoc& estado) {
     desenharEstacaoRadioWeb(estado);
     desenharFaixaRadioWeb(estado);
     desenharEstrelasRadioWeb(estado);
-
     tft.fillRoundRect(288, 28, 130, 83, 6, paletaAtual.superficie);
     tft.drawRoundRect(288, 28, 130, 83, 6, paletaAtual.atenuada);
     desenharCodecRadioWeb(estado);
     desenharBitrateRadioWeb(estado);
     desenharBufferRadioWeb(estado);
+}
 
+void desenharRodapeRadioWeb(const EstadoUiTftPoc& estado) {
     desenharRodape(
         estado.selecaoWeb
             ? "A: CLIQUE CONFIRMA"
@@ -1144,6 +1222,12 @@ void desenharRadioWeb(const EstadoUiTftPoc& estado) {
             ? "B: CLIQUE VOLTA"
             : "B: GIRAR · LISTA"
     );
+}
+
+void desenharRadioWeb(const EstadoUiTftPoc& estado) {
+    desenharCabecalhoRadioWeb(estado);
+    desenharConteudoRadioWeb(estado);
+    desenharRodapeRadioWeb(estado);
     if (estado.volumeSobreposto) {
         desenharVolume(estado);
     }
@@ -1153,17 +1237,24 @@ uint32_t atualizarRadioWebParcial(
     const EstadoUiTftPoc& estado,
     const EstadoUiTftPoc& anterior
 ) {
-    if (
-        estado.selecaoWeb != anterior.selecaoWeb ||
-        estado.volumeSobreposto != anterior.volumeSobreposto
-    ) {
-        tft.fillScreen(paletaAtual.fundo);
-        desenharRadioWeb(estado);
-        return 10;
+    if (estado.volumeSobreposto != anterior.volumeSobreposto) {
+        if (estado.volumeSobreposto) {
+            desenharVolume(estado);
+            return 1;
+        }
+        tft.fillRect(
+            VOLUME_X,
+            VOLUME_Y,
+            VOLUME_LARGURA,
+            VOLUME_ALTURA,
+            paletaAtual.fundo
+        );
+        desenharConteudoRadioWeb(estado);
+        return 7;
     }
     if (estado.volumeSobreposto) {
         if (estado.volume != anterior.volume) {
-            desenharVolume(estado);
+            desenharValorVolume(estado);
             return 1;
         }
         return 0;
@@ -1184,13 +1275,18 @@ uint32_t atualizarRadioWebParcial(
     }
     if (
         strcmp(estado.faixa, anterior.faixa) != 0 ||
-        strcmp(estado.estadoWeb, anterior.estadoWeb) != 0
+        strcmp(estado.estadoWeb, anterior.estadoWeb) != 0 ||
+        estado.selecaoWeb != anterior.selecaoWeb
     ) {
         desenharFaixaRadioWeb(estado);
         ++campos;
     }
     if (estado.estrelasWeb != anterior.estrelasWeb) {
         desenharEstrelasRadioWeb(estado);
+        ++campos;
+    }
+    if (estado.selecaoWeb != anterior.selecaoWeb) {
+        desenharRodapeRadioWeb(estado);
         ++campos;
     }
     if (

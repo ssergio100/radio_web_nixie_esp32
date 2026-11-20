@@ -26,6 +26,12 @@ O snapshot e montado sob mutex e desenhado depois que o mutex e liberado.
 Encoder, ISR, streaming e drivers nunca escrevem no TFT. O backend compara o
 snapshot com o anterior e redesenha apenas os campos alterados.
 
+A sobreposicao de volume tambem segue essa regra: a entrada desenha somente o
+cartao, cada passo posterior atualiza apenas numero e segmentos, e a saida
+recompoe somente os componentes que estavam cobertos. Redesenho integral fica
+restrito a primeira apresentacao, troca de tela, despertar, inversao ou mudanca
+real de composicao.
+
 ## Hardware e aparencia
 
 - Painel NV3007 142x428 rotacionado para 428x142.
@@ -41,7 +47,8 @@ snapshot com o anterior e redesenha apenas os campos alterados.
 
 - Relogio, com hora, data, clima, proximo alarme e estado dos servicos.
 - Radio FM, com frequencia, RDS, sinal e busca por scanner.
-- Radio Web, com estacao, faixa, codec, bitrate, Wi-Fi e buffer.
+- Radio Web, com estacao em ate 24 px e faixa/estado em 12 px, alem de estrelas,
+  codec, bitrate, Wi-Fi e buffer.
 - Lista e edicao de alarmes.
 - Lista e edicao do chime.
 - Menu principal, configuracoes e menu do Relogio com item selecionado ao
