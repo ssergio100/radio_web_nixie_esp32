@@ -3,17 +3,15 @@
 
 #include <Arduino.h>
 
-// Ajustes de recepção FM persistidos. O tipo pertence à fachada de FM; a
-// configuração do usuário apenas o agrega.
+// Configuração de recepção aplicada pelo rádio. A interface usa estes valores
+// recomendados, mas as funções permanecem disponíveis neste módulo.
 struct AjustesRecepcaoRadioFm {
-    bool sintoniaPorScanner = true;
     uint16_t larguraBandaKHz = 0;
     bool stereoAutomatico = true;
     bool multipath = true;
     bool noiseBlanker = true;
     bool softmute = true;
     bool highcut = true;
-    uint8_t passoSintonia10kHz = 10;
     bool rds = true;
     bool channelEqualizer = true;
     uint16_t deemphasisUs = 50;

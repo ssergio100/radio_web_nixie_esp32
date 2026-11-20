@@ -4,7 +4,6 @@
 #include <Arduino.h>
 
 #include "src/nucleo/configuracao.h"
-#include "src/nucleo/configuracoes_usuario.h"
 
 // ===== Tema e paleta do TFT =====
 
@@ -16,8 +15,7 @@ struct PaletaUiTft {
     uint16_t fundo;
 };
 
-// Gerada a partir de docs/ui_handoff/kit_referencia/config/ui_tokens.json.
-// Outras paletas permanecem fora do firmware ate a etapa de configuracao.
+// Paleta fixa da interface Nixie.
 constexpr PaletaUiTft PALETA_UI_TFT_LARANJA = {
     //0xFD49,
     0xFC80,  // Laranja principal (teste)
@@ -26,53 +24,6 @@ constexpr PaletaUiTft PALETA_UI_TFT_LARANJA = {
     0x30E0,  // superficie: RGB  49,  28, 0
     0x0000
 };
-
-constexpr PaletaUiTft PALETA_UI_TFT_VERDE = {
-    0x8F8F, 0x654B, 0x32C6, 0x08C1, 0x0000
-};
-
-constexpr PaletaUiTft PALETA_UI_TFT_AZUL = {
-    0x8E5F, 0x64D8, 0x328D, 0x0883, 0x0000
-};
-
-constexpr PaletaUiTft PALETA_UI_TFT_BRANCO = {
-    0xE73C, 0xAD75, 0x630C, 0x18C3, 0x0000
-};
-
-constexpr PaletaUiTft PALETA_UI_TFT_VERMELHO = {
-    0xFC0F, 0xBAEA, 0x6186, 0x1861, 0x0000
-};
-
-// Tema monocromatico completo. Cada papel visual conserva a mesma matiz
-// laranja, reduzindo apenas a luminosidade: destaque, texto secundario,
-// informacao atenuada, superficies e fundo. Assim permanecem visiveis as
-// barras, os cartoes e suas bordas, como nos demais temas.
-constexpr PaletaUiTft PALETA_UI_TFT_APENAS_LARANJA = {
-    0xFC80,  // primaria:   RGB 255, 146, 0
-    0xBB60,  // secundaria: RGB 189, 109, 0
-    0x7A40,  // atenuada:   RGB 123,  73, 0
-    0x30E0,  // superficie: RGB  49,  28, 0
-    0x1060   // fundo:      RGB  16,  12, 0
-};
-
-inline const PaletaUiTft& obterPaletaUiTft(TemaUiTft tema) {
-    switch (tema) {
-        case TemaUiTft::VERDE:
-            return PALETA_UI_TFT_VERDE;
-        case TemaUiTft::AZUL:
-            return PALETA_UI_TFT_AZUL;
-        case TemaUiTft::BRANCO:
-            return PALETA_UI_TFT_BRANCO;
-        case TemaUiTft::VERMELHO:
-            return PALETA_UI_TFT_VERMELHO;
-        case TemaUiTft::APENAS_LARANJA:
-            return PALETA_UI_TFT_APENAS_LARANJA;
-        case TemaUiTft::LARANJA:
-        default:
-            return PALETA_UI_TFT_LARANJA;
-    }
-}
-
 
 void iniciarDisplay();
 
@@ -100,10 +51,6 @@ void mostrarSelecaoRadio(
     int quantidadeRadios,
     uint8_t estrelas
 );
-
-// Alterna apenas a apresentação TFT entre a tela principal do Rádio Web e
-// os dados da rede. Não reinicia Wi-Fi, streaming ou servidor web.
-void configurarDetalhesRadioWeb(bool exibir);
 
 struct DadosDisplayRadioFm {
     uint16_t frequencia10kHz = 0;
@@ -199,16 +146,12 @@ struct DadosDisplayConfiguracoes {
 
 void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados);
 
-// Apenas atualizam o modelo; a tarefa dedicada executa os comandos SPI.
-void configurarTemaInterfaceTft(TemaUiTft tema);
 // Ajusta o PWM do backlight sem alterar o estado de repouso da tela.
 // O valor persistente fica entre 1% e 100%; repouso força 0% temporariamente.
 void configurarBrilhoTft(uint8_t percentual);
 void configurarTftLigado(bool ligado);
-// Ajusta a inversao e a ordem RGB/BGR do painel com o servico do display
-// ativo. A mudanca so e aplicada no proximo ciclo da tarefa do TFT.
+// Ajusta a inversao do painel com o servico do display ativo.
 void configurarInversaoCoresTft(bool invertidas);
-void configurarOrdemCoresTft(bool bgr);
 
 // Troca o TFT para a tela permanente do estado Relógio.
 void mostrarTelaRelogio();
@@ -317,11 +260,8 @@ struct EstadoUiTftPoc {
     bool wifiConectado = false;
     bool dadosWebValidos = false;
     bool selecaoWeb = false;
-    bool detalhesRedeWeb = false;
     int16_t wifiRssi = 0;
-    uint8_t wifiCanal = 0;
     char wifiSsid[33] = {};
-    char wifiBssid[18] = {};
     char wifiIp[16] = {};
     bool horarioDisponivel = false;
     uint8_t hora = 0;
@@ -340,11 +280,9 @@ struct EstadoUiTftPoc {
     uint8_t umidadePercentual = 0;
     int16_t volume = 0;
     bool volumeSobreposto = false;
-    TemaUiTft tema = TemaUiTft::LARANJA;
     uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigado = true;
     bool coresInvertidas = TFT_CORES_INVERTIDAS;
-    bool ordemCoresBgr = TFT_ORDEM_CORES_BGR;
     bool configuracoesEmLista = true;
     ItemAlarmesUiTft itensConfiguracoes[MAXIMO_ITENS_ALARMES_UI_TFT];
     uint8_t quantidadeItensConfiguracoes = 0;

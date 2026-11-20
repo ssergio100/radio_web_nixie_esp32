@@ -25,22 +25,15 @@ namespace {
     bool statusAudioTftDisponivel = false;
     bool wifiTftConectado = false;
     int16_t wifiTftRssi = 0;
-    uint8_t wifiTftCanal = 0;
-    char wifiTftSsid[33] = {};
-    char wifiTftBssid[18] = {};
-    char wifiTftIp[16] = {};
-    bool detalhesRedeWebTft = false;
     bool horarioTopoWebDisponivel = false;
     struct tm ultimaDataHoraTopoWeb = {};
     unsigned long momentoUltimaConsultaTopoWebMs = 0;
     bool horarioTopoFmDisponivel = false;
     struct tm ultimaDataHoraTopoFm = {};
     unsigned long momentoUltimaConsultaTopoFmMs = 0;
-    TemaUiTft temaTftAtual = TemaUiTft::LARANJA;
     uint8_t brilhoTftPercentualAtual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigadoAtual = true;
     bool coresInvertidasAtual = TFT_CORES_INVERTIDAS;
-    bool ordemCoresBgrAtual = TFT_ORDEM_CORES_BGR;
 
     void marcarModeloTftAlterado() {
         revisaoModeloTft++;
@@ -274,11 +267,9 @@ namespace {
         estado.momentoAlteracaoMs = momentoAlteracaoModeloTftMs;
         estado.volume = volumeBarraInferior;
         estado.volumeSobreposto = exibindoVolumeNaBarraInferior;
-        estado.tema = temaTftAtual;
         estado.brilhoTftPercentual = brilhoTftPercentualAtual;
         estado.tftLigado = tftLigadoAtual;
         estado.coresInvertidas = coresInvertidasAtual;
-        estado.ordemCoresBgr = ordemCoresBgrAtual;
 
         switch (telaAtual) {
             case TelaDisplay::MENSAGEM:
@@ -357,7 +348,6 @@ namespace {
                     );
                 estado.selecaoWeb =
                     modoFaixaCentral == ModoFaixaCentral::SELECAO;
-                estado.detalhesRedeWeb = detalhesRedeWebTft;
                 if (estado.dadosWebValidos) {
                     copiarTextoTft(estado.faixa, sizeof(estado.faixa), ultimoStatusAudioTft.titulo);
                     copiarTextoTft(estado.codec, sizeof(estado.codec), ultimoStatusAudioTft.codec);
@@ -369,22 +359,6 @@ namespace {
                 }
                 estado.wifiConectado = wifiTftConectado;
                 estado.wifiRssi = wifiTftRssi;
-                estado.wifiCanal = wifiTftCanal;
-                copiarTextoTft(
-                    estado.wifiSsid,
-                    sizeof(estado.wifiSsid),
-                    wifiTftSsid
-                );
-                copiarTextoTft(
-                    estado.wifiBssid,
-                    sizeof(estado.wifiBssid),
-                    wifiTftBssid
-                );
-                copiarTextoTft(
-                    estado.wifiIp,
-                    sizeof(estado.wifiIp),
-                    wifiTftIp
-                );
                 break;
 
             case TelaDisplay::RADIO_FM:
@@ -795,32 +769,15 @@ namespace {
         const StatusAudio status = obterStatusAudio();
         const bool conectado = WiFi.status() == WL_CONNECTED;
         const int16_t rssi = conectado ? WiFi.RSSI() : 0;
-        const uint8_t canal = conectado
-            ? static_cast<uint8_t>(WiFi.channel())
-            : 0;
-        const String ssid = conectado ? WiFi.SSID() : String();
-        const String bssid = conectado ? WiFi.BSSIDstr() : String();
-        const String ip = conectado
-            ? WiFi.localIP().toString()
-            : String();
-
         const bool mudou =
             statusAudioTftMudou(status) ||
             conectado != wifiTftConectado ||
-            rssi != wifiTftRssi ||
-            canal != wifiTftCanal ||
-            strcmp(ssid.c_str(), wifiTftSsid) != 0 ||
-            strcmp(bssid.c_str(), wifiTftBssid) != 0 ||
-            strcmp(ip.c_str(), wifiTftIp) != 0;
+            rssi != wifiTftRssi;
 
         ultimoStatusAudioTft = status;
         statusAudioTftDisponivel = true;
         wifiTftConectado = conectado;
         wifiTftRssi = rssi;
-        wifiTftCanal = canal;
-        strlcpy(wifiTftSsid, ssid.c_str(), sizeof(wifiTftSsid));
-        strlcpy(wifiTftBssid, bssid.c_str(), sizeof(wifiTftBssid));
-        strlcpy(wifiTftIp, ip.c_str(), sizeof(wifiTftIp));
 
         if (mudou) {
             marcarModeloTftAlterado();
@@ -996,33 +953,11 @@ void mostrarSelecaoRadio(
     mostrarTextoEstaticoNaFaixaCentral(
         nome,
         nome.c_str(),
-        "PRÉ-SELEÇÃO · B PARA CONECTAR",
+        "PRÉ-SELEÇÃO · A PARA CONECTAR",
         indiceSelecionado,
         quantidadeRadios,
         ModoFaixaCentral::SELECAO
     );
-}
-
-void configurarDetalhesRadioWeb(bool exibir) {
-#if RADIO_UI_TFT_POC
-    BloqueioDisplay bloqueio;
-
-    if (
-        !bloqueio.foiAdquirido() ||
-        !disponivel ||
-        detalhesRedeWebTft == exibir
-    ) {
-        return;
-    }
-
-    detalhesRedeWebTft = exibir;
-    marcarModeloTftAlterado();
-    if (tarefaDisplayHandle != nullptr) {
-        xTaskNotifyGive(tarefaDisplayHandle);
-    }
-#else
-    (void)exibir;
-#endif
 }
 
 void mostrarRadioFm(const DadosDisplayRadioFm& dados) {
@@ -1112,22 +1047,6 @@ void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados) {
     solicitarApresentacao();
 }
 
-void configurarTemaInterfaceTft(TemaUiTft tema) {
-#if RADIO_UI_TFT_POC
-    BloqueioDisplay bloqueio;
-    if (!bloqueio.foiAdquirido() || temaTftAtual == tema) {
-        return;
-    }
-    temaTftAtual = tema;
-    marcarModeloTftAlterado();
-    if (tarefaDisplayHandle != nullptr) {
-        xTaskNotifyGive(tarefaDisplayHandle);
-    }
-#else
-    (void)tema;
-#endif
-}
-
 void configurarBrilhoTft(uint8_t percentual) {
 #if RADIO_UI_TFT_POC
     percentual = constrain(
@@ -1184,22 +1103,6 @@ void configurarInversaoCoresTft(bool invertidas) {
     }
 #else
     (void)invertidas;
-#endif
-}
-
-void configurarOrdemCoresTft(bool bgr) {
-#if RADIO_UI_TFT_POC
-    BloqueioDisplay bloqueio;
-    if (!bloqueio.foiAdquirido() || ordemCoresBgrAtual == bgr) {
-        return;
-    }
-    ordemCoresBgrAtual = bgr;
-    marcarModeloTftAlterado();
-    if (tarefaDisplayHandle != nullptr) {
-        xTaskNotifyGive(tarefaDisplayHandle);
-    }
-#else
-    (void)bgr;
 #endif
 }
 

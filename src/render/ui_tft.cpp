@@ -45,7 +45,6 @@ namespace {
     bool possuiEstadoAnterior = false;
     bool tftLigadoAplicado = true;
     bool coresInvertidasAplicadas = TFT_CORES_INVERTIDAS;
-    bool ordemCoresBgrAplicada = TFT_ORDEM_CORES_BGR;
     bool pwmBacklightDisponivel = false;
     uint8_t brilhoTftAplicado = BRILHO_TFT_PADRAO_PERCENTUAL;
     PaletaUiTft paletaAtual = PALETA_UI_TFT_LARANJA;
@@ -1800,12 +1799,11 @@ namespace {
         );
     }
 
-    uint32_t desenharRodapeRadioWeb(
-        bool selecao,
-        bool detalhesRede
-    ) {
+    uint32_t desenharRodapeRadioWeb(bool selecao) {
         desenharTexto(
-            "A: VOL · CLIQUE MENU",
+            selecao
+                ? "A: CLIQUE CONFIRMA"
+                : "A: VOL · CLIQUE MENU",
             8,
             TOPO_RODAPE,
             148,
@@ -1815,11 +1813,9 @@ namespace {
             paletaAtual.superficie
         );
         desenharTexto(
-            detalhesRede
+            selecao
                 ? "B: CLIQUE VOLTA"
-                : selecao
-                    ? "B: GIRA · CLIQUE OK"
-                    : "B: GIRA · CLIQUE LISTA",
+                : "B: GIRAR · LISTA",
             160,
             TOPO_RODAPE,
             TFT_LARGURA - 168,
@@ -1833,222 +1829,12 @@ namespace {
         return 2;
     }
 
-    uint32_t desenharDetalhesRadioWeb(
-        const EstadoUiTftPoc& atual,
-        const EstadoUiTftPoc* anterior,
-        bool completo
-    ) {
-        uint32_t campos = 0;
-        constexpr int LINHAS_Y[] = {58, 91, 124};
-
-        if (completo) {
-            desenharTexto(
-                "REDE E INTERFACE",
-                12, 31, 296, 24,
-                FONTE_AA_NORMAL,
-                paletaAtual.primaria,
-                paletaAtual.fundo,
-                true
-            );
-
-            for (int y : LINHAS_Y) {
-                desenharCartao(
-                    10, y, 300, 29, 5,
-                    paletaAtual.atenuada,
-                    paletaAtual.superficie
-                );
-            }
-            desenharCartao(
-                10, 157, 300, 39, 5,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            tft.drawFastVLine(
-                160, 164, 25, paletaAtual.atenuada
-            );
-
-            desenharTexto(
-                "REDE", 18, 58, 72, 29,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            desenharTexto(
-                "MAC DO AP", 18, 91, 72, 29,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            desenharTexto(
-                "INTERFACE", 18, 124, 72, 29,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            desenharTexto(
-                "CANAL", 18, 157, 66, 39,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            desenharTexto(
-                "SINAL", 168, 157, 55, 39,
-                FONTE_AA_PEQUENA,
-                paletaAtual.atenuada,
-                paletaAtual.superficie
-            );
-            campos += 12;
-        }
-
-        if (
-            completo ||
-            atual.wifiConectado != anterior->wifiConectado ||
-            strcmp(atual.wifiSsid, anterior->wifiSsid) != 0
-        ) {
-            const char* texto = atual.wifiConectado
-                ? textoOuTraco(atual.wifiSsid)
-                : "SEM CONEXÃO";
-            desenharTexto(
-                texto,
-                94, 58, 208, 29,
-                maiorFonteTexto(texto, 208, 29),
-                paletaAtual.primaria,
-                paletaAtual.superficie
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.wifiConectado != anterior->wifiConectado ||
-            strcmp(atual.wifiBssid, anterior->wifiBssid) != 0
-        ) {
-            const char* texto = atual.wifiConectado
-                ? textoOuTraco(atual.wifiBssid)
-                : "-";
-            desenharTexto(
-                texto,
-                94, 91, 208, 29,
-                maiorFonteTexto(texto, 208, 29),
-                paletaAtual.primaria,
-                paletaAtual.superficie
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.wifiConectado != anterior->wifiConectado ||
-            strcmp(atual.wifiIp, anterior->wifiIp) != 0
-        ) {
-            char texto[32];
-            if (atual.wifiConectado && atual.wifiIp[0] != '\0') {
-                snprintf(texto, sizeof(texto), "http://%s", atual.wifiIp);
-            } else {
-                snprintf(texto, sizeof(texto), "-");
-            }
-            desenharTexto(
-                texto,
-                94, 124, 208, 29,
-                maiorFonteTexto(texto, 208, 29),
-                paletaAtual.primaria,
-                paletaAtual.superficie
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.wifiConectado != anterior->wifiConectado ||
-            atual.wifiCanal != anterior->wifiCanal
-        ) {
-            char texto[12];
-            if (atual.wifiConectado && atual.wifiCanal > 0) {
-                snprintf(
-                    texto,
-                    sizeof(texto),
-                    "%u",
-                    static_cast<unsigned int>(atual.wifiCanal)
-                );
-            } else {
-                snprintf(texto, sizeof(texto), "-");
-            }
-            desenharTexto(
-                texto,
-                84, 157, 66, 39,
-                FONTE_AA_NORMAL,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                false,
-                true
-            );
-            campos++;
-        }
-
-        if (
-            completo ||
-            atual.wifiConectado != anterior->wifiConectado ||
-            atual.wifiRssi != anterior->wifiRssi
-        ) {
-            char texto[20];
-            if (atual.wifiConectado) {
-                snprintf(texto, sizeof(texto), "%d dBm", atual.wifiRssi);
-            } else {
-                snprintf(texto, sizeof(texto), "-");
-            }
-            desenharTexto(
-                texto,
-                221, 157, 81, 39,
-                FONTE_AA_NORMAL,
-                paletaAtual.primaria,
-                paletaAtual.superficie,
-                false,
-                true
-            );
-            campos++;
-        }
-
-        if (completo) {
-            campos += desenharRodapeRadioWeb(false, true);
-        }
-        return campos;
-    }
-
     uint32_t desenharRadioWeb(
         const EstadoUiTftPoc& atual,
         const EstadoUiTftPoc* anterior,
         bool completo
     ) {
         uint32_t campos = 0;
-
-        bool vistaMudou =
-            anterior == nullptr ||
-            atual.detalhesRedeWeb != anterior->detalhesRedeWeb;
-        if (vistaMudou && !completo) {
-            tft.fillRect(
-                0,
-                ALTURA_TOPO,
-                TFT_LARGURA,
-                TOPO_RODAPE - ALTURA_TOPO,
-                paletaAtual.fundo
-            );
-            tft.fillRect(
-                0,
-                TOPO_RODAPE,
-                TFT_LARGURA,
-                TFT_ALTURA - TOPO_RODAPE,
-                paletaAtual.superficie
-            );
-        }
-
-        completo = completo || vistaMudou;
-        if (atual.detalhesRedeWeb) {
-            return desenharDetalhesRadioWeb(
-                atual,
-                anterior,
-                completo
-            );
-        }
 
         if (completo) {
             desenharCartao(
@@ -2112,15 +1898,9 @@ namespace {
                 paletaAtual.atenuada
             );
             campos += 8;
-            campos += desenharRodapeRadioWeb(
-                atual.selecaoWeb,
-                false
-            );
+            campos += desenharRodapeRadioWeb(atual.selecaoWeb);
         } else if (atual.selecaoWeb != anterior->selecaoWeb) {
-            campos += desenharRodapeRadioWeb(
-                atual.selecaoWeb,
-                false
-            );
+            campos += desenharRodapeRadioWeb(atual.selecaoWeb);
         }
 
         if (completo || strcmp(atual.estacao, anterior->estacao) != 0) {
@@ -2357,7 +2137,7 @@ namespace {
         desenharTexto(
             detalhesTecnicos
                 ? "B: CLIQUE VOLTA"
-                : "B: BUSCA · CLIQUE DADOS",
+                : "B: GIRAR · BUSCAR",
             160,
             TOPO_RODAPE,
             TFT_LARGURA - 168,
@@ -3360,13 +3140,6 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         return;
     }
 
-    bool temaMudou =
-        !possuiEstadoAnterior ||
-        estado.tema != estadoAnterior.tema;
-    if (temaMudou) {
-        paletaAtual = obterPaletaUiTft(estado.tema);
-    }
-
     bool estadoTftMudou = estado.tftLigado != tftLigadoAplicado;
     bool brilhoTftMudou =
         estado.brilhoTftPercentual != brilhoTftAplicado;
@@ -3394,13 +3167,6 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         tft.invertDisplay(estado.coresInvertidas);
         coresInvertidasAplicadas = estado.coresInvertidas;
     }
-    bool ordemCoresMudou =
-        estado.ordemCoresBgr != ordemCoresBgrAplicada;
-    if (ordemCoresMudou) {
-        aplicarOrdemCoresTft(estado.ordemCoresBgr);
-        ordemCoresBgrAplicada = estado.ordemCoresBgr;
-    }
-
     if (!estado.tftLigado) {
         estadoAnterior = estado;
         possuiEstadoAnterior = true;
@@ -3410,10 +3176,8 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
     bool completo =
         !possuiEstadoAnterior ||
         estado.tela != estadoAnterior.tela ||
-        temaMudou ||
         estadoTftMudou ||
-        inversaoCoresMudou ||
-        ordemCoresMudou;
+        inversaoCoresMudou;
     bool tituloMudou =
         completo ||
         strcmp(estado.titulo, estadoAnterior.titulo) != 0;

@@ -1,82 +1,65 @@
-# Interface TFT ST7789V 2,8 polegadas (320x240)
+# Interface TFT ST7789V 320x240
 
-## Escopo desta etapa
+## Escopo
 
-A interface apresenta no ST7789 os dados do modelo compartilhado:
-Radio Web, Radio FM, volume, relogio, mensagens, configuracao Wi-Fi e alarme.
-Ela nao cria menus, nao consulta o TEF6686, o RTC ou o decoder e nao altera a
-selecao das fontes de audio.
+A interface local apresenta Relogio, Radio FM, Radio Web, Alarmes, Chime e
+duas configuracoes do TFT. Ela nao consulta diretamente o TEF6686, RTC,
+decoder ou rede.
 
 ## Arquitetura
 
 ```text
-produtores existentes (FM / Web / volume / RTC)
-                     |
-                     v
-          modelo atual de display_radio
-                     |
-          snapshot fixo EstadoUiTftPoc
-                     |
-                     v
-          DisplayService (unico escritor)
-                     |
-                     v
-              backend TFT ST7789
-                     |
-           campos persistentes/diff
-                     |
-            SPI somente se mudou
+produtores (FM / Web / volume / RTC / alarmes)
+                         |
+                         v
+              modelo display_radio
+                         |
+               snapshot imutavel
+                         |
+                         v
+              DisplayService (unico escritor)
+                         |
+                    ST7789V
 ```
 
-O snapshot e montado sob o mutex ja existente. O desenho TFT acontece depois
-que o mutex e liberado. Encoder, ISR e tarefa de
-streaming nunca desenham no TFT. O backend compara com o ultimo snapshot e
-limpa/redesenha apenas o retangulo cujo valor mudou.
+O snapshot e montado sob mutex e desenhado depois que o mutex e liberado.
+Encoder, ISR, streaming e drivers nunca escrevem no TFT. O backend compara o
+snapshot com o anterior e redesenha apenas os campos alterados.
 
-## Hardware e bibliotecas identificados
+## Hardware e aparencia
 
-- Controlador: ST7789V de 2,8 polegadas, inicializado como 240x320 e
-  rotacionado para 320x240.
-- Driver: Adafruit ST7735 and ST7789 Library 1.11.0.
-- SPI de hardware a 40 MHz: SCK GPIO10, MOSI GPIO9, CS GPIO8, DC GPIO18,
-  RST GPIO15.
-- Backlight: GPIO46, ativo em nivel alto, PWM LEDC a 5 kHz/12 bits. O GPIO e
-  somente o sinal de controle: a corrente dos LEDs deve passar pela entrada BL
-  adequada do modulo ou por um transistor/driver externo, nunca pelo GPIO.
-- Brilho do TFT: 1 a 100%, persistido e restaurado no boot. O repouso aplica
-  0% temporariamente e restaura o valor configurado ao acordar.
-- Inversão de cores e ordem RGB/BGR: ajustáveis em Configurações > Tela,
-  persistidas na NVS e aplicadas com prévia imediata. A ordem BGR é reaplicada
-  após `setRotation()`, que sobrescreve o `MADCTL` da biblioteca Adafruit.
-- Fontes: Noto Sans convertida offline para bitmaps 4-bpp antialiasing.
-- Tema: tokens laranja do handoff, sobre fundo preto.
+- Painel ST7789V 240x320 rotacionado para 320x240.
+- SPI a 40 MHz: SCK GPIO10, MOSI GPIO9, CS GPIO8, DC GPIO18 e RST GPIO15.
+- Backlight no GPIO46, com PWM a 5 kHz/12 bits.
+- Fonte Noto Sans convertida para bitmaps antialiasing 4-bpp.
+- Tema unico: fundo preto e paleta laranja Nixie.
+- Inversao de cores configuravel e persistida.
+- Ordem RGB/BGR definida pelo firmware, sem configuracao local.
+- Repouso apaga temporariamente o backlight e conserva o estado do aparelho.
 
-O firmware anterior e recuperado definindo `RADIO_UI_TFT_POC` como `0` em
-`src/nucleo/configuracao.h`.
+## Telas mantidas
 
-## Validacao obrigatoria no equipamento
+- Relogio, com hora, data, clima, proximo alarme e estado dos servicos.
+- Radio FM, com frequencia, RDS, sinal e busca por scanner.
+- Radio Web, com estacao, faixa, codec, bitrate, Wi-Fi e buffer.
+- Lista e edicao de alarmes.
+- Lista e edicao do chime.
+- Menu principal e configuracoes usando o mesmo renderizador de listas.
+- Mensagens, configuracao inicial de Wi-Fi, volume e alarme em execucao.
 
-1. Iniciar em Relogio e confirmar hora/data, sem cintilacao ou caracteres
-   residuais.
-2. Alternar entre Relogio, Radio FM e Radio Web pelos encoders; confirmar que
-   nenhum passo se perde e que o TFT continua coerente.
-3. Em FM, variar sintonia e conferir frequencia, RDS e sinal. Campos que o
-   driver nao fornece devem permanecer `-`.
-4. Em Web, reproduzir continuamente por pelo menos 30 minutos, girar volume e
-   alternar estacoes; observar cortes, buffer, reconexoes e eventos de fluxo
-   lento na telemetria.
-5. Registrar a linha `TFT PoC` do console. Ela informa duracao
-   ultimo/medio/maximo do desenho parcial, latencia entre modelo e tela e delta
-   de heap/PSRAM da inicializacao.
-6. Testar alarme e chime durante Relogio, FM e Web para confirmar que o TFT nao
-   modificou o chaveamento de audio.
-7. Medir tensao e corrente do pino BL do modulo antes da ligacao definitiva;
-   confirmar que a entrada aceita logica de 3,3 V, que e ativa em nivel alto e
-   que o GPIO46 aciona apenas uma entrada de controle/driver.
-8. Em `Configuracoes > Tela > Brilho TFT`, percorrer 1 a 100%, cancelar uma
-   previa, confirmar outra, reiniciar e testar apagar/acordar pelo repouso.
-9. Em `Configuracoes > Tela`, alternar `INVERSAO DE CORES` e `ORDEM DE CORES`,
-   confirmar cada valor, reiniciar e conferir a persistencia. O estado correto
-   e o que deixa o fundo preto e o laranja da interface na matiz esperada.
+Nao existem telas locais de ajustes FM, detalhes de rede Web, temas, brilho,
+ordem de cores, atenuacao, ajuste de relogio ou diagnostico.
 
-Compilacao e metricas do linker nao substituem esses testes fisicos.
+## Validacao no equipamento
+
+1. Confirmar tema laranja, ausencia de sobreposicao e atualizacao parcial.
+2. Percorrer as quatro entradas do menu principal com o encoder A.
+3. No Relogio, clicar B para acessar Alarmes e Chime.
+4. No FM, girar B nos dois sentidos e confirmar busca por scanner.
+5. No Web, selecionar e reproduzir estacoes sem tela adicional de rede.
+6. Alterar inversao e repouso, reiniciar e conferir persistencia.
+7. Confirmar que o primeiro clique durante o repouso apenas acorda o TFT.
+8. Testar alarme e chime durante Relogio, FM e Web.
+9. Observar audio, passos dos encoders, cintilacao, heap e PSRAM.
+
+Compilacao e metricas do linker nao substituem a validacao fisica.
