@@ -1489,9 +1489,9 @@ const char* obterNomeItemMenuPrincipal(ItemMenuPrincipal item) {
         case ItemMenuPrincipal::RELOGIO:
             return "Relógio";
         case ItemMenuPrincipal::RADIO_FM:
-            return "Radio FM";
+            return "Rádio FM";
         case ItemMenuPrincipal::RADIO_WEB:
-            return "Radio Web";
+            return "Rádio Web";
         case ItemMenuPrincipal::CONFIGURACOES:
             return "Configurações";
     }
@@ -1541,13 +1541,7 @@ void apresentarMenuPrincipal() {
 
     DadosDisplayConfiguracoes dados;
     dados.vista = VistaConfiguracoes::LISTA;
-    snprintf(
-        dados.titulo,
-        sizeof(dados.titulo),
-        "MENU %u/%u",
-        static_cast<unsigned>(selecionado + 1),
-        static_cast<unsigned>(QUANTIDADE_MENU_PRINCIPAL)
-    );
+    strlcpy(dados.titulo, "Menu principal", sizeof(dados.titulo));
 
     dados.quantidadeItens = QUANTIDADE_MENU_PRINCIPAL;
     dados.itemSelecionado = selecionado;
@@ -1566,7 +1560,7 @@ void apresentarMenuPrincipal() {
         if (item == itemAtual) {
             strlcpy(
                 dados.itens[linha].subtitulo,
-                "FONTE ATUAL",
+                "Fonte atual",
                 sizeof(dados.itens[linha].subtitulo)
             );
         }
@@ -1707,24 +1701,24 @@ void cancelarSelecaoFontePorInatividade() {
 void apresentarMenuContextoRelogio() {
     DadosDisplayConfiguracoes dados;
     dados.vista = VistaConfiguracoes::LISTA;
-    strlcpy(dados.titulo, "RELÓGIO", sizeof(dados.titulo));
+    strlcpy(dados.titulo, "Relógio", sizeof(dados.titulo));
     strlcpy(
         dados.indicadorTopoDireito,
-        "A: ENTRA · B: VOLTA",
+        "A: entra · B: volta",
         sizeof(dados.indicadorTopoDireito)
     );
     dados.quantidadeItens = 2;
     dados.itemSelecionado = indiceItemContextoRelogio;
-    strlcpy(dados.itens[0].titulo, "ALARMES", sizeof(dados.itens[0].titulo));
+    strlcpy(dados.itens[0].titulo, "Alarmes", sizeof(dados.itens[0].titulo));
     strlcpy(
         dados.itens[0].subtitulo,
-        "PROGRAMAR",
+        "Programar",
         sizeof(dados.itens[0].subtitulo)
     );
-    strlcpy(dados.itens[1].titulo, "CHIME", sizeof(dados.itens[1].titulo));
+    strlcpy(dados.itens[1].titulo, "Chime", sizeof(dados.itens[1].titulo));
     strlcpy(
         dados.itens[1].subtitulo,
-        "AVISO PERIÓDICO",
+        "Aviso periódico",
         sizeof(dados.itens[1].subtitulo)
     );
     mostrarConfiguracoes(dados);
@@ -1799,9 +1793,9 @@ void formatarRepousoTft(
     size_t tamanho
 ) {
     if (minutos == 0) {
-        strlcpy(destino, "NUNCA", tamanho);
+        strlcpy(destino, "Nunca", tamanho);
     } else {
-        snprintf(destino, tamanho, "%u MIN", minutos);
+        snprintf(destino, tamanho, "%u min", minutos);
     }
 }
 
@@ -1849,10 +1843,10 @@ void apresentarConfiguracoes() {
 
     if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
         dados.vista = VistaConfiguracoes::LISTA;
-        strlcpy(dados.titulo, "CONFIGURAÇÕES", sizeof(dados.titulo));
+        strlcpy(dados.titulo, "Configurações", sizeof(dados.titulo));
         strlcpy(
             dados.indicadorTopoDireito,
-            "A: ENTRA · B: VOLTA",
+            "A: entra · B: volta",
             sizeof(dados.indicadorTopoDireito)
         );
         dados.quantidadeItens = 3;
@@ -1866,19 +1860,19 @@ void apresentarConfiguracoes() {
         );
         preencherItemConfiguracao(
             dados.itens[0],
-            "REPOUSO DO TFT",
+            "Repouso do TFT",
             "Tempo até apagar a tela",
             repouso
         );
         preencherItemConfiguracao(
             dados.itens[1],
-            "COR DA INTERFACE",
+            "Cor da interface",
             "A base · B destaque",
-            "AJUSTAR"
+            "Ajustar"
         );
         preencherItemConfiguracao(
             dados.itens[2],
-            "INVERSÃO DE CORES",
+            "Inversão de cores",
             "Ajuste do painel",
             configuracoesUsuario.coresInvertidasTft
                 ? "INVERTIDA"
@@ -1888,13 +1882,13 @@ void apresentarConfiguracoes() {
         dados.vista = VistaConfiguracoes::VALOR;
         strlcpy(
             dados.indicadorTopoDireito,
-            "A: SALVA · B: CANCELA",
+            "A: salva · B: cancela",
             sizeof(dados.indicadorTopoDireito)
         );
 
         if (modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT) {
-            strlcpy(dados.titulo, "REPOUSO DO TFT", sizeof(dados.titulo));
-            strlcpy(dados.rotulo, "TEMPO SEM USO", sizeof(dados.rotulo));
+            strlcpy(dados.titulo, "Repouso do TFT", sizeof(dados.titulo));
+            strlcpy(dados.rotulo, "Tempo sem uso", sizeof(dados.rotulo));
             formatarRepousoTft(
                 repousoTftEmAjuste,
                 dados.valor,
@@ -1903,12 +1897,12 @@ void apresentarConfiguracoes() {
         } else if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
             strlcpy(
                 dados.titulo,
-                "COR DA INTERFACE",
+                "Cor da interface",
                 sizeof(dados.titulo)
             );
             strlcpy(
                 dados.rotulo,
-                "BASE / DESTAQUE",
+                "Base / destaque",
                 sizeof(dados.rotulo)
             );
             snprintf(
@@ -1921,10 +1915,10 @@ void apresentarConfiguracoes() {
         } else {
             strlcpy(
                 dados.titulo,
-                "INVERSÃO DE CORES",
+                "Inversão de cores",
                 sizeof(dados.titulo)
             );
-            strlcpy(dados.rotulo, "PAINEL", sizeof(dados.rotulo));
+            strlcpy(dados.rotulo, "Painel", sizeof(dados.rotulo));
             strlcpy(
                 dados.valor,
                 coresInvertidasTftEmAjuste ? "INVERTIDA" : "NORMAL",
@@ -2173,7 +2167,7 @@ void preencherItemChime(
         case CampoConfiguracaoChime::ATIVO:
             preencherItemConfiguracao(
                 item,
-                "CHIME ATIVO",
+                "Chime ativo",
                 "Toques automáticos",
                 configuracaoChimeEmEdicao.ativo ? "SIM" : "NÃO"
             );
@@ -2182,12 +2176,12 @@ void preencherItemChime(
             snprintf(
                 valor,
                 sizeof(valor),
-                "%u MIN",
+                "%u min",
                 configuracaoChimeEmEdicao.intervaloMinutos
             );
             preencherItemConfiguracao(
                 item,
-                "PERIODICIDADE",
+                "Periodicidade",
                 "Intervalo entre os toques",
                 valor
             );
@@ -2200,7 +2194,7 @@ void preencherItemChime(
             );
             preencherItemConfiguracao(
                 item,
-                "ARQUIVO DFPLAYER",
+                "Arquivo DFPlayer",
                 "Som reproduzido pelo chime",
                 valor
             );
@@ -2217,7 +2211,7 @@ void preencherItemChime(
             );
             preencherItemConfiguracao(
                 item,
-                "VOLUME DO CHIME",
+                "Volume do chime",
                 "Escala direta de 1 a 21",
                 valor
             );
@@ -2225,7 +2219,7 @@ void preencherItemChime(
         case CampoConfiguracaoChime::SILENCIO_NOTURNO:
             preencherItemConfiguracao(
                 item,
-                "SILÊNCIO NOTURNO",
+                "Silêncio noturno",
                 "Bloqueia toques no intervalo",
                 configuracaoChimeEmEdicao.silencioNoturno
                     ? "SIM"
@@ -2241,7 +2235,7 @@ void preencherItemChime(
             );
             preencherItemConfiguracao(
                 item,
-                "INÍCIO DO SILÊNCIO",
+                "Início do silêncio",
                 "Hora local",
                 valor
             );
@@ -2255,7 +2249,7 @@ void preencherItemChime(
             );
             preencherItemConfiguracao(
                 item,
-                "FIM DO SILÊNCIO",
+                "Fim do silêncio",
                 "Hora local",
                 valor
             );
@@ -2276,10 +2270,10 @@ void entrarConfiguracaoChime() {
 
 void apresentarConfiguracaoChime() {
     DadosDisplayConfiguracoes dados;
-    strlcpy(dados.titulo, "CHIME", sizeof(dados.titulo));
+    strlcpy(dados.titulo, "Chime", sizeof(dados.titulo));
     strlcpy(
         dados.indicadorTopoDireito,
-        "A: ENTRA · B: VOLTA",
+        "A: entra · B: volta",
         sizeof(dados.indicadorTopoDireito)
     );
 
@@ -2305,7 +2299,7 @@ void apresentarConfiguracaoChime() {
         char arquivo[24];
         switch (campoChimeEmEdicao) {
             case CampoConfiguracaoChime::ATIVO:
-                strlcpy(dados.rotulo, "CHIME ATIVO", sizeof(dados.rotulo));
+                strlcpy(dados.rotulo, "Chime ativo", sizeof(dados.rotulo));
                 strlcpy(
                     dados.valor,
                     configuracaoChimeEmEdicao.ativo ? "SIM" : "NÃO",
@@ -2314,11 +2308,11 @@ void apresentarConfiguracaoChime() {
                 strlcpy(dados.ajuda, "B gira: altera", sizeof(dados.ajuda));
                 break;
             case CampoConfiguracaoChime::PERIODICIDADE:
-                strlcpy(dados.rotulo, "PERIODICIDADE", sizeof(dados.rotulo));
+                strlcpy(dados.rotulo, "Periodicidade", sizeof(dados.rotulo));
                 snprintf(
                     dados.valor,
                     sizeof(dados.valor),
-                    "%u MIN",
+                    "%u min",
                     configuracaoChimeEmEdicao.intervaloMinutos
                 );
                 strlcpy(
@@ -2328,7 +2322,7 @@ void apresentarConfiguracaoChime() {
                 );
                 break;
             case CampoConfiguracaoChime::ARQUIVO_DFPLAYER:
-                strlcpy(dados.rotulo, "ARQUIVO DFPLAYER", sizeof(dados.rotulo));
+                strlcpy(dados.rotulo, "Arquivo DFPlayer", sizeof(dados.rotulo));
                 formatarArquivoChime(
                     configuracaoChimeEmEdicao.som,
                     arquivo,
@@ -2342,7 +2336,7 @@ void apresentarConfiguracaoChime() {
                 );
                 break;
             case CampoConfiguracaoChime::VOLUME:
-                strlcpy(dados.rotulo, "VOLUME DO CHIME", sizeof(dados.rotulo));
+                strlcpy(dados.rotulo, "Volume do chime", sizeof(dados.rotulo));
                 snprintf(
                     dados.valor,
                     sizeof(dados.valor),
@@ -2359,7 +2353,7 @@ void apresentarConfiguracaoChime() {
                 );
                 break;
             case CampoConfiguracaoChime::SILENCIO_NOTURNO:
-                strlcpy(dados.rotulo, "SILÊNCIO NOTURNO", sizeof(dados.rotulo));
+                strlcpy(dados.rotulo, "Silêncio noturno", sizeof(dados.rotulo));
                 strlcpy(
                     dados.valor,
                     configuracaoChimeEmEdicao.silencioNoturno
@@ -2370,7 +2364,7 @@ void apresentarConfiguracaoChime() {
                 strlcpy(dados.ajuda, "B gira: altera", sizeof(dados.ajuda));
                 break;
             case CampoConfiguracaoChime::INICIO_SILENCIO:
-                strlcpy(dados.rotulo, "INÍCIO DO SILÊNCIO", sizeof(dados.rotulo));
+                strlcpy(dados.rotulo, "Início do silêncio", sizeof(dados.rotulo));
                 snprintf(
                     dados.valor,
                     sizeof(dados.valor),
@@ -2380,7 +2374,7 @@ void apresentarConfiguracaoChime() {
                 strlcpy(dados.ajuda, "B gira: ajusta a hora", sizeof(dados.ajuda));
                 break;
             case CampoConfiguracaoChime::FIM_SILENCIO:
-                strlcpy(dados.rotulo, "FIM DO SILÊNCIO", sizeof(dados.rotulo));
+                strlcpy(dados.rotulo, "Fim do silêncio", sizeof(dados.rotulo));
                 snprintf(
                     dados.valor,
                     sizeof(dados.valor),
@@ -2628,13 +2622,13 @@ void encerrarPreviaAlarme();
 const char* nomeFonteAlarme(FonteAlarmeConfiguravel fonte) {
     switch (fonte) {
         case FonteAlarmeConfiguravel::RADIO_FM:
-            return "RÁDIO FM";
+            return "Rádio FM";
         case FonteAlarmeConfiguravel::RADIO_WEB:
-            return "RÁDIO WEB";
+            return "Rádio Web";
         case FonteAlarmeConfiguravel::DFPLAYER:
-            return "DFPLAYER";
+            return "DFPlayer";
         case FonteAlarmeConfiguravel::SOM_PADRAO:
-            return "SOM PADRÃO";
+            return "Som padrão";
     }
     return "-";
 }
@@ -2658,15 +2652,15 @@ void resumirDiasAlarme(
 
     const uint8_t mascara = alarme.diasSemana;
     if (mascara == 0b00111110) {
-        strlcpy(destino, "SEG-SEX", tamanho);
+        strlcpy(destino, "Seg-sex", tamanho);
         return;
     }
     if (mascara == 0b01000001) {
-        strlcpy(destino, "FIM DE SEMANA", tamanho);
+        strlcpy(destino, "Fim de semana", tamanho);
         return;
     }
     if (mascara == 0b01111111) {
-        strlcpy(destino, "TODOS OS DIAS", tamanho);
+        strlcpy(destino, "Todos os dias", tamanho);
         return;
     }
 
@@ -2683,7 +2677,7 @@ void resumirDiasAlarme(
         strlcat(destino, DIAS_SEMANA_ABREVIADOS[indice], tamanho);
     }
     if (destino[0] == '\0') {
-        strlcpy(destino, "NENHUM DIA", tamanho);
+        strlcpy(destino, "Nenhum dia", tamanho);
     }
 }
 
@@ -2884,7 +2878,7 @@ void registrarEventoInterfaceAlarmes(uint32_t momentoUs) {
 void preencherIndicadorTopoAlarmes(
     DadosDisplayConfiguracaoAlarmes& dados
 ) {
-    const char* fonte = "SEM ÁUDIO";
+    const char* fonte = "Sem áudio";
     if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
         fonte = "FM";
     } else if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
@@ -3215,13 +3209,13 @@ void apresentarEditorAlarme() {
 
     if (modoInterface == ModoInterface::CONFIRMAR_SAIDA_ALARME) {
         static constexpr const char* OPCOES[] = {
-            "SALVAR",
-            "DESCARTAR",
-            "CONTINUAR EDITANDO"
+            "Salvar",
+            "Descartar",
+            "Continuar editando"
         };
         strlcpy(
             dados.rotuloCampo,
-            "ALTERAÇÕES PENDENTES",
+            "Alterações pendentes",
             sizeof(dados.rotuloCampo)
         );
         strlcpy(
@@ -3232,7 +3226,7 @@ void apresentarEditorAlarme() {
         strlcpy(
             dados.ajudaCampo,
             erroPersistenciaAlarme
-                ? "NÃO FOI POSSÍVEL SALVAR · RASCUNHO MANTIDO"
+                ? "Não foi possível salvar · rascunho mantido"
                 : "A gira: opção · A confirma · B descarta",
             sizeof(dados.ajudaCampo)
         );
@@ -3243,12 +3237,12 @@ void apresentarEditorAlarme() {
     if (modoInterface == ModoInterface::AVISO_ALARME_SALVO) {
         strlcpy(
             dados.rotuloCampo,
-            "ALARME",
+            "Alarme",
             sizeof(dados.rotuloCampo)
         );
         strlcpy(
             dados.valorCampo,
-            "SALVO",
+            "Salvo",
             sizeof(dados.valorCampo)
         );
         strlcpy(
@@ -3263,7 +3257,7 @@ void apresentarEditorAlarme() {
     if (modoInterface == ModoInterface::DATA_ALARME) {
         strlcpy(
             dados.rotuloCampo,
-            "DATA ÚNICA",
+            "Data única",
             sizeof(dados.rotuloCampo)
         );
         if (subcampoAlarmeSelecionado == 0) {
@@ -3297,7 +3291,7 @@ void apresentarEditorAlarme() {
         strlcpy(
             dados.ajudaCampo,
             erroPersistenciaAlarme
-                ? "DATA/HORA DEVE ESTAR NO FUTURO"
+                ? "Data/hora deve estar no futuro"
                 : "A gira: campo · B altera · A confirma",
             sizeof(dados.ajudaCampo)
         );
@@ -3307,7 +3301,7 @@ void apresentarEditorAlarme() {
 
     switch (campo) {
         case CampoEditorAlarme::HORA:
-            strlcpy(dados.rotuloCampo, "HORÁRIO", sizeof(dados.rotuloCampo));
+            strlcpy(dados.rotuloCampo, "Horário", sizeof(dados.rotuloCampo));
             if (modoInterface == ModoInterface::EDITOR_CAMPO_ALARME) {
                 snprintf(
                     dados.valorCampo,
@@ -3339,14 +3333,14 @@ void apresentarEditorAlarme() {
             }
             break;
         case CampoEditorAlarme::REPETICAO:
-            strlcpy(dados.rotuloCampo, "REPETIÇÃO", sizeof(dados.rotuloCampo));
+            strlcpy(dados.rotuloCampo, "Repetição", sizeof(dados.rotuloCampo));
             if (modoInterface == ModoInterface::EDITOR_CAMPO_ALARME) {
                 static constexpr const char* OPCOES[] = {
-                    "SEG-SEX",
-                    "SÁB-DOM",
-                    "TODOS",
-                    "PERSONALIZADO",
-                    "DATA ÚNICA"
+                    "Seg-sex",
+                    "Sáb-dom",
+                    "Todos",
+                    "Personalizado",
+                    "Data única"
                 };
                 strlcpy(
                     dados.valorCampo,
@@ -3372,7 +3366,7 @@ void apresentarEditorAlarme() {
             }
             break;
         case CampoEditorAlarme::FONTE:
-            strlcpy(dados.rotuloCampo, "FONTE", sizeof(dados.rotuloCampo));
+            strlcpy(dados.rotuloCampo, "Fonte", sizeof(dados.rotuloCampo));
             strlcpy(dados.valorCampo, nomeFonteAlarme(alarmeExibido.fonte), sizeof(dados.valorCampo));
             strlcpy(
                 dados.ajudaCampo,
@@ -3388,7 +3382,7 @@ void apresentarEditorAlarme() {
             break;
         case CampoEditorAlarme::ARQUIVO_DFPLAYER:
         {
-            strlcpy(dados.rotuloCampo, "ARQUIVO DFPLAYER", sizeof(dados.rotuloCampo));
+            strlcpy(dados.rotuloCampo, "Arquivo DFPlayer", sizeof(dados.rotuloCampo));
             SomDfPlayer som;
             if (obterSomDfPlayer(alarmeExibido.somDfPlayer, som)) {
                 snprintf(
@@ -3398,7 +3392,7 @@ void apresentarEditorAlarme() {
                     som.numero
                 );
             } else {
-                strlcpy(dados.valorCampo, "INDISPONÍVEL", sizeof(dados.valorCampo));
+                strlcpy(dados.valorCampo, "Indisponível", sizeof(dados.valorCampo));
             }
             strlcpy(
                 dados.ajudaCampo,
@@ -3410,7 +3404,7 @@ void apresentarEditorAlarme() {
             break;
         }
         case CampoEditorAlarme::VOLUME:
-            strlcpy(dados.rotuloCampo, "VOLUME DO ALARME", sizeof(dados.rotuloCampo));
+            strlcpy(dados.rotuloCampo, "Volume do alarme", sizeof(dados.rotuloCampo));
             snprintf(
                 dados.valorCampo,
                 sizeof(dados.valorCampo),
@@ -3427,8 +3421,8 @@ void apresentarEditorAlarme() {
             );
             break;
         case CampoEditorAlarme::DURACAO:
-            strlcpy(dados.rotuloCampo, "TEMPO MÁXIMO", sizeof(dados.rotuloCampo));
-            snprintf(dados.valorCampo, sizeof(dados.valorCampo), "%u MIN", alarmeExibido.duracaoMinutos);
+            strlcpy(dados.rotuloCampo, "Tempo máximo", sizeof(dados.rotuloCampo));
+            snprintf(dados.valorCampo, sizeof(dados.valorCampo), "%u min", alarmeExibido.duracaoMinutos);
             strlcpy(
                 dados.ajudaCampo,
                 modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
@@ -3438,7 +3432,7 @@ void apresentarEditorAlarme() {
             );
             break;
         case CampoEditorAlarme::ATIVO:
-            strlcpy(dados.rotuloCampo, "ATIVO", sizeof(dados.rotuloCampo));
+            strlcpy(dados.rotuloCampo, "Ativo", sizeof(dados.rotuloCampo));
             strlcpy(dados.valorCampo, alarmeExibido.ativo ? "SIM" : "NÃO", sizeof(dados.valorCampo));
             strlcpy(
                 dados.ajudaCampo,
@@ -3449,7 +3443,7 @@ void apresentarEditorAlarme() {
             );
             break;
         case CampoEditorAlarme::NOME:
-            strlcpy(dados.rotuloCampo, "NOME", sizeof(dados.rotuloCampo));
+            strlcpy(dados.rotuloCampo, "Nome", sizeof(dados.rotuloCampo));
             if (modoInterface == ModoInterface::NOME_ALARME) {
                 montarNomeAlarmeComCursor(
                     editorNomeAlarme,
@@ -3475,8 +3469,8 @@ void apresentarEditorAlarme() {
             }
             break;
         case CampoEditorAlarme::EXCLUIR:
-            strlcpy(dados.rotuloCampo, "AÇÃO", sizeof(dados.rotuloCampo));
-            strlcpy(dados.valorCampo, "EXCLUIR ALARME", sizeof(dados.valorCampo));
+            strlcpy(dados.rotuloCampo, "Ação", sizeof(dados.rotuloCampo));
+            strlcpy(dados.valorCampo, "Excluir alarme", sizeof(dados.valorCampo));
             strlcpy(dados.ajudaCampo, "A pressiona · exige confirmação", sizeof(dados.ajudaCampo));
             break;
     }
@@ -4078,7 +4072,7 @@ void entrarEstadoRadioWeb() {
 
     if (!sincronizarRadioAtualComCatalogo()) {
         mostrarMensagem(
-            "NENHUMA RÁDIO CADASTRADA · USE A INTERFACE WEB"
+            "Nenhuma rádio cadastrada · use a interface Web"
         );
         return;
     }
@@ -4086,7 +4080,7 @@ void entrarEstadoRadioWeb() {
     bool saindoDoRadioFm =
         estadoEquipamento == EstadoEquipamento::RADIO_FM;
 
-    mostrarMensagem("INICIANDO RÁDIO WEB...");
+    mostrarMensagem("Iniciando Rádio Web...");
     ativacaoRadioPendente = true;
     ativacaoRadioFmPendente = false;
     navegacaoFmDurantePowerDown = 0;
@@ -4114,7 +4108,7 @@ void entrarEstadoRadioWeb() {
     }
 
     mostrarMensagem(
-        "PREPARANDO ÁUDIO E CONECTANDO WI-FI..."
+        "Preparando áudio e conectando Wi-Fi..."
     );
 
     // A associação Wi-Fi continua em segundo plano enquanto decoder e I2S são
@@ -4131,7 +4125,7 @@ void entrarEstadoRadioWeb() {
 
     if (!wifiConectado()) {
         mostrarMensagem(
-            "CONECTANDO AO WI-FI..."
+            "Conectando ao Wi-Fi..."
         );
     }
 
@@ -4278,7 +4272,7 @@ void processarAtivacaoRadioWeb() {
         estadoEquipamento = EstadoEquipamento::RELOGIO;
         suspenderAudio();
         desligarWifi();
-        mostrarMensagem("FALHA NO CHAVEAMENTO DE ÁUDIO");
+        mostrarMensagem("Falha no chaveamento de áudio");
         return;
     }
 
@@ -4296,7 +4290,7 @@ void processarAtivacaoRadioWeb() {
 void entrarModoSelecaoRadio() {
     if (!sincronizarRadioAtualComCatalogo()) {
         mostrarMensagem(
-            "NENHUMA RÁDIO CADASTRADA · USE A INTERFACE WEB"
+            "Nenhuma rádio cadastrada · use a interface Web"
         );
         return;
     }
@@ -4641,7 +4635,7 @@ void solicitarReproducaoRadio(int indiceRadio) {
     indiceRadioEmSelecao = indiceRadio;
     idRadioAtual = radio->id;
 
-    mostrarMensagem("WI-FI PRONTO · ABRINDO ESTAÇÃO...");
+    mostrarMensagem("Wi-Fi pronto · abrindo estação...");
 }
 
 void mostrarRadioNoDisplay(int indiceRadio) {
@@ -4706,7 +4700,7 @@ void atualizarDisplayEstadoAudio(
             break;
 
         case EstadoAudio::BUFFERIZANDO:
-            mostrarMensagem("BUFFERIZANDO ÁUDIO...");
+            mostrarMensagem("Bufferizando áudio...");
             break;
 
         case EstadoAudio::TOCANDO:
@@ -4719,7 +4713,7 @@ void atualizarDisplayEstadoAudio(
             break;
 
         case EstadoAudio::ERRO:
-            mostrarMensagem("FALHA AO ABRIR A ESTAÇÃO");
+            mostrarMensagem("Falha ao abrir a estação");
             break;
 
         default:

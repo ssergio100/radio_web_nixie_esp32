@@ -239,8 +239,8 @@ namespace {
         size_t tamanho
     ) {
         static constexpr const char* DIAS[] = {
-            "DOMINGO", "SEGUNDA", "TERÇA", "QUARTA",
-            "QUINTA", "SEXTA", "SÁBADO"
+            "Domingo", "Segunda", "Terça", "Quarta",
+            "Quinta", "Sexta", "Sábado"
         };
         strlcpy(destino, DIAS[dataHora.tm_wday], tamanho);
     }
@@ -277,13 +277,13 @@ namespace {
         switch (telaAtual) {
             case TelaDisplay::MENSAGEM:
                 estado.tela = TelaUiTftPoc::MENSAGEM;
-                copiarTextoTft(estado.titulo, sizeof(estado.titulo), "SISTEMA");
+                copiarTextoTft(estado.titulo, sizeof(estado.titulo), "Sistema");
                 copiarTextoTft(estado.mensagem, sizeof(estado.mensagem), mensagemAtual);
                 break;
 
             case TelaDisplay::CONFIGURACAO_WIFI:
                 estado.tela = TelaUiTftPoc::CONFIGURACAO_WIFI;
-                copiarTextoTft(estado.titulo, sizeof(estado.titulo), "CONFIGURAÇÃO WI-FI");
+                copiarTextoTft(estado.titulo, sizeof(estado.titulo), "Configuração Wi-Fi");
                 copiarTextoTft(
                     estado.wifiSsid,
                     sizeof(estado.wifiSsid),
@@ -301,7 +301,7 @@ namespace {
                 copiarTextoTft(
                     estado.titulo,
                     sizeof(estado.titulo),
-                    "RÁDIO WEB"
+                    "Rádio Web"
                 );
                 {
                     int volumeLimitado = constrain(
@@ -369,7 +369,7 @@ namespace {
                 copiarTextoTft(
                     estado.titulo,
                     sizeof(estado.titulo),
-                    "RÁDIO FM"
+                    "Rádio FM"
                 );
                 {
                     int volumeLimitado = constrain(
@@ -440,7 +440,7 @@ namespace {
                     copiarTextoTft(
                         estado.titulo,
                         sizeof(estado.titulo),
-                        "HORÁRIO INDISPONÍVEL"
+                        "Horário indisponível"
                     );
                 }
                 estado.proximoAlarmeDisponivel =
@@ -480,7 +480,7 @@ namespace {
 
             case TelaDisplay::ALARME:
                 estado.tela = TelaUiTftPoc::ALARME;
-                copiarTextoTft(estado.titulo, sizeof(estado.titulo), "ALARME");
+                copiarTextoTft(estado.titulo, sizeof(estado.titulo), "Alarme");
                 copiarTextoTft(
                     estado.mensagem,
                     sizeof(estado.mensagem),
@@ -497,8 +497,8 @@ namespace {
                     sizeof(estado.titulo),
                     dadosConfiguracaoAlarmesAtual.vista ==
                             VistaConfiguracaoAlarmes::LISTA
-                        ? "ALARMES"
-                        : "ALARME"
+                        ? "Alarmes"
+                        : "Alarme"
                 );
                 copiarTextoTft(
                     estado.indicadorTopoDireito,
@@ -925,7 +925,7 @@ void mostrarNomeRadio(
 
     nomeRadioAtual = nome;
     nomeRadioWebTftAtual = nome;
-    estadoRadioWebTftAtual = "REPRODUZINDO";
+    estadoRadioWebTftAtual = "Reproduzindo";
     indiceRadioAtual = indiceAtual;
     quantidadeRadiosAtual = quantidadeRadios;
     estrelasRadioWebTftAtual = estrelas > 5 ? 5 : estrelas;
@@ -952,7 +952,7 @@ void mostrarSelecaoRadio(
     mostrarTextoEstaticoNaFaixaCentral(
         nome,
         nome.c_str(),
-        "PRÉ-SELEÇÃO · A PARA CONECTAR",
+        "Pré-seleção · A para conectar",
         indiceSelecionado,
         quantidadeRadios,
         ModoFaixaCentral::SELECAO

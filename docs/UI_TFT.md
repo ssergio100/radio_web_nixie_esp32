@@ -26,6 +26,12 @@ O snapshot e montado sob mutex e desenhado depois que o mutex e liberado.
 Encoder, ISR, streaming e drivers nunca escrevem no TFT. O backend compara o
 snapshot com o anterior e redesenha apenas os campos alterados.
 
+Cabecalho, rodape, molduras, rotulos e unidades sao elementos estaveis. Uma
+mudanca de selecao ou valor nao pode redesenha-los se seu proprio conteudo nao
+mudou. Valores periodicos, como segundos, atualizam somente o retangulo do
+valor; o rotulo da unidade permanece intacto. Redesenho do conteudo inteiro de
+uma tela fica reservado a mudanca real de composicao.
+
 A sobreposicao de volume tambem segue essa regra: a entrada desenha somente o
 cartao, cada passo posterior atualiza apenas numero e segmentos, e a saida
 recompoe somente os componentes que estavam cobertos. Redesenho integral fica
@@ -39,6 +45,10 @@ real de composicao.
 - Inicializacao do modulo de 2,79 polegadas com offsets 12/0/14/0.
 - Backlight no GPIO46, com PWM a 5 kHz/12 bits.
 - Fonte Noto Sans convertida para bitmaps antialiasing 4-bpp.
+- Textos usam caixa de frase: primeira palavra e nomes proprios com inicial
+  maiuscula. Caixa alta fica restrita a siglas, unidades convencionais e
+  estados muito curtos, como FM, RTC, NTP, ON, OFF e OK; nunca e usada apenas
+  como enfase.
 - Tema unico: fundo preto e paleta laranja Nixie. O canal verde RGB565 da
   base e dos valores de destaque pode ser calibrado separadamente entre 0 e
   63; os padroes sao 30 e 38, respectivamente.
