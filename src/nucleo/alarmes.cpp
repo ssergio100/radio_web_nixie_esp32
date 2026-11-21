@@ -403,14 +403,14 @@ bool obterProximoAlarme(ProximoAlarme& proximo) {
             melhor->mes
         );
     } else if (melhor->diasSemana == 0b00111110) {
-        strlcpy(proximo.recorrencia, "SEG-SEX", sizeof(proximo.recorrencia));
+        strlcpy(proximo.recorrencia, "Seg-sex", sizeof(proximo.recorrencia));
     } else if (melhor->diasSemana == 0b01000001) {
-        strlcpy(proximo.recorrencia, "FIM SEM.", sizeof(proximo.recorrencia));
+        strlcpy(proximo.recorrencia, "Fim sem.", sizeof(proximo.recorrencia));
     } else if (melhor->diasSemana == 0b01111111) {
-        strlcpy(proximo.recorrencia, "TODOS", sizeof(proximo.recorrencia));
+        strlcpy(proximo.recorrencia, "Todos", sizeof(proximo.recorrencia));
     } else {
         static constexpr const char* DIAS[] = {
-            "DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"
+            "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"
         };
         strlcpy(
             proximo.recorrencia,
@@ -420,16 +420,16 @@ bool obterProximoAlarme(ProximoAlarme& proximo) {
     }
 
     if (melhor->radioFm) {
-        strlcpy(proximo.fonte, "RÁDIO FM", sizeof(proximo.fonte));
+        strlcpy(proximo.fonte, "Rádio FM", sizeof(proximo.fonte));
     } else if (
         melhor->radioWebUltimaEstacao ||
         melhor->radioId != 0
     ) {
-        strlcpy(proximo.fonte, "RÁDIO WEB", sizeof(proximo.fonte));
+        strlcpy(proximo.fonte, "Rádio Web", sizeof(proximo.fonte));
     } else if (melhor->somDfPlayer != 0) {
-        strlcpy(proximo.fonte, "DFPLAYER", sizeof(proximo.fonte));
+        strlcpy(proximo.fonte, "DFPlayer", sizeof(proximo.fonte));
     } else {
-        strlcpy(proximo.fonte, "SOM PADRÃO", sizeof(proximo.fonte));
+        strlcpy(proximo.fonte, "Som padrão", sizeof(proximo.fonte));
     }
     return true;
 }

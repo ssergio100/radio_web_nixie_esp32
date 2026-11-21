@@ -1875,8 +1875,8 @@ void apresentarConfiguracoes() {
             "Inversão de cores",
             "Ajuste do painel",
             configuracoesUsuario.coresInvertidasTft
-                ? "INVERTIDA"
-                : "NORMAL"
+                ? "Invertida"
+                : "Normal"
         );
     } else {
         dados.vista = VistaConfiguracoes::VALOR;
@@ -1921,7 +1921,7 @@ void apresentarConfiguracoes() {
             strlcpy(dados.rotulo, "Painel", sizeof(dados.rotulo));
             strlcpy(
                 dados.valor,
-                coresInvertidasTftEmAjuste ? "INVERTIDA" : "NORMAL",
+                coresInvertidasTftEmAjuste ? "Invertida" : "Normal",
                 sizeof(dados.valor)
             );
         }
@@ -2169,7 +2169,7 @@ void preencherItemChime(
                 item,
                 "Chime ativo",
                 "Toques automáticos",
-                configuracaoChimeEmEdicao.ativo ? "SIM" : "NÃO"
+                configuracaoChimeEmEdicao.ativo ? "Sim" : "Não"
             );
             return;
         case CampoConfiguracaoChime::PERIODICIDADE:
@@ -2222,8 +2222,8 @@ void preencherItemChime(
                 "Silêncio noturno",
                 "Bloqueia toques no intervalo",
                 configuracaoChimeEmEdicao.silencioNoturno
-                    ? "SIM"
-                    : "NÃO"
+                    ? "Sim"
+                    : "Não"
             );
             return;
         case CampoConfiguracaoChime::INICIO_SILENCIO:
@@ -2302,7 +2302,7 @@ void apresentarConfiguracaoChime() {
                 strlcpy(dados.rotulo, "Chime ativo", sizeof(dados.rotulo));
                 strlcpy(
                     dados.valor,
-                    configuracaoChimeEmEdicao.ativo ? "SIM" : "NÃO",
+                    configuracaoChimeEmEdicao.ativo ? "Sim" : "Não",
                     sizeof(dados.valor)
                 );
                 strlcpy(dados.ajuda, "B gira: altera", sizeof(dados.ajuda));
@@ -2357,8 +2357,8 @@ void apresentarConfiguracaoChime() {
                 strlcpy(
                     dados.valor,
                     configuracaoChimeEmEdicao.silencioNoturno
-                        ? "SIM"
-                        : "NÃO",
+                        ? "Sim"
+                        : "Não",
                     sizeof(dados.valor)
                 );
                 strlcpy(dados.ajuda, "B gira: altera", sizeof(dados.ajuda));
@@ -3126,7 +3126,7 @@ void apresentarListaAlarmes() {
                 "Adicionar horário independente",
                 sizeof(item.subtitulo)
             );
-            strlcpy(item.valor, "CRIAR", sizeof(item.valor));
+            strlcpy(item.valor, "Criar", sizeof(item.valor));
             continue;
         }
 
@@ -3151,7 +3151,7 @@ void apresentarListaAlarmes() {
         );
         strlcpy(
             item.valor,
-            alarme.ativo ? "ATIVO" : "OFF",
+            alarme.ativo ? "Ativo" : "OFF",
             sizeof(item.valor)
         );
     }
@@ -3433,7 +3433,7 @@ void apresentarEditorAlarme() {
             break;
         case CampoEditorAlarme::ATIVO:
             strlcpy(dados.rotuloCampo, "Ativo", sizeof(dados.rotuloCampo));
-            strlcpy(dados.valorCampo, alarmeExibido.ativo ? "SIM" : "NÃO", sizeof(dados.valorCampo));
+            strlcpy(dados.valorCampo, alarmeExibido.ativo ? "Sim" : "Não", sizeof(dados.valorCampo));
             strlcpy(
                 dados.ajudaCampo,
                 modoInterface == ModoInterface::EDITOR_CAMPO_ALARME

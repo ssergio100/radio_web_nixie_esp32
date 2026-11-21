@@ -265,7 +265,7 @@ void formatarArquivoChime(
             static_cast<unsigned>(arquivo.numero)
         );
     } else {
-        strlcpy(destino, "INDISPONÍVEL", tamanho);
+        strlcpy(destino, "Indisponível", tamanho);
     }
 }
 

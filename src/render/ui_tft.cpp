@@ -1549,7 +1549,7 @@ void desenharSegundosRelogio(const EstadoUiTftPoc& estado) {
     tft.drawFastVLine(264, 41, 47, paletaAtual.atenuada);
     desenharValorSegundosRelogio(estado);
     desenharTextoVisivel(
-        "s",
+        "seg",
         275, 75, 48, 13,
         FONTE_AA_PEQUENA,
         paletaAtual.atenuada,
@@ -2291,8 +2291,8 @@ void desenharSplash() {
     tft.drawCircle(110, 68, 4, paleta.primaria);
     tft.drawFastHLine(56, 64, 40, paleta.primaria);
     tft.drawFastHLine(56, 69, 40, paleta.primaria);
-    desenharTexto("RÁDIO NIXIE", 145, 29, 255, 38, FONTE_AA_DESTAQUE, paleta.primaria, paleta.fundo, true);
-    desenharTexto("NV3007 · INICIALIZANDO MÓDULOS", 145, 70, 255, 20, FONTE_AA_PEQUENA, paleta.secundaria, paleta.fundo, true);
+    desenharTexto("Rádio Nixie", 145, 29, 255, 38, FONTE_AA_DESTAQUE, paleta.primaria, paleta.fundo, true);
+    desenharTexto("NV3007 · Inicializando módulos", 145, 70, 255, 20, FONTE_AA_PEQUENA, paleta.secundaria, paleta.fundo, true);
     tft.drawFastHLine(28, 108, 372, paleta.primaria);
 }
 

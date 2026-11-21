@@ -241,7 +241,7 @@ constexpr const char* DIAS_SEMANA_CURTOS[7] = {
     "dom", "seg", "ter", "qua", "qui", "sex", "sab"
 };
 constexpr const char* DIAS_SEMANA_ABREVIADOS[7] = {
-    "DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SÁB"
+    "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"
 };
 
 inline int indiceDiaSemana(const char* dia) {
