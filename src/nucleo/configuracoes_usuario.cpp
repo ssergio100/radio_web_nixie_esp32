@@ -16,6 +16,14 @@ bool repousoValido(uint16_t minutos) {
     return false;
 }
 
+uint8_t limitarCanalVerdeTft(uint8_t valor) {
+    return constrain(
+        valor,
+        COR_TFT_CANAL_VERDE_MINIMO,
+        COR_TFT_CANAL_VERDE_MAXIMO
+    );
+}
+
 }
 
 ConfiguracoesUsuario carregarConfiguracoesUsuario() {
@@ -27,6 +35,15 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
 
     const uint16_t repouso = preferencias.getUShort("repouso", 0);
     configuracoes.repousoTftMinutos = repousoValido(repouso) ? repouso : 0;
+    configuracoes.corBaseVerde6 = limitarCanalVerdeTft(
+        preferencias.getUChar("cor_base_g", COR_TFT_BASE_VERDE_PADRAO)
+    );
+    configuracoes.corDestaqueVerde6 = limitarCanalVerdeTft(
+        preferencias.getUChar(
+            "cor_dig_g",
+            COR_TFT_DESTAQUE_VERDE_PADRAO
+        )
+    );
     configuracoes.coresInvertidasTft = preferencias.getBool(
         "tft_inv",
         TFT_CORES_INVERTIDAS
@@ -47,6 +64,14 @@ bool salvarConfiguracoesUsuario(
         "repouso",
         configuracoes.repousoTftMinutos
     ) == sizeof(uint16_t);
+    ok = preferencias.putUChar(
+        "cor_base_g",
+        limitarCanalVerdeTft(configuracoes.corBaseVerde6)
+    ) == sizeof(uint8_t) && ok;
+    ok = preferencias.putUChar(
+        "cor_dig_g",
+        limitarCanalVerdeTft(configuracoes.corDestaqueVerde6)
+    ) == sizeof(uint8_t) && ok;
     ok = preferencias.putBool(
         "tft_inv",
         configuracoes.coresInvertidasTft

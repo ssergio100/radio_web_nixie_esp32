@@ -31,6 +31,8 @@ namespace {
     bool horarioTopoFmDisponivel = false;
     struct tm ultimaDataHoraTopoFm = {};
     unsigned long momentoUltimaConsultaTopoFmMs = 0;
+    uint8_t corBaseVerde6Atual = COR_TFT_BASE_VERDE_PADRAO;
+    uint8_t corDestaqueVerde6Atual = COR_TFT_DESTAQUE_VERDE_PADRAO;
     uint8_t brilhoTftPercentualAtual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigadoAtual = true;
     bool coresInvertidasAtual = TFT_CORES_INVERTIDAS;
@@ -266,6 +268,8 @@ namespace {
         estado.momentoAlteracaoMs = momentoAlteracaoModeloTftMs;
         estado.volume = volumeBarraInferior;
         estado.volumeSobreposto = exibindoVolumeNaBarraInferior;
+        estado.corBaseVerde6 = corBaseVerde6Atual;
+        estado.corDestaqueVerde6 = corDestaqueVerde6Atual;
         estado.brilhoTftPercentual = brilhoTftPercentualAtual;
         estado.tftLigado = tftLigadoAtual;
         estado.coresInvertidas = coresInvertidasAtual;
@@ -1040,6 +1044,43 @@ void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados) {
     telaAtual = TelaDisplay::CONFIGURACOES;
     exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();
+}
+
+void configurarCoresInterfaceTft(
+    uint8_t verdeBase6,
+    uint8_t verdeDestaque6
+) {
+#if RADIO_UI_TFT_POC
+    verdeBase6 = constrain(
+        verdeBase6,
+        COR_TFT_CANAL_VERDE_MINIMO,
+        COR_TFT_CANAL_VERDE_MAXIMO
+    );
+    verdeDestaque6 = constrain(
+        verdeDestaque6,
+        COR_TFT_CANAL_VERDE_MINIMO,
+        COR_TFT_CANAL_VERDE_MAXIMO
+    );
+    BloqueioDisplay bloqueio;
+    if (
+        !bloqueio.foiAdquirido() ||
+        (
+            corBaseVerde6Atual == verdeBase6 &&
+            corDestaqueVerde6Atual == verdeDestaque6
+        )
+    ) {
+        return;
+    }
+    corBaseVerde6Atual = verdeBase6;
+    corDestaqueVerde6Atual = verdeDestaque6;
+    marcarModeloTftAlterado();
+    if (tarefaDisplayHandle != nullptr) {
+        xTaskNotifyGive(tarefaDisplayHandle);
+    }
+#else
+    (void)verdeBase6;
+    (void)verdeDestaque6;
+#endif
 }
 
 void configurarBrilhoTft(uint8_t percentual) {

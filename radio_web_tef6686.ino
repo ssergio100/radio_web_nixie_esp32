@@ -54,6 +54,7 @@ enum class ModoInterface {
     CONFIGURAR_CHIME,
     LISTA_CONFIGURACOES,
     CONFIGURAR_REPOUSO_TFT,
+    CONFIGURAR_CORES_TFT,
     CONFIGURAR_INVERSAO_TFT,
     MENU_CONTEXTUAL_RELOGIO
 };
@@ -127,6 +128,10 @@ uint32_t momentoEventoInterfaceAlarmesUs = 0;
 ConfiguracoesUsuario configuracoesUsuario;
 uint8_t indiceConfiguracaoSelecionada = 0;
 uint16_t repousoTftEmAjuste = 0;
+uint8_t corBaseVerde6EmAjuste = COR_TFT_BASE_VERDE_PADRAO;
+uint8_t corDestaqueVerde6EmAjuste = COR_TFT_DESTAQUE_VERDE_PADRAO;
+uint8_t corBaseVerde6AntesDaPrevia = COR_TFT_BASE_VERDE_PADRAO;
+uint8_t corDestaqueVerde6AntesDaPrevia = COR_TFT_DESTAQUE_VERDE_PADRAO;
 bool coresInvertidasTftEmAjuste = TFT_CORES_INVERTIDAS;
 bool coresInvertidasTftAntesDaPrevia = TFT_CORES_INVERTIDAS;
 unsigned long momentoUltimaAtividadeTftMs = 0;
@@ -280,6 +285,10 @@ void setup() {
     configurarAtenuacaoRadioWeb(0);
     configurarAtenuacaoDfPlayer(0);
     configurarBrilhoTft(BRILHO_TFT_PADRAO_PERCENTUAL);
+    configurarCoresInterfaceTft(
+        configuracoesUsuario.corBaseVerde6,
+        configuracoesUsuario.corDestaqueVerde6
+    );
     configurarInversaoCoresTft(configuracoesUsuario.coresInvertidasTft);
     iniciarControles();
     momentoUltimaAtividadeTftMs = millis();
@@ -1314,6 +1323,7 @@ void processarLeituraControles(
             return;
         case ModoInterface::LISTA_CONFIGURACOES:
         case ModoInterface::CONFIGURAR_REPOUSO_TFT:
+        case ModoInterface::CONFIGURAR_CORES_TFT:
         case ModoInterface::CONFIGURAR_INVERSAO_TFT:
             processarControlesConfiguracoes(leitura);
             return;
@@ -1845,7 +1855,7 @@ void apresentarConfiguracoes() {
             "A: ENTRA · B: VOLTA",
             sizeof(dados.indicadorTopoDireito)
         );
-        dados.quantidadeItens = 2;
+        dados.quantidadeItens = 3;
         dados.itemSelecionado = indiceConfiguracaoSelecionada;
 
         char repouso[12];
@@ -1862,6 +1872,12 @@ void apresentarConfiguracoes() {
         );
         preencherItemConfiguracao(
             dados.itens[1],
+            "COR DA INTERFACE",
+            "A base · B destaque",
+            "AJUSTAR"
+        );
+        preencherItemConfiguracao(
+            dados.itens[2],
             "INVERSÃO DE CORES",
             "Ajuste do painel",
             configuracoesUsuario.coresInvertidasTft
@@ -1884,6 +1900,24 @@ void apresentarConfiguracoes() {
                 dados.valor,
                 sizeof(dados.valor)
             );
+        } else if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
+            strlcpy(
+                dados.titulo,
+                "COR DA INTERFACE",
+                sizeof(dados.titulo)
+            );
+            strlcpy(
+                dados.rotulo,
+                "BASE / DESTAQUE",
+                sizeof(dados.rotulo)
+            );
+            snprintf(
+                dados.valor,
+                sizeof(dados.valor),
+                "G6 %u / G6 %u",
+                static_cast<unsigned>(corBaseVerde6EmAjuste),
+                static_cast<unsigned>(corDestaqueVerde6EmAjuste)
+            );
         } else {
             strlcpy(
                 dados.titulo,
@@ -1899,7 +1933,9 @@ void apresentarConfiguracoes() {
         }
         strlcpy(
             dados.ajuda,
-            "B gira: altera · A confirma",
+            modoInterface == ModoInterface::CONFIGURAR_CORES_TFT
+                ? "A gira: base · B gira: destaque"
+                : "B gira: altera · A confirma",
             sizeof(dados.ajuda)
         );
     }
@@ -1912,7 +1948,17 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
         if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
             mostrarTelaPrincipalEstadoAtual();
         } else {
-            if (modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT) {
+            if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
+                corBaseVerde6EmAjuste = corBaseVerde6AntesDaPrevia;
+                corDestaqueVerde6EmAjuste =
+                    corDestaqueVerde6AntesDaPrevia;
+                configurarCoresInterfaceTft(
+                    corBaseVerde6EmAjuste,
+                    corDestaqueVerde6EmAjuste
+                );
+            } else if (
+                modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
+            ) {
                 configurarInversaoCoresTft(
                     coresInvertidasTftAntesDaPrevia
                 );
@@ -1931,13 +1977,32 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             deslocarIndiceLimitado(
                 indiceConfiguracaoSelecionada,
                 leitura.deslocamentoEncoderVolume,
-                2
+                3
             )
         );
         apresentarConfiguracoes();
+    } else if (
+        modoInterface == ModoInterface::CONFIGURAR_CORES_TFT &&
+        leitura.deslocamentoEncoderVolume != 0
+    ) {
+        const uint8_t anterior = corBaseVerde6EmAjuste;
+        corBaseVerde6EmAjuste = static_cast<uint8_t>(constrain(
+            static_cast<long>(corBaseVerde6EmAjuste) +
+                leitura.deslocamentoEncoderVolume,
+            static_cast<long>(COR_TFT_CANAL_VERDE_MINIMO),
+            static_cast<long>(COR_TFT_CANAL_VERDE_MAXIMO)
+        ));
+        if (anterior != corBaseVerde6EmAjuste) {
+            configurarCoresInterfaceTft(
+                corBaseVerde6EmAjuste,
+                corDestaqueVerde6EmAjuste
+            );
+            apresentarConfiguracoes();
+        }
     }
 
     if (leitura.deslocamentoEncoderNavegacao != 0) {
+        bool alterou = false;
         if (modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT) {
             constexpr long quantidade =
                 sizeof(OPCOES_REPOUSO_TFT) /
@@ -1949,16 +2014,38 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
                     quantidade
                 )
             ];
+            alterou = true;
+        } else if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
+            const uint8_t anterior = corDestaqueVerde6EmAjuste;
+            corDestaqueVerde6EmAjuste = static_cast<uint8_t>(constrain(
+                static_cast<long>(corDestaqueVerde6EmAjuste) +
+                    leitura.deslocamentoEncoderNavegacao,
+                static_cast<long>(COR_TFT_CANAL_VERDE_MINIMO),
+                static_cast<long>(COR_TFT_CANAL_VERDE_MAXIMO)
+            ));
+            alterou = anterior != corDestaqueVerde6EmAjuste;
+            if (alterou) {
+                configurarCoresInterfaceTft(
+                    corBaseVerde6EmAjuste,
+                    corDestaqueVerde6EmAjuste
+                );
+            }
         } else if (
             modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
         ) {
+            const bool anterior = coresInvertidasTftEmAjuste;
             coresInvertidasTftEmAjuste = alternarBooleanoPorDetentes(
                 coresInvertidasTftEmAjuste,
                 leitura.deslocamentoEncoderNavegacao
             );
-            configurarInversaoCoresTft(coresInvertidasTftEmAjuste);
+            alterou = anterior != coresInvertidasTftEmAjuste;
+            if (alterou) {
+                configurarInversaoCoresTft(coresInvertidasTftEmAjuste);
+            }
         }
-        apresentarConfiguracoes();
+        if (alterou) {
+            apresentarConfiguracoes();
+        }
     }
 
     if (!leitura.cliqueVolumeDetectado) {
@@ -1969,6 +2056,14 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
         if (indiceConfiguracaoSelecionada == 0) {
             repousoTftEmAjuste = configuracoesUsuario.repousoTftMinutos;
             modoInterface = ModoInterface::CONFIGURAR_REPOUSO_TFT;
+        } else if (indiceConfiguracaoSelecionada == 1) {
+            corBaseVerde6EmAjuste = configuracoesUsuario.corBaseVerde6;
+            corDestaqueVerde6EmAjuste =
+                configuracoesUsuario.corDestaqueVerde6;
+            corBaseVerde6AntesDaPrevia = corBaseVerde6EmAjuste;
+            corDestaqueVerde6AntesDaPrevia =
+                corDestaqueVerde6EmAjuste;
+            modoInterface = ModoInterface::CONFIGURAR_CORES_TFT;
         } else {
             coresInvertidasTftEmAjuste =
                 configuracoesUsuario.coresInvertidasTft;
@@ -1982,12 +2077,19 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
         salvarPreferenciasInterface();
         modoInterface = ModoInterface::LISTA_CONFIGURACOES;
         indiceConfiguracaoSelecionada = 0;
+    } else if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
+        configuracoesUsuario.corBaseVerde6 = corBaseVerde6EmAjuste;
+        configuracoesUsuario.corDestaqueVerde6 =
+            corDestaqueVerde6EmAjuste;
+        salvarPreferenciasInterface();
+        modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+        indiceConfiguracaoSelecionada = 1;
     } else {
         configuracoesUsuario.coresInvertidasTft =
             coresInvertidasTftEmAjuste;
         salvarPreferenciasInterface();
         modoInterface = ModoInterface::LISTA_CONFIGURACOES;
-        indiceConfiguracaoSelecionada = 1;
+        indiceConfiguracaoSelecionada = 2;
     }
     apresentarConfiguracoes();
 }

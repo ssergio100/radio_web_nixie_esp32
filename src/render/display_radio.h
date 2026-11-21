@@ -4,25 +4,17 @@
 #include <Arduino.h>
 
 #include "src/nucleo/configuracao.h"
+#include "src/nucleo/configuracoes_usuario.h"
 
 // ===== Tema e paleta do TFT =====
 
 struct PaletaUiTft {
     uint16_t primaria;
+    uint16_t destaque;
     uint16_t secundaria;
     uint16_t atenuada;
     uint16_t superficie;
     uint16_t fundo;
-};
-
-// Paleta fixa da interface Nixie.
-constexpr PaletaUiTft PALETA_UI_TFT_LARANJA = {
-    //0xFD49,
-    0xFC80,  // Laranja principal (teste)
-    0xA240,
-    0x8180,
-    0x30E0,  // superficie: RGB  49,  28, 0
-    0x0000
 };
 
 void iniciarDisplay();
@@ -145,6 +137,13 @@ struct DadosDisplayConfiguracoes {
 };
 
 void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados);
+
+// Atualiza somente o modelo; a tarefa dedicada recompõe a tela com a nova
+// paleta fora do caminho crítico dos encoders.
+void configurarCoresInterfaceTft(
+    uint8_t verdeBase6,
+    uint8_t verdeDestaque6
+);
 
 // Ajusta o PWM do backlight sem alterar o estado de repouso da tela.
 // O valor persistente fica entre 1% e 100%; repouso força 0% temporariamente.
@@ -280,6 +279,8 @@ struct EstadoUiTftPoc {
     uint8_t umidadePercentual = 0;
     int16_t volume = 0;
     bool volumeSobreposto = false;
+    uint8_t corBaseVerde6 = COR_TFT_BASE_VERDE_PADRAO;
+    uint8_t corDestaqueVerde6 = COR_TFT_DESTAQUE_VERDE_PADRAO;
     uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigado = true;
     bool coresInvertidas = TFT_CORES_INVERTIDAS;

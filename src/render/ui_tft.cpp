@@ -35,6 +35,44 @@ constexpr int VOLUME_LARGURA = 218;
 constexpr int VOLUME_ALTURA = 86;
 constexpr size_t QUANTIDADE_AMOSTRAS_LATENCIA = 64;
 
+uint8_t escalarCanalCor(uint8_t valor, uint8_t percentual) {
+    return static_cast<uint8_t>(
+        (static_cast<uint16_t>(valor) * percentual + 50U) / 100U
+    );
+}
+
+uint16_t corLaranjaRgb565(uint8_t verde6, uint8_t intensidade = 100) {
+    const uint8_t vermelho5 = escalarCanalCor(31, intensidade);
+    verde6 = escalarCanalCor(
+        constrain(
+            verde6,
+            COR_TFT_CANAL_VERDE_MINIMO,
+            COR_TFT_CANAL_VERDE_MAXIMO
+        ),
+        intensidade
+    );
+    return static_cast<uint16_t>(vermelho5 << 11) |
+        static_cast<uint16_t>(verde6 << 5);
+}
+
+PaletaUiTft criarPaletaUiTft(uint8_t verdeBase6, uint8_t verdeDestaque6) {
+    return {
+        corLaranjaRgb565(verdeBase6),
+        corLaranjaRgb565(verdeDestaque6),
+        corLaranjaRgb565(verdeBase6, 76),
+        corLaranjaRgb565(verdeBase6, 45),
+        corLaranjaRgb565(verdeBase6, 20),
+        0
+    };
+}
+
+PaletaUiTft paletaUiTftPadrao() {
+    return criarPaletaUiTft(
+        COR_TFT_BASE_VERDE_PADRAO,
+        COR_TFT_DESTAQUE_VERDE_PADRAO
+    );
+}
+
 Arduino_DataBus* barramentoTft = new Arduino_ESP32SPI(
     PIN_TFT_DC,
     PIN_TFT_CS,
@@ -66,7 +104,9 @@ bool tftLigadoAplicado = true;
 bool coresInvertidasAplicadas = TFT_CORES_INVERTIDAS;
 bool pwmBacklightDisponivel = false;
 uint8_t brilhoTftAplicado = BRILHO_TFT_PADRAO_PERCENTUAL;
-PaletaUiTft paletaAtual = PALETA_UI_TFT_LARANJA;
+uint8_t corBaseVerde6Aplicada = COR_TFT_BASE_VERDE_PADRAO;
+uint8_t corDestaqueVerde6Aplicada = COR_TFT_DESTAQUE_VERDE_PADRAO;
+PaletaUiTft paletaAtual = paletaUiTftPadrao();
 EstadoUiTftPoc estadoAnterior;
 MetricasUiTftPoc metricas;
 uint64_t somaDuracoesUs = 0;
@@ -701,7 +741,7 @@ void desenharLista(
             134,
             21,
             foco ? FONTE_AA_NORMAL : FONTE_AA_PEQUENA,
-            foco ? paletaAtual.primaria : paletaAtual.secundaria,
+            foco ? paletaAtual.destaque : paletaAtual.secundaria,
             fundo,
             false,
             true
@@ -753,7 +793,7 @@ void desenharWifi(const EstadoUiTftPoc& estado) {
     tft.fillCircle(74, 94, 4, paletaAtual.primaria);
     desenharCartao(146, 31, 264, 35, false);
     desenharTexto("REDE", 157, 33, 64, 13, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo);
-    textoAuto(estado.wifiSsid, 157, 44, 242, 18, paletaAtual.primaria, paletaAtual.fundo);
+    textoAuto(estado.wifiSsid, 157, 44, 242, 18, paletaAtual.destaque, paletaAtual.fundo);
     desenharCartao(146, 72, 264, 36, false);
     desenharTexto("ABRA NO NAVEGADOR", 157, 74, 160, 13, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo);
     textoAuto(estado.wifiIp, 157, 86, 242, 18, paletaAtual.primaria, paletaAtual.fundo);
@@ -770,7 +810,7 @@ void desenharValorVolume(const EstadoUiTftPoc& estado) {
         VOLUME_LARGURA - 16,
         35,
         FONTE_AA_VALOR,
-        paletaAtual.primaria,
+        paletaAtual.destaque,
         paletaAtual.fundo,
         true
     );
@@ -858,7 +898,7 @@ void desenharFrequenciaFm(const EstadoUiTftPoc& estado) {
         FM_FREQUENCIA_LARGURA,
         FM_FREQUENCIA_ALTURA,
         FONTE_AA_FREQUENCIA,
-        paletaAtual.primaria,
+        paletaAtual.destaque,
         paletaAtual.fundo,
         true
     );
@@ -1072,7 +1112,7 @@ void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
         estacao,
         10, 27, 266, 29,
         fonte,
-        paletaAtual.primaria,
+        paletaAtual.destaque,
         paletaAtual.fundo,
         true
     );
@@ -1428,7 +1468,7 @@ void desenharHorarioRelogio(const EstadoUiTftPoc& estado) {
         horario,
         10, 35, 246, 59,
         FONTE_AA_FREQUENCIA,
-        paletaAtual.primaria,
+        paletaAtual.destaque,
         paletaAtual.fundo,
         true
     );
@@ -1534,7 +1574,7 @@ void desenharProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
         45, 104, 80, 31,
         FONTE_AA_DESTAQUE,
         estado.proximoAlarmeDisponivel
-            ? paletaAtual.primaria
+            ? paletaAtual.destaque
             : paletaAtual.atenuada,
         paletaAtual.superficie
     );
@@ -1652,7 +1692,7 @@ void desenharAlarmeAtivo(const EstadoUiTftPoc& estado) {
         paletaAtual.fundo
     );
     tft.drawFastVLine(138, 31, 79, paletaAtual.primaria);
-    textoAuto(estado.mensagem, 154, 35, 254, 42, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
+    textoAuto(estado.mensagem, 154, 35, 254, 42, paletaAtual.destaque, paletaAtual.fundo, true, false, true);
     char resumo[64];
     snprintf(
         resumo,
@@ -1710,7 +1750,7 @@ void desenharListaAlarmes(const EstadoUiTftPoc& estado) {
 void desenharCampoAlarme(const EstadoUiTftPoc& estado) {
     desenharCartao(42, 35, 344, 66, false);
     desenharTexto(estado.rotuloCampoAlarme, 56, 40, 316, 18, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo, true);
-    textoAuto(estado.valorCampoAlarme, 56, 58, 316, 34, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
+    textoAuto(estado.valorCampoAlarme, 56, 58, 316, 34, paletaAtual.destaque, paletaAtual.fundo, true, false, true);
     desenharTexto(estado.ajudaCampoAlarme, 20, 102, 388, 17, FONTE_AA_PEQUENA, paletaAtual.secundaria, paletaAtual.fundo, true);
 }
 
@@ -1768,9 +1808,9 @@ bool ehMenuHorizontal(const EstadoUiTftPoc& estado) {
         return true;
     }
     return
-        estado.quantidadeItensConfiguracoes == 2 &&
+        strcmp(estado.titulo, "CONFIGURAÇÕES") == 0 ||
         (
-            strcmp(estado.titulo, "CONFIGURAÇÕES") == 0 ||
+            estado.quantidadeItensConfiguracoes == 2 &&
             strcmp(estado.titulo, "RELÓGIO") == 0
         );
 }
@@ -1906,7 +1946,7 @@ void desenharConfiguracoes(const EstadoUiTftPoc& estado) {
     }
     desenharCartao(34, 34, 360, 68, false);
     desenharTexto(estado.rotuloConfiguracao, 48, 39, 332, 18, FONTE_AA_PEQUENA, paletaAtual.atenuada, paletaAtual.fundo, true);
-    textoAuto(estado.valorConfiguracao, 48, 57, 332, 36, paletaAtual.primaria, paletaAtual.fundo, true, false, true);
+    textoAuto(estado.valorConfiguracao, 48, 57, 332, 36, paletaAtual.destaque, paletaAtual.fundo, true, false, true);
     desenharTexto(estado.ajudaConfiguracao, 20, 103, 388, 16, FONTE_AA_PEQUENA, paletaAtual.secundaria, paletaAtual.fundo, true);
     desenharRodape("A: CONFIRMA", "B: CANCELA");
 }
@@ -1943,7 +1983,7 @@ void desenharEstado(const EstadoUiTftPoc& estado) {
 
 void desenharSplash() {
     tft.fillScreen(0x0000);
-    PaletaUiTft paleta = PALETA_UI_TFT_LARANJA;
+    PaletaUiTft paleta = paletaUiTftPadrao();
     for (uint8_t indice = 0; indice < 3; ++indice) {
         const int x = 34 + indice * 30;
         tft.drawRoundRect(x, 24, 24, 37, 5, paleta.primaria);
@@ -2022,6 +2062,18 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         return;
     }
 
+    const bool paletaMudou =
+        estado.corBaseVerde6 != corBaseVerde6Aplicada ||
+        estado.corDestaqueVerde6 != corDestaqueVerde6Aplicada;
+    if (paletaMudou) {
+        corBaseVerde6Aplicada = estado.corBaseVerde6;
+        corDestaqueVerde6Aplicada = estado.corDestaqueVerde6;
+        paletaAtual = criarPaletaUiTft(
+            corBaseVerde6Aplicada,
+            corDestaqueVerde6Aplicada
+        );
+    }
+
     const bool inversaoMudou =
         !possuiEstadoAnterior ||
         estado.coresInvertidas != coresInvertidasAplicadas;
@@ -2059,6 +2111,7 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
     const bool mesmaBaseParcial =
         possuiEstadoAnterior &&
         !acordando &&
+        !paletaMudou &&
         !inversaoMudou;
     const bool atualizacaoParcialFm =
         mesmaBaseParcial &&
@@ -2098,6 +2151,7 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
     const bool composicaoMudou =
         !possuiEstadoAnterior ||
         acordando ||
+        paletaMudou ||
         inversaoMudou ||
         estado.tela != estadoAnterior.tela ||
         composicaoAlarmesMudou ||

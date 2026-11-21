@@ -3,7 +3,7 @@
 ## Escopo
 
 A interface local apresenta Relogio, Radio FM, Radio Web, Alarmes, Chime e
-duas configuracoes do TFT. Ela nao consulta diretamente o TEF6686, RTC,
+tres configuracoes do TFT. Ela nao consulta diretamente o TEF6686, RTC,
 decoder ou rede.
 
 ## Arquitetura
@@ -39,7 +39,10 @@ real de composicao.
 - Inicializacao do modulo de 2,79 polegadas com offsets 12/0/14/0.
 - Backlight no GPIO46, com PWM a 5 kHz/12 bits.
 - Fonte Noto Sans convertida para bitmaps antialiasing 4-bpp.
-- Tema unico: fundo preto e paleta laranja Nixie.
+- Tema unico: fundo preto e paleta laranja Nixie. O canal verde RGB565 da
+  base e dos valores de destaque pode ser calibrado separadamente entre 0 e
+  63; os padroes sao 30 e 38, respectivamente.
+- Cor configuravel com previa pelos dois encoders e persistencia em NVS.
 - Inversao de cores configuravel e persistida.
 - Repouso apaga temporariamente o backlight e conserva o estado do aparelho.
 
@@ -56,7 +59,7 @@ real de composicao.
 - Listas paginadas com duas linhas completas por tela.
 - Mensagens, configuracao inicial de Wi-Fi, volume e alarme em execucao.
 
-Nao existem telas locais de ajustes FM, detalhes de rede Web, temas, brilho,
+Nao existem telas locais de ajustes FM, detalhes de rede Web, outros temas, brilho,
 ordem de cores, atenuacao, ajuste de relogio ou diagnostico.
 
 ## Validacao no equipamento
@@ -67,7 +70,7 @@ ordem de cores, atenuacao, ajuste de relogio ou diagnostico.
 3. No Relogio, clicar B para acessar Alarmes e Chime.
 4. No FM, girar B nos dois sentidos e confirmar busca por scanner.
 5. No Web, selecionar e reproduzir estacoes sem tela adicional de rede.
-6. Alterar inversao e repouso, reiniciar e conferir persistencia.
+6. Alterar as duas cores, inversao e repouso, reiniciar e conferir persistencia.
 7. Confirmar que o primeiro clique durante o repouso apenas acorda o TFT.
 8. Testar alarme e chime durante Relogio, FM e Web.
 9. Observar audio, passos dos encoders, cintilacao, heap e PSRAM.

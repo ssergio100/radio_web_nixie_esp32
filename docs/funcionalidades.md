@@ -31,6 +31,7 @@ MENU PRINCIPAL (encoder A)
  |- Radio Web
  `- Configuracoes
      |- Repouso do TFT
+     |- Cor da interface
      `- Inversao de cores
 
 RELOGIO (encoder B)
@@ -98,12 +99,17 @@ continua na interface web.
 A lista possui somente:
 
 1. Repouso do TFT: 1, 2, 5, 10, 15, 30 minutos ou nunca.
-2. Inversao de cores: normal ou invertida, com previa.
+2. Cor da interface: encoder A ajusta a cor-base e encoder B ajusta os valores
+   de destaque, ambos no canal verde RGB565 de 0 a 63 e com previa imediata.
+3. Inversao de cores: normal ou invertida, com previa.
 
 Giro A navega, clique A entra/confirma, giro B altera e clique B cancela. Ao
-cancelar a inversao, a aparencia anterior e restaurada.
+editar a cor, os dois giros ficam ativos: A altera a base e B o destaque. Ao
+cancelar cor ou inversao, a aparencia anterior e restaurada. Os valores salvos
+persistem na NVS.
 
-O tema e sempre laranja Nixie. Brilho do TFT, ordem RGB/BGR, atenuacoes,
+O tema permanece laranja Nixie, com vermelho fixo em 31, azul em 0, base G6=30
+e destaque G6=38 como padroes. Brilho do TFT, ordem RGB/BGR, atenuacoes,
 protecao Nixie, ajuste de hora, configuracoes FM e diagnostico nao possuem
 interface local.
 

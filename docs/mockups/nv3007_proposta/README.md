@@ -29,8 +29,12 @@ já exercitados pelo exemplo independente.
 
 - Fonte: Noto Sans Regular, a mesma origem dos bitmaps AA do firmware.
 - Tamanhos existentes: 12, 16, 24, 40, 56 e 96 px.
-- Paleta RGB565 existente: primária `0xFC80`, secundária `0xA240`, atenuada
-  `0x8180`, superfície `0x30E0` e fundo `0x0000`.
+- Paleta RGB565 usada nestas imagens: primária `0xFC80`, secundária `0xA240`,
+  atenuada `0x8180`, superfície `0x30E0` e fundo `0x0000`.
+
+A calibração persistente de cor foi acrescentada depois desta proposta. No
+firmware, os padrões atuais são base `0xFBC0` e destaque `0xFCC0`, ajustáveis
+separadamente pelos dois encoders.
 - Cabeçalho: `y=0..21` (`22 px`).
 - Conteúdo: `y=22..119` (`98 px`).
 - Rodapé: `y=120..141` (`22 px`).

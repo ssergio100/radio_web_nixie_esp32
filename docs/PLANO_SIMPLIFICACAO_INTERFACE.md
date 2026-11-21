@@ -1,6 +1,7 @@
 # Plano de simplificacao da interface
 
-**Status:** implementado em `codex/simplificacao-interface`.
+**Status:** implementado em `codex/simplificacao-interface`, com calibracao de
+cor reintroduzida posteriormente para o NV3007 por solicitacao do usuario.
 
 ## Objetivo
 
@@ -25,8 +26,9 @@ MENU PRINCIPAL (encoder A)
  |- Radio FM
  |- Radio Web
  `- Configuracoes
-     |- Inversao de cores
-     `- Repouso do TFT
+     |- Repouso do TFT
+     |- Cor da interface
+     `- Inversao de cores
 
 RELOGIO (encoder B)
  |- Alarmes
@@ -42,13 +44,15 @@ Regras implementadas para o encoder B no Relogio:
 
 ## Comportamento fixo
 
-- Tema: Nixie laranja, sem seletor ou paletas alternativas.
+- Tema: Nixie laranja, sem paletas alternativas; somente os dois niveis de
+  verde RGB565 da base e do destaque podem ser calibrados.
 - Radio FM: sintonia sempre pelo scanner.
 - TEF6686: configuracao de recepcao predefinida no firmware com os melhores
   valores atuais, sem editor local e sem preferencias de usuario.
 - Radio Web: selecao e reproducao de estacoes permanecem; a tela adicional de
   rede/interface e seu menu contextual serao removidos.
-- TFT: somente inversao de cores e tempo de repouso permanecem configuraveis.
+- TFT: inversao, tempo de repouso e calibracao da cor laranja permanecem
+  configuraveis.
 - Brilho do backlight continua existindo como mecanismo interno para apagar e
   acordar o TFT, mas deixa de ser uma configuracao apresentada ao usuario.
 
@@ -62,9 +66,9 @@ Regras implementadas para o encoder B no Relogio:
   largura de banda e contexto Web.
 - Remover o estado `INFORMACOES_REDE_WEB` e os dados usados somente por essa
   tela.
-- Reduzir Configuracoes a uma lista direta de dois itens, sem submenus de
+- Reduzir Configuracoes a uma lista direta, sem submenus de
   Relogio, Som, FM, Web ou Status.
-- Remover os editores de hora, brilho, tema, ordem RGB/BGR, atenuacao por
+- Remover os editores de hora, brilho, temas alternativos, ordem RGB/BGR, atenuacao por
   fonte, protecao Nixie e diagnosticos que eram acessiveis por Configuracoes.
 
 ### Modelo e renderizacao
