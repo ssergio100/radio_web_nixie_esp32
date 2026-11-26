@@ -3,7 +3,7 @@
 ## Escopo
 
 A interface local apresenta Relogio, Radio FM, Radio Web, Alarmes, Chime e
-tres configuracoes do TFT. Ela nao consulta diretamente o TEF6686, RTC,
+quatro configuracoes do TFT. Ela nao consulta diretamente o TEF6686, RTC,
 decoder ou rede.
 
 ## Arquitetura
@@ -35,8 +35,11 @@ uma tela fica reservado a mudanca real de composicao.
 A sobreposicao de volume tambem segue essa regra: a entrada desenha somente o
 cartao, cada passo posterior atualiza apenas numero e segmentos, e a saida
 recompoe somente os componentes que estavam cobertos. Redesenho integral fica
-restrito a primeira apresentacao, troca de tela, despertar, inversao ou mudanca
-real de composicao.
+restrito a primeira apresentacao, troca de tela ou despertar. Ao despertar, a
+recomposicao termina antes de o backlight acender. A inversao usa somente o
+comando do controlador, e a previa das cores repinta os elementos
+no lugar. Cabecalho e rodape sao compostos completos em memoria e enviados em
+uma unica transferencia, sem quadro intermediario vazio.
 
 ## Hardware e aparencia
 
@@ -53,6 +56,7 @@ real de composicao.
   base e dos valores de destaque pode ser calibrado separadamente entre 0 e
   63; os padroes sao 30 e 38, respectivamente.
 - Cor configuravel com previa pelos dois encoders e persistencia em NVS.
+- Brilho do backlight configuravel de 1% a 100%, com previa e persistencia.
 - Inversao de cores configuravel e persistida.
 - Repouso apaga temporariamente o backlight e conserva o estado do aparelho.
 
@@ -64,12 +68,13 @@ real de composicao.
   codec, bitrate, Wi-Fi e buffer.
 - Lista e edicao de alarmes.
 - Lista e edicao do chime.
-- Menu principal, configuracoes e menu do Relogio com item selecionado ao
-  centro, anterior a esquerda e proximo a direita.
+- Menu principal, configuracoes e menu do Relogio com item selecionado em
+  fonte maior ao centro, anterior a esquerda e proximo a direita em fonte
+  menor.
 - Listas paginadas com duas linhas completas por tela.
 - Mensagens, configuracao inicial de Wi-Fi, volume e alarme em execucao.
 
-Nao existem telas locais de ajustes FM, detalhes de rede Web, outros temas, brilho,
+Nao existem telas locais de ajustes FM, detalhes de rede Web, outros temas,
 ordem de cores, atenuacao, ajuste de relogio ou diagnostico.
 
 ## Validacao no equipamento
@@ -80,7 +85,8 @@ ordem de cores, atenuacao, ajuste de relogio ou diagnostico.
 3. No Relogio, clicar B para acessar Alarmes e Chime.
 4. No FM, girar B nos dois sentidos e confirmar busca por scanner.
 5. No Web, selecionar e reproduzir estacoes sem tela adicional de rede.
-6. Alterar as duas cores, inversao e repouso, reiniciar e conferir persistencia.
+6. Alterar brilho, as duas cores, inversao e repouso, reiniciar e conferir
+   persistencia.
 7. Confirmar que o primeiro clique durante o repouso apenas acorda o TFT.
 8. Testar alarme e chime durante Relogio, FM e Web.
 9. Observar audio, passos dos encoders, cintilacao, heap e PSRAM.

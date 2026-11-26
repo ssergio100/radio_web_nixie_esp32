@@ -15,6 +15,7 @@ constexpr uint8_t COR_TFT_DESTAQUE_VERDE_PADRAO = 38;
 
 struct ConfiguracoesUsuario {
     uint16_t repousoTftMinutos = 0;
+    uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
     uint8_t corBaseVerde6 = COR_TFT_BASE_VERDE_PADRAO;
     uint8_t corDestaqueVerde6 = COR_TFT_DESTAQUE_VERDE_PADRAO;
     bool coresInvertidasTft = TFT_CORES_INVERTIDAS;

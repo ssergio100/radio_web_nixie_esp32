@@ -106,7 +106,7 @@ As opções que normalmente precisam ser adaptadas ficam em
 
 Um intervalo menor deixa a tarefa do TFT mais frequente, mas aumenta o trabalho
 de CPU. A mesma relação vale para o intervalo da piscada do LED. O brilho do
-TFT aceita 1 a 100% e fica em `Configuracoes > Tela`; o GPIO46 deve comandar
+TFT aceita 1 a 100% e fica em `Configurações > Brilho do TFT`; o GPIO46 deve comandar
 uma entrada BL ou um transistor/driver, nunca alimentar diretamente os LEDs.
 Os servidores NTP primário e secundário também ficam em `src/nucleo/configuracao.h`.
 

@@ -27,6 +27,7 @@ MENU PRINCIPAL (encoder A)
  |- Radio Web
  `- Configuracoes
      |- Repouso do TFT
+     |- Brilho do TFT
      |- Cor da interface
      `- Inversao de cores
 
@@ -51,10 +52,8 @@ Regras implementadas para o encoder B no Relogio:
   valores atuais, sem editor local e sem preferencias de usuario.
 - Radio Web: selecao e reproducao de estacoes permanecem; a tela adicional de
   rede/interface e seu menu contextual serao removidos.
-- TFT: inversao, tempo de repouso e calibracao da cor laranja permanecem
-  configuraveis.
-- Brilho do backlight continua existindo como mecanismo interno para apagar e
-  acordar o TFT, mas deixa de ser uma configuracao apresentada ao usuario.
+- TFT: inversao, tempo de repouso, brilho do backlight e calibracao da cor
+  laranja permanecem configuraveis.
 
 ## Remocoes obrigatorias
 

@@ -216,7 +216,7 @@ struct EstadoUiTftPoc {
     char codec[16] = {};
     char estadoWeb[48] = {};
     uint8_t estrelasWeb = 0;
-    char data[64] = {};
+    char data[6] = {};
     VistaAlarmesUiTft vistaAlarmes = VistaAlarmesUiTft::LISTA;
     ItemAlarmesUiTft itensAlarmes[MAXIMO_ITENS_ALARMES_UI_TFT];
     uint8_t quantidadeItensAlarmes = 0;

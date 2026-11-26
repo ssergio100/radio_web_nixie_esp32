@@ -35,6 +35,11 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
 
     const uint16_t repouso = preferencias.getUShort("repouso", 0);
     configuracoes.repousoTftMinutos = repousoValido(repouso) ? repouso : 0;
+    configuracoes.brilhoTftPercentual = constrain(
+        preferencias.getUChar("tft_bl", BRILHO_TFT_PADRAO_PERCENTUAL),
+        BRILHO_TFT_MINIMO_PERCENTUAL,
+        BRILHO_TFT_MAXIMO_PERCENTUAL
+    );
     configuracoes.corBaseVerde6 = limitarCanalVerdeTft(
         preferencias.getUChar("cor_base_g", COR_TFT_BASE_VERDE_PADRAO)
     );
@@ -64,6 +69,14 @@ bool salvarConfiguracoesUsuario(
         "repouso",
         configuracoes.repousoTftMinutos
     ) == sizeof(uint16_t);
+    ok = preferencias.putUChar(
+        "tft_bl",
+        constrain(
+            configuracoes.brilhoTftPercentual,
+            BRILHO_TFT_MINIMO_PERCENTUAL,
+            BRILHO_TFT_MAXIMO_PERCENTUAL
+        )
+    ) == sizeof(uint8_t) && ok;
     ok = preferencias.putUChar(
         "cor_base_g",
         limitarCanalVerdeTft(configuracoes.corBaseVerde6)

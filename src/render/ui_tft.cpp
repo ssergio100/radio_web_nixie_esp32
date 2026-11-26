@@ -34,7 +34,6 @@ constexpr int VOLUME_Y = 29;
 constexpr int VOLUME_LARGURA = 218;
 constexpr int VOLUME_ALTURA = 86;
 constexpr size_t QUANTIDADE_AMOSTRAS_LATENCIA = 64;
-
 uint8_t escalarCanalCor(uint8_t valor, uint8_t percentual) {
     return static_cast<uint8_t>(
         (static_cast<uint16_t>(valor) * percentual + 50U) / 100U
@@ -111,6 +110,7 @@ EstadoUiTftPoc estadoAnterior;
 MetricasUiTftPoc metricas;
 uint64_t somaDuracoesUs = 0;
 uint16_t linhaCampo[TFT_LARGURA];
+uint16_t faixaComposta[TFT_LARGURA * ALTURA_CABECALHO];
 uint32_t ultimaSequenciaBuscandoMedida = 0;
 uint32_t ultimaSequenciaResultadoMedida = 0;
 uint32_t ultimaSequenciaAlarmesMedida = 0;
@@ -321,13 +321,33 @@ bool textoVisivelCabe(
     const char* texto,
     const FonteAa& fonte,
     int largura,
-    int altura
+    int altura,
+    int ajusteAvanco = 0
 ) {
-    const CaixaTextoVisivel caixa = medirTextoVisivel(texto, fonte);
+    const CaixaTextoVisivel caixa = medirTextoVisivel(
+        texto,
+        fonte,
+        ajusteAvanco
+    );
     return
         caixa.valida &&
         caixa.direita - caixa.esquerda <= largura &&
         caixa.base - caixa.topo <= altura;
+}
+
+int ajusteAvancoParaCaber(
+    const char* texto,
+    const FonteAa& fonte,
+    int largura,
+    int altura,
+    int ajusteMinimo
+) {
+    for (int ajuste = 0; ajuste >= ajusteMinimo; --ajuste) {
+        if (textoVisivelCabe(texto, fonte, largura, altura, ajuste)) {
+            return ajuste;
+        }
+    }
+    return ajusteMinimo;
 }
 
 const FonteAa& maiorFonteVisivel(
@@ -395,7 +415,9 @@ void desenharTexto(
     bool alinharDireita = false,
     int ajusteAvanco = 0,
     int deslocamentoVertical = 0,
-    int deslocamentoHorizontal = 0
+    int deslocamentoHorizontal = 0,
+    uint16_t* destino = nullptr,
+    int larguraDestino = 0
 ) {
     if (largura <= 0 || altura <= 0 || largura > TFT_LARGURA) {
         return;
@@ -438,12 +460,11 @@ void desenharTexto(
         cursorX += avanco;
     }
 
-    tft.startWrite();
-    // Arduino_TFT::setAddrWindow() abre e fecha sua propria transacao. Como
-    // os pixels das linhas sao enviados dentro da mesma transacao, usamos a
-    // variante writeAddrWindow() depois de startWrite(). A combinacao antiga
-    // encerrava o SPI antes de writePixels() e deixava o NV3007 sem imagem.
-    tft.writeAddrWindow(x, y, largura, altura);
+    if (destino == nullptr) {
+        tft.startWrite();
+        // writeAddrWindow() preserva a transacao ate o ultimo writePixels().
+        tft.writeAddrWindow(x, y, largura, altura);
+    }
     for (int linha = 0; linha < altura; ++linha) {
         for (int coluna = 0; coluna < largura; ++coluna) {
             linhaCampo[coluna] = fundo;
@@ -471,8 +492,49 @@ void desenharTexto(
                 linhaCampo[destino] = paletaAlfa[alfa];
             }
         }
-        tft.writePixels(linhaCampo, largura);
+        if (destino == nullptr) {
+            tft.writePixels(linhaCampo, largura);
+        } else {
+            memcpy(
+                destino + (y + linha) * larguraDestino + x,
+                linhaCampo,
+                largura * sizeof(uint16_t)
+            );
+        }
     }
+    if (destino == nullptr) {
+        tft.endWrite();
+    }
+}
+
+void comporTextoFaixa(
+    const char* texto,
+    int x,
+    int largura,
+    int altura,
+    const FonteAa& fonte,
+    uint16_t cor,
+    uint16_t fundo,
+    bool alinharDireita = false
+) {
+    desenharTexto(
+        texto, x, 0, largura, altura, fonte, cor, fundo,
+        false, alinharDireita, 0, 0, 0,
+        faixaComposta, TFT_LARGURA
+    );
+}
+
+void prepararFaixaComposta(int altura, uint16_t fundo) {
+    const size_t quantidadePixels = TFT_LARGURA * altura;
+    for (size_t indice = 0; indice < quantidadePixels; ++indice) {
+        faixaComposta[indice] = fundo;
+    }
+}
+
+void enviarFaixaComposta(int y, int altura) {
+    tft.startWrite();
+    tft.writeAddrWindow(0, y, TFT_LARGURA, altura);
+    tft.writePixels(faixaComposta, TFT_LARGURA * altura);
     tft.endWrite();
 }
 
@@ -486,9 +548,14 @@ void desenharTextoVisivel(
     uint16_t cor,
     uint16_t fundo,
     bool centralizar = false,
-    bool alinharDireita = false
+    bool alinharDireita = false,
+    int ajusteAvanco = 0
 ) {
-    const CaixaTextoVisivel caixa = medirTextoVisivel(texto, fonte);
+    const CaixaTextoVisivel caixa = medirTextoVisivel(
+        texto,
+        fonte,
+        ajusteAvanco
+    );
     if (!caixa.valida) {
         tft.fillRect(x, y, largura, altura, fundo);
         return;
@@ -518,7 +585,7 @@ void desenharTextoVisivel(
         fundo,
         false,
         false,
-        0,
+        ajusteAvanco,
         topoVisivel - y - caixa.topo - basePadrao,
         esquerdaVisivel - x - caixa.esquerda
     );
@@ -608,58 +675,64 @@ void textoAuto(
 }
 
 void desenharCabecalho(const char* titulo, const char* indicador = "") {
-    tft.fillRect(0, 0, TFT_LARGURA, ALTURA_CABECALHO, paletaAtual.superficie);
-    textoAuto(
-        titulo,
-        8,
-        0,
+    const char* tituloVisivel = titulo[0] == '\0' ? "-" : titulo;
+    const char* indicadorVisivel = indicador[0] == '\0' ? "-" : indicador;
+    const FonteAa& fonteTitulo = fonteQueCabe(
+        tituloVisivel,
         200,
-        ALTURA_CABECALHO,
+        ALTURA_CABECALHO
+    );
+    const FonteAa& fonteIndicador = fonteQueCabe(
+        indicadorVisivel,
+        TFT_LARGURA - 220,
+        ALTURA_CABECALHO
+    );
+    prepararFaixaComposta(ALTURA_CABECALHO, paletaAtual.superficie);
+    comporTextoFaixa(
+        tituloVisivel,
+        8, 200, ALTURA_CABECALHO,
+        fonteTitulo,
         paletaAtual.primaria,
         paletaAtual.superficie
     );
-    textoAuto(
-        indicador,
-        212,
-        0,
-        TFT_LARGURA - 220,
-        ALTURA_CABECALHO,
+    comporTextoFaixa(
+        indicadorVisivel,
+        212, TFT_LARGURA - 220, ALTURA_CABECALHO,
+        fonteIndicador,
         paletaAtual.atenuada,
         paletaAtual.superficie,
-        false,
         true
     );
+    enviarFaixaComposta(0, ALTURA_CABECALHO);
 }
 
 void desenharRodape(const char* esquerda, const char* direita = "") {
-    tft.fillRect(
-        0,
-        TOPO_RODAPE,
-        TFT_LARGURA,
-        ALTURA_RODAPE,
-        paletaAtual.superficie
-    );
-    desenharTexto(
+    prepararFaixaComposta(ALTURA_RODAPE, paletaAtual.superficie);
+    comporTextoFaixa(
         esquerda,
-        8,
-        TOPO_RODAPE,
-        205,
-        ALTURA_RODAPE,
+        8, 205, ALTURA_RODAPE,
         FONTE_AA_PEQUENA,
         paletaAtual.atenuada,
         paletaAtual.superficie
     );
-    desenharTexto(
+    comporTextoFaixa(
         direita,
-        215,
-        TOPO_RODAPE,
-        TFT_LARGURA - 223,
-        ALTURA_RODAPE,
+        215, TFT_LARGURA - 223, ALTURA_RODAPE,
         FONTE_AA_PEQUENA,
         paletaAtual.primaria,
         paletaAtual.superficie,
-        false,
         true
+    );
+    enviarFaixaComposta(TOPO_RODAPE, ALTURA_RODAPE);
+}
+
+void limparConteudoTela() {
+    tft.fillRect(
+        0,
+        ALTURA_CABECALHO,
+        TFT_LARGURA,
+        TOPO_RODAPE - ALTURA_CABECALHO,
+        paletaAtual.fundo
     );
 }
 
@@ -736,13 +809,7 @@ void desenharLista(
     uint8_t selecionado
 ) {
     const uint8_t linhas = min(quantidade, MAXIMO_LINHAS_LISTA);
-    tft.fillRect(
-        0,
-        ALTURA_CABECALHO,
-        TFT_LARGURA,
-        TOPO_RODAPE - ALTURA_CABECALHO,
-        paletaAtual.fundo
-    );
+    limparConteudoTela();
     for (uint8_t indice = 0; indice < linhas; ++indice) {
         desenharLinhaLista(itens[indice], indice, indice == selecionado);
     }
@@ -1926,6 +1993,11 @@ bool ehMenuHorizontal(const EstadoUiTftPoc& estado) {
         strcmp(estado.titulo, "Relógio") == 0;
 }
 
+constexpr int MENU_MARGEM_HORIZONTAL = 6;
+constexpr int MENU_LATERAL_LARGURA = 104;
+constexpr int MENU_CENTRAL_X = 112;
+constexpr int MENU_CENTRAL_LARGURA = 204;
+
 void desenharItemLateralMenu(
     const char* texto,
     int x
@@ -1933,25 +2005,47 @@ void desenharItemLateralMenu(
     if (texto == nullptr || texto[0] == '\0') {
         return;
     }
-    const FonteAa& fonte = maiorFonteVisivel(texto, 121, 34);
+    const int ajusteAvanco = ajusteAvancoParaCaber(
+        texto,
+        FONTE_AA_PEQUENA,
+        MENU_LATERAL_LARGURA,
+        34,
+        -2
+    );
     desenharTextoVisivel(
         texto,
-        x, 42, 121, 34,
-        fonte,
+        x, 42, MENU_LATERAL_LARGURA, 34,
+        FONTE_AA_PEQUENA,
         paletaAtual.atenuada,
         paletaAtual.fundo,
-        true
+        true,
+        false,
+        ajusteAvanco
     );
 }
 
-void desenharConteudoMenuHorizontal(const EstadoUiTftPoc& estado) {
-    tft.fillRect(
-        0,
-        ALTURA_CABECALHO,
-        TFT_LARGURA,
-        TOPO_RODAPE - ALTURA_CABECALHO,
-        paletaAtual.fundo
-    );
+void desenharConteudoMenuHorizontal(
+    const EstadoUiTftPoc& estado,
+    bool limparTudo = false
+) {
+    if (limparTudo) {
+        limparConteudoTela();
+    } else {
+        tft.fillRect(
+            0,
+            ALTURA_CABECALHO,
+            MENU_CENTRAL_X,
+            TOPO_RODAPE - ALTURA_CABECALHO,
+            paletaAtual.fundo
+        );
+        tft.fillRect(
+            MENU_CENTRAL_X + MENU_CENTRAL_LARGURA,
+            ALTURA_CABECALHO,
+            TFT_LARGURA - MENU_CENTRAL_X - MENU_CENTRAL_LARGURA,
+            TOPO_RODAPE - ALTURA_CABECALHO,
+            paletaAtual.fundo
+        );
+    }
 
     const uint8_t quantidade = estado.quantidadeItensConfiguracoes;
     if (quantidade == 0) {
@@ -1964,27 +2058,43 @@ void desenharConteudoMenuHorizontal(const EstadoUiTftPoc& estado) {
     if (selecionado > 0) {
         desenharItemLateralMenu(
             estado.itensConfiguracoes[selecionado - 1].titulo,
-            8
+            MENU_MARGEM_HORIZONTAL
         );
     }
     if (selecionado + 1 < quantidade) {
         desenharItemLateralMenu(
             estado.itensConfiguracoes[selecionado + 1].titulo,
-            299
+            TFT_LARGURA - MENU_MARGEM_HORIZONTAL - MENU_LATERAL_LARGURA
         );
     }
 
-    tft.fillRoundRect(134, 31, 160, 75, 7, paletaAtual.superficie);
-    tft.drawRoundRect(134, 31, 160, 75, 7, paletaAtual.primaria);
+    tft.fillRoundRect(
+        MENU_CENTRAL_X, 31, MENU_CENTRAL_LARGURA, 75, 7,
+        paletaAtual.superficie
+    );
+    tft.drawRoundRect(
+        MENU_CENTRAL_X, 31, MENU_CENTRAL_LARGURA, 75, 7,
+        paletaAtual.primaria
+    );
     const char* titulo = estado.itensConfiguracoes[selecionado].titulo;
-    const FonteAa& fonte = maiorFonteVisivel(titulo, 144, 29);
+    constexpr int CONTEUDO_CENTRAL_X = MENU_CENTRAL_X + 8;
+    constexpr int CONTEUDO_CENTRAL_LARGURA = MENU_CENTRAL_LARGURA - 16;
+    const int ajusteAvanco = ajusteAvancoParaCaber(
+        titulo,
+        FONTE_AA_DESTAQUE,
+        CONTEUDO_CENTRAL_LARGURA,
+        34,
+        -4
+    );
     desenharTextoVisivel(
         titulo,
-        142, 47, 144, 29,
-        fonte,
+        CONTEUDO_CENTRAL_X, 43, CONTEUDO_CENTRAL_LARGURA, 34,
+        FONTE_AA_DESTAQUE,
         paletaAtual.primaria,
         paletaAtual.superficie,
-        true
+        true,
+        false,
+        ajusteAvanco
     );
 
     const char* complemento =
@@ -1993,7 +2103,7 @@ void desenharConteudoMenuHorizontal(const EstadoUiTftPoc& estado) {
             : estado.itensConfiguracoes[selecionado].subtitulo;
     desenharTextoVisivel(
         complemento,
-        142, 78, 144, 16,
+        CONTEUDO_CENTRAL_X, 78, CONTEUDO_CENTRAL_LARGURA, 16,
         FONTE_AA_PEQUENA,
         paletaAtual.secundaria,
         paletaAtual.superficie,
@@ -2003,7 +2113,7 @@ void desenharConteudoMenuHorizontal(const EstadoUiTftPoc& estado) {
 
 void desenharMenuHorizontal(const EstadoUiTftPoc& estado) {
     desenharCabecalho(estado.titulo, estado.indicadorTopoDireito);
-    desenharConteudoMenuHorizontal(estado);
+    desenharConteudoMenuHorizontal(estado, true);
     desenharRodape(
         "A: girar · navegar",
         "A: entrar · B: voltar"
@@ -2056,26 +2166,17 @@ void desenharConfiguracoes(const EstadoUiTftPoc& estado) {
         desenharMenuHorizontal(estado);
         return;
     }
-    const bool raizConfiguracoes =
-        strcmp(estado.titulo, "Configurações") == 0;
-    desenharCabecalho(
-        estado.titulo,
-        raizConfiguracoes ? "Sistema" : estado.indicadorTopoDireito
-    );
+    desenharCabecalho(estado.titulo, estado.indicadorTopoDireito);
     if (estado.configuracoesEmLista) {
-        const uint8_t quantidade = raizConfiguracoes
-            ? min(
-                estado.quantidadeItensConfiguracoes,
-                static_cast<uint8_t>(3)
-            )
-            : estado.quantidadeItensConfiguracoes;
         desenharLista(
             estado.itensConfiguracoes,
-            quantidade,
+            estado.quantidadeItensConfiguracoes,
             min(
                 estado.itemConfiguracaoSelecionado,
-                quantidade > 0
-                    ? static_cast<uint8_t>(quantidade - 1)
+                estado.quantidadeItensConfiguracoes > 0
+                    ? static_cast<uint8_t>(
+                        estado.quantidadeItensConfiguracoes - 1
+                    )
                     : static_cast<uint8_t>(0)
             )
         );
@@ -2151,6 +2252,31 @@ uint32_t atualizarConfiguracoesParcial(
         strcmp(estado.ajudaConfiguracao, anterior.ajudaConfiguracao) != 0
     ) {
         desenharAjudaConfiguracao(estado);
+        ++campos;
+    }
+    return campos;
+}
+
+uint32_t atualizarCoresConfiguracao(
+    const EstadoUiTftPoc& estado,
+    const EstadoUiTftPoc& anterior,
+    bool corBaseMudou,
+    bool corDestaqueMudou
+) {
+    uint32_t campos = 0;
+    if (corBaseMudou) {
+        desenharCabecalho(estado.titulo, estado.indicadorTopoDireito);
+        tft.drawRoundRect(34, 34, 360, 68, 5, paletaAtual.atenuada);
+        desenharRotuloConfiguracao(estado);
+        desenharAjudaConfiguracao(estado);
+        desenharRodape("A: confirma", "B: cancela");
+        campos += 5;
+    }
+    if (
+        corDestaqueMudou ||
+        strcmp(estado.valorConfiguracao, anterior.valorConfiguracao) != 0
+    ) {
+        desenharValorConfiguracao(estado);
         ++campos;
     }
     return campos;
@@ -2358,10 +2484,12 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         return;
     }
 
-    const bool paletaMudou =
-        estado.corBaseVerde6 != corBaseVerde6Aplicada ||
+    const bool corBaseMudou =
+        estado.corBaseVerde6 != corBaseVerde6Aplicada;
+    const bool corDestaqueMudou =
         estado.corDestaqueVerde6 != corDestaqueVerde6Aplicada;
-    if (paletaMudou) {
+    const bool coresMudaram = corBaseMudou || corDestaqueMudou;
+    if (coresMudaram) {
         corBaseVerde6Aplicada = estado.corBaseVerde6;
         corDestaqueVerde6Aplicada = estado.corDestaqueVerde6;
         paletaAtual = criarPaletaUiTft(
@@ -2371,20 +2499,18 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
     }
 
     const bool inversaoMudou =
-        !possuiEstadoAnterior ||
         estado.coresInvertidas != coresInvertidasAplicadas;
     if (inversaoMudou) {
         tft.invertDisplay(estado.coresInvertidas);
         coresInvertidasAplicadas = estado.coresInvertidas;
-        possuiEstadoAnterior = false;
     }
 
     const bool acordando = !tftLigadoAplicado && estado.tftLigado;
-    if (
+    const bool backlightMudou =
         !possuiEstadoAnterior ||
         estado.tftLigado != tftLigadoAplicado ||
-        estado.brilhoTftPercentual != brilhoTftAplicado
-    ) {
+        estado.brilhoTftPercentual != brilhoTftAplicado;
+    if (backlightMudou && !acordando) {
         aplicarBacklight(estado.brilhoTftPercentual, estado.tftLigado);
         tftLigadoAplicado = estado.tftLigado;
         brilhoTftAplicado = estado.brilhoTftPercentual;
@@ -2398,36 +2524,34 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
     if (
         possuiEstadoAnterior &&
         !acordando &&
-        !inversaoMudou &&
         estado.revisao == estadoAnterior.revisao
     ) {
         return;
     }
 
-    const bool mesmaBaseParcial =
+    const bool podeAtualizarParcial =
         possuiEstadoAnterior &&
         !acordando &&
-        !paletaMudou &&
-        !inversaoMudou;
+        !coresMudaram;
     const bool atualizacaoParcialFm =
-        mesmaBaseParcial &&
+        podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::RADIO_FM &&
         estadoAnterior.tela == TelaUiTftPoc::RADIO_FM;
     const bool atualizacaoParcialWeb =
-        mesmaBaseParcial &&
+        podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::RADIO_WEB &&
         estadoAnterior.tela == TelaUiTftPoc::RADIO_WEB;
     const bool atualizacaoParcialRelogio =
-        mesmaBaseParcial &&
+        podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::RELOGIO &&
         estadoAnterior.tela == TelaUiTftPoc::RELOGIO;
     const bool atualizacaoParcialAlarmes =
-        mesmaBaseParcial &&
+        podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
         estadoAnterior.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
         estado.vistaAlarmes == estadoAnterior.vistaAlarmes;
     const bool atualizacaoParcialConfiguracoes =
-        mesmaBaseParcial &&
+        podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::CONFIGURACOES &&
         estadoAnterior.tela == TelaUiTftPoc::CONFIGURACOES &&
         estado.configuracoesEmLista ==
@@ -2436,11 +2560,13 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
 
     const bool composicaoAlarmesMudou =
         possuiEstadoAnterior &&
+        !acordando &&
         estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
         estadoAnterior.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
         estado.vistaAlarmes != estadoAnterior.vistaAlarmes;
     const bool composicaoConfiguracoesMudou =
         possuiEstadoAnterior &&
+        !acordando &&
         estado.tela == TelaUiTftPoc::CONFIGURACOES &&
         estadoAnterior.tela == TelaUiTftPoc::CONFIGURACOES &&
         (
@@ -2448,26 +2574,47 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
             ehMenuHorizontal(estado) != ehMenuHorizontal(estadoAnterior) ||
             (
                 estado.configuracoesEmLista &&
-                (
-                    estado.quantidadeItensConfiguracoes !=
-                        estadoAnterior.quantidadeItensConfiguracoes ||
-                    (estado.quantidadeItensConfiguracoes <= 3) !=
-                        (estadoAnterior.quantidadeItensConfiguracoes <= 3)
-                )
+                estado.quantidadeItensConfiguracoes !=
+                    estadoAnterior.quantidadeItensConfiguracoes
             )
         );
-    const bool composicaoMudou =
+    const bool telaInteiraMudou =
         !possuiEstadoAnterior ||
         acordando ||
-        paletaMudou ||
-        inversaoMudou ||
-        estado.tela != estadoAnterior.tela ||
-        composicaoAlarmesMudou ||
-        composicaoConfiguracoesMudou;
-
+        estado.tela != estadoAnterior.tela;
+    const bool redesenharCores =
+        possuiEstadoAnterior &&
+        !acordando &&
+        coresMudaram &&
+        estado.tela == estadoAnterior.tela &&
+        !composicaoAlarmesMudou &&
+        !composicaoConfiguracoesMudou;
     const uint32_t inicioUs = micros();
     uint32_t camposRedesenhados = 0;
-    if (atualizacaoParcialFm) {
+    if (composicaoAlarmesMudou) {
+        limparConteudoTela();
+        desenharConfiguracaoAlarmes(estado);
+        camposRedesenhados = 1;
+    } else if (composicaoConfiguracoesMudou) {
+        limparConteudoTela();
+        desenharConfiguracoes(estado);
+        camposRedesenhados = 1;
+    } else if (redesenharCores) {
+        if (
+            estado.tela == TelaUiTftPoc::CONFIGURACOES &&
+            !estado.configuracoesEmLista
+        ) {
+            camposRedesenhados = atualizarCoresConfiguracao(
+                estado,
+                estadoAnterior,
+                corBaseMudou,
+                corDestaqueMudou
+            );
+        } else {
+            desenharEstado(estado);
+            camposRedesenhados = 1;
+        }
+    } else if (atualizacaoParcialFm) {
         camposRedesenhados = atualizarRadioFmParcial(estado, estadoAnterior);
     } else if (atualizacaoParcialWeb) {
         camposRedesenhados = atualizarRadioWebParcial(estado, estadoAnterior);
@@ -2484,11 +2631,16 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
             estadoAnterior
         );
     } else {
-        if (composicaoMudou) {
+        if (telaInteiraMudou) {
             tft.fillScreen(paletaAtual.fundo);
         }
         desenharEstado(estado);
         camposRedesenhados = 1;
+    }
+    if (acordando) {
+        aplicarBacklight(estado.brilhoTftPercentual, true);
+        tftLigadoAplicado = true;
+        brilhoTftAplicado = estado.brilhoTftPercentual;
     }
     const uint32_t fimUs = micros();
     const uint32_t duracaoUs = fimUs - inicioUs;
