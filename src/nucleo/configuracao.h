@@ -5,48 +5,41 @@
 #include <cstring>
 
 // =====================================================
-// Ligações do hardware
+// Hardware
 // =====================================================
 
 // LED RGB integrado à placa
 #define PIN_LED_RGB 48
 
-// DAC estéreo I2S PCM5102A. O módulo usa o BCK como referência para a PLL
-// interna; SCK deve permanecer em GND e não consome um GPIO do ESP32-S3.
-// Os três sinais ficam no conector J3. GPIO45 é um pino de strap, mas no
-// módulo N16R8 a tensão da memória é fixada por eFuse; a entrada BCK do DAC
-// não deve impor nível ao GPIO45 durante o reset.
-constexpr int PIN_PCM5102A_BCK  = 21;
-constexpr int PIN_PCM5102A_LRCK = 45;  // Rotulado LCK no módulo.
-constexpr int PIN_PCM5102A_DIN  = 47;
+// DAC estéreo I2S PCM5102A. O módulo usa BCK como referência para a PLL
+// interna; SCK permanece em GND e não consome GPIO. Os três sinais ficam no
+// conector J3. GPIO45 é pino de strap, mas no módulo N16R8 a tensão da memória
+// é fixada por eFuse; a entrada LRCK do DAC não deve impor nível no reset.
+struct ConfiguracaoPcm5102a {
+    int pinoBclk;
+    int pinoLrclk;
+    int pinoDados;
+};
 
-// Barramento I2C compartilhado pelo RTC DS3231, MCP23017 e TEF6686.
+constexpr ConfiguracaoPcm5102a PCM5102A = {
+    21,  // BCK
+    45,  // LRCK, rotulado LCK no módulo
+    47   // DIN do PCM5102A
+};
+
+// O PCM5102A entra em power-down cerca de 1 s depois de os clocks pararem.
+// A margem é preservada antes de iniciar o DAC interno do DFPlayer.
+constexpr uint32_t TEMPO_POWER_DOWN_PCM5102A_MS = 1100;
+
+// Barramento I2C compartilhado pelo RTC DS3231 e TPA2016D2.
 // Estes pinos mantêm o barramento fora do grupo reservado às válvulas Nixie.
 constexpr int PIN_BARRAMENTO_I2C_SDA = 16;
 constexpr int PIN_BARRAMENTO_I2C_SCL = 17;
 constexpr uint32_t FREQUENCIA_BARRAMENTO_I2C_HZ = 100000;
 
-// Contrato físico da porta A do MCP23017. A0, A1 e A2 do endereço do expansor
-// devem estar ligados ao GND para selecionar 0x20. Estes números são GPAx do
-// MCP23017, não GPIOs do ESP32:
-//   GPA7/GPA6 = enables ativos em LOW dos NS8002;
-//   GPA5      = relé seletor: LOW para FM, HIGH para Rádio Web/DAC;
-//   GPA4      = habilitação ativa em HIGH da alimentação do TEF6686.
-// Estados esperados (GPA7, GPA6, GPA5, GPA4): standby=(1,1,0,0),
-// FM=(0,0,0,1), Web=(0,0,1,0). O DFPlayer/chime força GPA7/GPA6 a LOW e
-// preserva GPA5/GPA4.
-constexpr uint8_t ENDERECO_I2C_MCP23017 = 0x20;
-constexpr uint8_t PIN_MCP23017_HABILITA_RADIO_FM = 4;
-constexpr uint8_t PIN_MCP23017_RELE_8002_SELECIONA_DAC = 5;
-constexpr uint8_t PIN_MCP23017_ENABLE_N_8002_DIREITO = 6;
-constexpr uint8_t PIN_MCP23017_ENABLE_N_8002_ESQUERDO = 7;
-static_assert(
-    PIN_MCP23017_HABILITA_RADIO_FM == 4 &&
-    PIN_MCP23017_RELE_8002_SELECIONA_DAC == 5 &&
-    PIN_MCP23017_ENABLE_N_8002_DIREITO == 6 &&
-    PIN_MCP23017_ENABLE_N_8002_ESQUERDO == 7,
-    "Contrato fisico MCP23017: GPA4=FM, GPA5=rele, GPA6/GPA7=NS8002."
-);
+// O datasheet informa 0xB0 para escrita e 0xB1 para leitura, incluindo o bit
+// R/W. A API Wire recebe somente os sete bits do endereço: 0xB0 >> 1 = 0x58.
+constexpr uint8_t ENDERECO_I2C_TPA2016D2 = 0x58;
 
 // -----------------------------------------------------
 // TFT NV3007 2,79" 428x142
@@ -91,15 +84,6 @@ static_assert(
 );
 #endif
 
-// Rádio FM TEF6686. Estes parâmetros reproduzem o exemplo funcional e ficam
-// fora do coordenador principal para permitir trocar apenas o firmware do rádio.
-constexpr uint8_t ENDERECO_I2C_TEF6686 = 0x64;
-constexpr uint32_t CLOCK_TEF6686_HZ = 9216000;
-constexpr bool CLOCK_TEF6686_EXTERNO = false;
-constexpr uint16_t FREQUENCIA_INICIAL_RADIO_FM_10KHZ = 10010;
-constexpr unsigned long INTERVALO_LEITURA_QUALIDADE_RADIO_FM_MS = 100;
-constexpr unsigned long INTERVALO_LEITURA_RDS_RADIO_FM_MS = 43;
-
 struct ConfiguracaoEncoder {
     int pinoDt;
     int pinoClk;
@@ -109,8 +93,8 @@ struct ConfiguracaoEncoder {
 };
 
 // O primeiro encoder ajusta o volume durante a reprodução. Seu botão abre a
-// seleção de função; nessa tela, o giro percorre Relógio, Rádio FM, Rádio Web
-// e Alarmes, nessa ordem, e o clique confirma. Este é o encoder A: dentro de
+// seleção de função entre Relógio, Rádio Web e Configurações. Este é o
+// encoder A: dentro de
 // Alarmes, o giro navega por itens/campos e o clique entra ou confirma.
 // Nenhuma gravação ocorre durante o giro.
 // Quatro transições por detente foram confirmadas.
@@ -300,11 +284,6 @@ constexpr const char* CAMINHO_SOM_PADRAO_ALARME =
 
 // Limite único de atenuação por fonte, em dB.
 constexpr uint8_t ATENUACAO_MAXIMA_DB = 30;
-
-// O PCM5102A entra em power-down após os clocks permanecerem parados por
-// aproximadamente 1 segundo. A margem garante que o TEF6686 só seja acordado
-// depois desse desligamento, sem bloquear o loop nem a leitura dos encoders.
-constexpr uint32_t TEMPO_POWER_DOWN_PCM5102A_MS = 1100;
 
 // O arquivo do alarme recomeça até uma ação do usuário ou este limite.
 // Um novo alarme sempre substitui o que estiver em execução.

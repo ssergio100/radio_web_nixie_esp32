@@ -1,5 +1,6 @@
 
 #include "src/audio/audio_radio.h"
+#include "src/audio/amplificador_tpa2016d2.h"
 #include "src/nucleo/alarmes.h"
 #include "src/nucleo/configuracao.h"
 #include "src/nucleo/radios.h"
@@ -80,7 +81,7 @@ SemaphoreHandle_t semaforoAudioDesligado = nullptr;
 SemaphoreHandle_t semaforoAudioIniciado = nullptr;
 TaskHandle_t tarefaAudioHandle = nullptr;
 std::atomic<bool> servicoAudioAtivo{true};
-std::atomic<bool> decoderDacAtivo{false};
+std::atomic<bool> pcm5102aAtivo{false};
 std::atomic<bool> ultimaInicializacaoBemSucedida{false};
 std::atomic<uint8_t> volumeDesejado{VOLUME_PADRAO};
 std::atomic<bool> ajusteVolumePendente{false};
@@ -118,6 +119,13 @@ uint32_t geracaoConexaoAudio = 0;
 uint8_t falhasConsecutivas = 0;
 FonteAudioAtiva fonteAudioAtiva =
     FonteAudioAtiva::NENHUMA;
+
+void definirUsoPcm5102a(bool ativo) {
+    definirFonteAmplificadorTpa2016d2(
+        FonteAmplificadorTpa2016d2::PCM5102A,
+        ativo
+    );
+}
 FonteAudioAtiva fonteRadioDesejada =
     FonteAudioAtiva::RADIO;
 bool perfilPlayerAtivo = false;
@@ -219,7 +227,6 @@ void atualizarStatusAlarme(
     statusAudio.arquivoAlarmeDisponivel = arquivoDisponivel;
     statusAudio.somPadraoAlarme = somPadrao;
     statusAudio.radioAlarme = radio;
-    statusAudio.radioFmAlarme = false;
 
     liberarStatus();
 }
@@ -673,20 +680,19 @@ void tratarEventoAudio(
 void manterLinhasI2sEmNivelBaixo() {
     // Sem BCK e LRCK o PCM5102A entra no power-down automático. Fixar também
     // DIN em zero evita que as linhas deixadas pelo periférico flutuem.
-    digitalWrite(PIN_PCM5102A_BCK, LOW);
-    digitalWrite(PIN_PCM5102A_LRCK, LOW);
-    digitalWrite(PIN_PCM5102A_DIN, LOW);
-
-    pinMode(PIN_PCM5102A_BCK, OUTPUT);
-    pinMode(PIN_PCM5102A_LRCK, OUTPUT);
-    pinMode(PIN_PCM5102A_DIN, OUTPUT);
+    digitalWrite(PCM5102A.pinoBclk, LOW);
+    digitalWrite(PCM5102A.pinoLrclk, LOW);
+    digitalWrite(PCM5102A.pinoDados, LOW);
+    pinMode(PCM5102A.pinoBclk, OUTPUT);
+    pinMode(PCM5102A.pinoLrclk, OUTPUT);
+    pinMode(PCM5102A.pinoDados, OUTPUT);
 }
 
-bool iniciarDecoderDacAgora(int volume) {
+bool iniciarPcm5102aAgora(int volume) {
     if (audio != nullptr) {
         audio->setMute(false);
         audio->setVolume(volume);
-        decoderDacAtivo.store(true, std::memory_order_release);
+        pcm5102aAtivo.store(true, std::memory_order_release);
         return true;
     }
 
@@ -701,9 +707,9 @@ bool iniciarDecoderDacAgora(int volume) {
     Audio::audio_info_callback = tratarEventoAudio;
 
     if (!audio->setPinout(
-        PIN_PCM5102A_BCK,
-        PIN_PCM5102A_LRCK,
-        PIN_PCM5102A_DIN
+        PCM5102A.pinoBclk,
+        PCM5102A.pinoLrclk,
+        PCM5102A.pinoDados
     )) {
         delete audio;
         audio = nullptr;
@@ -716,13 +722,13 @@ bool iniciarDecoderDacAgora(int volume) {
     audio->setVolumeCurve(curvaVolumeRadioWeb);
     audio->setMute(false);
     audio->setVolume(volume);
-    decoderDacAtivo.store(true, std::memory_order_release);
+    pcm5102aAtivo.store(true, std::memory_order_release);
 
     return true;
 }
 
-void desligarDecoderDacAgora() {
-    decoderDacAtivo.store(false, std::memory_order_release);
+void desligarPcm5102aAgora() {
+    pcm5102aAtivo.store(false, std::memory_order_release);
 
     if (audio != nullptr) {
         audio->setMute(true);
@@ -1009,7 +1015,7 @@ void processarComando(
             inicioDegradacao = 0;
             fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
 
-            desligarDecoderDacAgora();
+            desligarPcm5102aAgora();
             atualizarRadioStatus("");
             definirEstado(EstadoAudio::DESLIGADO);
             servicoAudioAtivo.store(
@@ -1034,7 +1040,7 @@ void processarComando(
             );
 
             ultimaInicializacaoBemSucedida.store(
-                iniciarDecoderDacAgora(comando.volume),
+                iniciarPcm5102aAgora(comando.volume),
                 std::memory_order_release
             );
 
@@ -1299,10 +1305,12 @@ bool iniciarAudio(int volume, bool iniciarDesligado) {
             VOLUME_MAXIMO
         );
 
-    if (
-        !iniciarDesligado &&
-        !iniciarDecoderDacAgora(volumeLimitado)
-    ) {
+    if (!iniciarDesligado) {
+        definirUsoPcm5102a(true);
+    }
+
+    if (!iniciarDesligado && !iniciarPcm5102aAgora(volumeLimitado)) {
+        definirUsoPcm5102a(false);
         definirEstado(
             EstadoAudio::ERRO
         );
@@ -1340,7 +1348,8 @@ bool iniciarAudio(int volume, bool iniciarDesligado) {
 
     if (criada != pdPASS) {
         tarefaAudioHandle = nullptr;
-        desligarDecoderDacAgora();
+        desligarPcm5102aAgora();
+        definirUsoPcm5102a(false);
 
         definirErro(
             "Falha ao criar a tarefa de audio"
@@ -1488,8 +1497,9 @@ bool suspenderAudio() {
         return false;
     }
 
-    if (!decoderDacAtivo.load(std::memory_order_acquire)) {
+    if (!pcm5102aAtivo.load(std::memory_order_acquire)) {
         manterLinhasI2sEmNivelBaixo();
+        definirUsoPcm5102a(false);
         return true;
     }
 
@@ -1504,10 +1514,14 @@ bool suspenderAudio() {
         return false;
     }
 
-    return xSemaphoreTake(
+    const bool desligado = xSemaphoreTake(
         semaforoAudioDesligado,
         pdMS_TO_TICKS(TEMPO_LIMITE_DESLIGAMENTO_AUDIO_MS)
     ) == pdTRUE;
+    if (desligado) {
+        definirUsoPcm5102a(false);
+    }
+    return desligado;
 }
 
 bool retomarAudio(int volume, bool paraPlayer) {
@@ -1517,6 +1531,8 @@ bool retomarAudio(int volume, bool paraPlayer) {
     ) {
         return false;
     }
+
+    definirUsoPcm5102a(true);
 
     xSemaphoreTake(semaforoAudioIniciado, 0);
     ultimaInicializacaoBemSucedida.store(
@@ -1539,6 +1555,7 @@ bool retomarAudio(int volume, bool paraPlayer) {
         );
 
     if (!enviarComando(comando)) {
+        definirUsoPcm5102a(false);
         return false;
     }
 
@@ -1555,9 +1572,13 @@ bool retomarAudio(int volume, bool paraPlayer) {
         return false;
     }
 
-    return ultimaInicializacaoBemSucedida.load(
+    const bool inicializado = ultimaInicializacaoBemSucedida.load(
         std::memory_order_acquire
     );
+    if (!inicializado) {
+        definirUsoPcm5102a(false);
+    }
+    return inicializado;
 }
 
 void alterarVolumeAudio(int volume) {
@@ -1584,23 +1605,10 @@ void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb) {
     }
 }
 
-bool decoderDacEstaAtivo() {
-    return decoderDacAtivo.load(
+bool pcm5102aEstaAtivo() {
+    return pcm5102aAtivo.load(
         std::memory_order_acquire
     );
-}
-
-void definirAlarmeFmAtivo(bool ativo) {
-    if (!bloquearStatus()) {
-        return;
-    }
-
-    statusAudio.alarmeAtivo = ativo;
-    statusAudio.radioFmAlarme = ativo;
-    statusAudio.radioAlarme = false;
-    statusAudio.somPadraoAlarme = false;
-
-    liberarStatus();
 }
 
 StatusAudio obterStatusAudio() {

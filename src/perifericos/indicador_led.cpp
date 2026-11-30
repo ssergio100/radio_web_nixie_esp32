@@ -77,7 +77,6 @@ namespace {
     }
 
 }
-
 void atualizarIndicadorConexaoWifi() {
     static unsigned long momentoUltimaAlternanciaMs = 0;
     static bool indicadorAceso = false;
@@ -129,16 +128,4 @@ void atualizarIndicadorEstadoAudio() {
 
     ultimoEstadoExibido = estadoAtual;
     exibirCor(obterCorEstadoAudio(estadoAtual));
-}
-
-void mostrarIndicadorRadioFmAtivo() {
-    exibirCor(CorIndicadorLed::VERDE);
-}
-
-void mostrarIndicadorRadioFmBuscando() {
-    exibirCor(CorIndicadorLed::AZUL);
-}
-
-void mostrarIndicadorRadioFmErro() {
-    exibirCor(CorIndicadorLed::VERMELHO);
 }

@@ -1,8 +1,8 @@
 /*
  * Arquivo principal e mapa de execução do firmware.
  *
- * O setup() inicializa, nesta ordem: interface física, relógio, receptor FM,
- * Wi-Fi, armazenamento/servidor, lista de estações e serviço de áudio web.
+ * O setup() inicializa, nesta ordem: interface física, relógio, Wi-Fi,
+ * armazenamento/servidor, lista de estações e serviço de áudio web.
  *
  * O loop() apenas coordena os módulos. A reprodução de áudio acontece em
  * uma tarefa dedicada implementada em audio_radio.cpp.
@@ -25,15 +25,13 @@
 #include "src/perifericos/sensor_clima.h"
 #include "src/rede/rede.h"
 #include "src/rede/diagnostico.h"
-#include "src/radio/radio_fm.h"
-#include "src/audio/chaveamento_audio.h"
+#include "src/audio/amplificador_tpa2016d2.h"
 #include "src/audio/dfplayer.h"
 #include "src/audio/chime.h"
 #include "src/nucleo/configuracoes_usuario.h"
 
 enum class EstadoEquipamento {
     RADIO_WEB,
-    RADIO_FM,
     RELOGIO
 };
 
@@ -57,12 +55,13 @@ enum class ModoInterface {
     CONFIGURAR_BRILHO_TFT,
     CONFIGURAR_CORES_TFT,
     CONFIGURAR_INVERSAO_TFT,
+    LISTA_AUDIO,
+    CONFIGURAR_AUDIO,
     MENU_CONTEXTUAL_RELOGIO
 };
 
 enum class ItemMenuPrincipal : uint8_t {
     RELOGIO,
-    RADIO_FM,
     RADIO_WEB,
     CONFIGURACOES
 };
@@ -75,6 +74,18 @@ enum class CampoConfiguracaoChime : uint8_t {
     SILENCIO_NOTURNO,
     INICIO_SILENCIO,
     FIM_SILENCIO
+};
+
+enum class CampoConfiguracaoAudio : uint8_t {
+    GANHO_FIXO,
+    LIMITADOR,
+    COMPRESSAO,
+    GANHO_MAXIMO,
+    NOISE_GATE,
+    ATAQUE,
+    LIBERACAO,
+    RETENCAO,
+    RESTAURAR_PADRAO
 };
 
 enum class CampoEditorAlarme : uint8_t {
@@ -93,8 +104,7 @@ enum class FaseAlarme {
     INATIVO,
     AGUARDANDO_PARADA_RADIO,
     AGUARDANDO_WIFI_RADIO,
-    AGUARDANDO_POWER_DOWN_DAC_FM,
-    AGUARDANDO_POWER_DOWN_DAC_DFPLAYER,
+    AGUARDANDO_POWER_DOWN_PCM5102A_DFPLAYER,
     TOCANDO
 };
 
@@ -136,6 +146,10 @@ uint8_t corBaseVerde6AntesDaPrevia = COR_TFT_BASE_VERDE_PADRAO;
 uint8_t corDestaqueVerde6AntesDaPrevia = COR_TFT_DESTAQUE_VERDE_PADRAO;
 bool coresInvertidasTftEmAjuste = TFT_CORES_INVERTIDAS;
 bool coresInvertidasTftAntesDaPrevia = TFT_CORES_INVERTIDAS;
+uint8_t indiceAudioSelecionado = 0;
+CampoConfiguracaoAudio campoAudioEmEdicao =
+    CampoConfiguracaoAudio::GANHO_FIXO;
+ConfiguracaoAmplificadorTpa2016d2 configuracaoAudioEmAjuste;
 unsigned long momentoUltimaAtividadeTftMs = 0;
 bool tftEmRepouso = false;
 
@@ -150,11 +164,6 @@ unsigned long momentoUltimaAtividadeSelecaoMs = 0;
 
 bool barraVolumeVisivel = false;
 bool ativacaoRadioPendente = false;
-bool ativacaoRadioFmPendente = false;
-unsigned long inicioPowerDownDacMs = 0;
-long navegacaoFmDurantePowerDown = 0;
-uint32_t momentoNavegacaoFmDurantePowerDownUs = 0;
-uint32_t sequenciaNavegacaoFmDurantePowerDown = 0;
 
 bool alarmeEmExecucao = false;
 bool alarmeObservouAudioAtivo = false;
@@ -165,7 +174,7 @@ DisparoAlarme alarmeAtual;
 unsigned long inicioAlarmeAtualMs = 0;
 unsigned long inicioPreparacaoFonteAlarmeMs = 0;
 unsigned long proximaTentativaAudioAlarmeMs = 0;
-unsigned long inicioPowerDownAlarmeFmMs = 0;
+unsigned long inicioPowerDownPcm5102aMs = 0;
 bool sonecaAlarmeAgendada = false;
 uint8_t minutosSonecaAlarme = 0;
 unsigned long momentoDisparoSonecaMs = 0;
@@ -210,13 +219,14 @@ void processarControlesChime(const LeituraControles& leitura);
 void entrarListaConfiguracoes();
 void apresentarConfiguracoes();
 void processarControlesConfiguracoes(const LeituraControles& leitura);
+void entrarConfiguracaoAudio();
+void apresentarConfiguracaoAudio();
+void processarControlesAudio(const LeituraControles& leitura);
 void processarRepousoTft();
 void colocarFontesSistemaEmStandby();
 void entrarEstadoRelogio();
 void entrarEstadoRadioWeb();
-void entrarEstadoRadioFm();
 void processarAtivacaoRadioWeb();
-void processarAtivacaoRadioFm();
 
 void processarLeituraControles(
     const LeituraControles& leitura
@@ -236,10 +246,6 @@ void cancelarSelecaoRadioPorInatividade();
 void atualizarDisplayEstadoAudio(
     bool forcarAtualizacao = false
 );
-void atualizarApresentacaoRadioFm(
-    bool forcarAtualizacao = false
-);
-
 void processarAgendamentoAlarmes();
 void processarChimeHorario();
 void finalizarChimeHorario();
@@ -248,10 +254,7 @@ void finalizarPreviaChime();
 void iniciarExecucaoAlarme(const DisparoAlarme& disparo);
 void prepararFonteAlarme();
 bool alarmeAtualUsaRadioWeb();
-bool alarmeAtualUsaRadioFm();
 bool alarmeAtualUsaDfPlayer();
-void ativarFonteRadioFmAlarme();
-void usarSomPadraoAposFalhaRadioFm();
 void iniciarCicloAudioAlarme();
 void processarExecucaoAlarme();
 void processarControlesAlarmeAtivo(const LeituraControles& leitura);
@@ -282,8 +285,6 @@ void setup() {
     );
 
     configuracoesUsuario = carregarConfiguracoesUsuario();
-    configurarAtenuacaoRadioFm(0);
-    configurarAjustesRadioFm(AjustesRecepcaoRadioFm{});
     configurarAtenuacaoRadioWeb(0);
     configurarAtenuacaoDfPlayer(0);
     configurarBrilhoTft(configuracoesUsuario.brilhoTftPercentual);
@@ -295,18 +296,14 @@ void setup() {
     iniciarControles();
     momentoUltimaAtividadeTftMs = millis();
 
-    // Antes de GPA7/GPA6/GPA5/GPA4 virarem saídas, o latch recebe o estado
-    // seguro: GPA4=LOW desliga o TEF6686, GPA5 seleciona FM e GPA7/GPA6
-    // ficam HIGH (mute dos NS8002).
-    const bool chaveamentoAudioPronto = iniciarChaveamentoAudio();
-    if (!chaveamentoAudioPronto) {
-        mostrarMensagem("Falha no mute dos amplificadores");
-        finalizarSplashDisplay();
-        return;
+    // Quando presente, o TPA2016D2 recebe na RAM os parâmetros definidos em
+    // configuracao.h. Sua ausência não impede o restante da inicialização.
+    if (!iniciarAmplificadorTpa2016d2(configuracoesUsuario.amplificador)) {
+        Serial.println("TPA2016D2 indisponivel; inicializacao continua.");
     }
 
-    // O DFPlayer prepara somente a UART e o catálogo numérico. Seu DAC e os
-    // NS8002 permanecem em mute até um futuro alarme, chime ou prévia.
+    // O DFPlayer prepara a UART e o catálogo numérico. Seu DAC interno só é
+    // habilitado durante alarmes, chime ou prévias.
     const bool dfPlayerPronto = iniciarDfPlayer();
     if (!dfPlayerPronto) {
         Serial.println(
@@ -323,9 +320,6 @@ void setup() {
         NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS
     );
     iniciarNixies();
-
-    // O TEF6686 permanece sem alimentação no modo relógio. Ao selecionar FM,
-    // GPA4 sobe antes de o driver ser inicializado; fora do FM volta a LOW.
 
     const bool wifiPossuiCredenciais = prepararWifiEmStandby();
 
@@ -357,17 +351,12 @@ void setup() {
     indiceRadioAtual = 0;
     indiceRadioEmSelecao = indiceRadioAtual;
 
-    if (!wifiPossuiCredenciais) {
-        configurarSaidaAudioStandby();
-    }
     finalizarSplashDisplay();
     entrarEstadoRelogio();
     if (!wifiPossuiCredenciais) {
         conectarWifi();
-        configurarSaidaAudioStandby();
     }
 }
-
 // =====================================================
 // Loop
 // =====================================================
@@ -430,9 +419,6 @@ void loop() {
     cancelarSelecaoFontePorInatividade();
     cancelarMenuContextoPorInatividade();
 
-    processarAtivacaoRadioFm();
-    processarRadioFm();
-
     restaurarBarraAposTempoVolume();
 
     if (ativacaoRadioPendente) {
@@ -444,14 +430,6 @@ void loop() {
     }
 
     if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
-        registrarTelemetriaPeriodica();
-        return;
-    }
-
-    if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
-        if (!ativacaoRadioFmPendente) {
-            atualizarApresentacaoRadioFm();
-        }
         registrarTelemetriaPeriodica();
         return;
     }
@@ -583,9 +561,6 @@ void finalizarChimeHorario() {
         );
     }
     pararDfPlayer();
-    if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
-        configurarSaidaAudioStandby();
-    }
     chimeEmExecucao = false;
     Serial.println("CHIME DEBUG coordenador: chime finalizado.");
 }
@@ -638,46 +613,22 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
         );
     }
 
-    // Toda troca de fonte começa em mute. Rádio FM mantém internamente a
-    // última frequência sintonizada mesmo quando o TEF6686 entra em repouso.
-    definirAlarmeFmAtivo(false);
-    configurarSaidaAudioStandby();
-
-    if (!disparo.radioFm) {
-        StatusRadioFm statusFm = obterStatusRadioFm();
-
-        if (
-            statusFm.estado == EstadoRadioFm::ATIVO ||
-            statusFm.estado == EstadoRadioFm::BUSCANDO
-        ) {
-            desativarRadioFm();
-        }
-
-        if (
-            disparo.somDfPlayer == 0 &&
-            !decoderDacEstaAtivo()
-        ) {
-            bool usarSomPadrao =
-                !disparo.radioWebUltimaEstacao &&
-                (
-                    disparo.radioId == 0 ||
-                    obterRadioPorId(disparo.radioId) == nullptr
-                );
-
-            if (!retomarAudio(disparo.volume, usarSomPadrao)) {
-                Serial.println(
-                    "Alarme: falha ao retomar o servico de audio."
-                );
-            }
-        }
-
-        if (disparo.somDfPlayer == 0) {
-            configurarSaidaAudioDac(
-                disparo.volume <= VOLUME_MINIMO
+    if (
+        disparo.somDfPlayer == 0 &&
+        !pcm5102aEstaAtivo()
+    ) {
+        const bool usarSomPadrao =
+            !disparo.radioWebUltimaEstacao &&
+            (
+                disparo.radioId == 0 ||
+                obterRadioPorId(disparo.radioId) == nullptr
+            );
+        if (!retomarAudio(disparo.volume, usarSomPadrao)) {
+            Serial.println(
+                "Alarme: falha ao retomar o servico de audio."
             );
         }
     }
-
     alarmeAtual = disparo;
     if (alarmeAtual.radioWebUltimaEstacao) {
         alarmeAtual.radioId = idRadioAtual;
@@ -687,7 +638,7 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
     inicioAlarmeAtualMs = millis();
     inicioPreparacaoFonteAlarmeMs = 0;
     proximaTentativaAudioAlarmeMs = 0;
-    inicioPowerDownAlarmeFmMs = 0;
+    inicioPowerDownPcm5102aMs = 0;
 
     modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
@@ -714,128 +665,20 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
 
 bool alarmeAtualUsaRadioWeb() {
     return
-        !alarmeAtual.radioFm &&
         alarmeAtual.radioId != 0 &&
         obterRadioPorId(alarmeAtual.radioId) != nullptr;
-}
-
-bool alarmeAtualUsaRadioFm() {
-    return alarmeAtual.radioFm;
 }
 
 bool alarmeAtualUsaDfPlayer() {
     return alarmeAtual.somDfPlayer != 0;
 }
 
-void usarSomPadraoAposFalhaRadioFm() {
-    Serial.println(
-        "Alarme: Radio FM indisponivel; usando som padrao."
-    );
-
-    definirAlarmeFmAtivo(false);
-    alarmeAtual.radioFm = false;
-    desativarRadioFm();
-
-    if (
-        !decoderDacEstaAtivo() &&
-        !retomarAudio(alarmeAtual.volume, true)
-    ) {
-        Serial.println(
-            "Alarme: falha ao preparar o DAC para o som padrao."
-        );
-    }
-
-    configurarSaidaAudioDac(
-        alarmeAtual.volume <= VOLUME_MINIMO
-    );
-    inicioPreparacaoFonteAlarmeMs = 0;
-    inicioPowerDownAlarmeFmMs = 0;
-    prepararFonteAlarme();
-}
-
-void ativarFonteRadioFmAlarme() {
-    inicioPowerDownAlarmeFmMs = 0;
-
-    if (!ativarRadioFm(alarmeAtual.volume)) {
-        usarSomPadraoAposFalhaRadioFm();
-        return;
-    }
-
-    if (!configurarSaidaAudioFm(
-        alarmeAtual.volume <= VOLUME_MINIMO
-    )) {
-        Serial.println(
-            "Alarme: falha ao habilitar os NS8002 para o Radio FM."
-        );
-        usarSomPadraoAposFalhaRadioFm();
-        return;
-    }
-    definirAlarmeFmAtivo(true);
-    faseAlarme = FaseAlarme::TOCANDO;
-
-    StatusRadioFm statusFm = obterStatusRadioFm();
-    Serial.printf(
-        "Alarme: Radio FM ativado na ultima sintonia, %u.%02u MHz.\n",
-        statusFm.frequencia10kHz / 100,
-        statusFm.frequencia10kHz % 100
-    );
-}
-
 void prepararFonteAlarme() {
-    if (alarmeAtualUsaRadioFm()) {
-        bool decoderEstavaAtivo = decoderDacEstaAtivo();
-        StatusRadioFm statusFm = obterStatusRadioFm();
-
-        if (
-            statusFm.estado == EstadoRadioFm::ATIVO ||
-            statusFm.estado == EstadoRadioFm::BUSCANDO
-        ) {
-            configurarSaidaAudioStandby();
-            desativarRadioFm();
-        }
-
-        // A alimentação do TEF6686 vem antes de qualquer acesso I2C. Durante
-        // a preparação, os NS8002 continuam em mute e só serão habilitados
-        // depois que o receptor estiver inicializado.
-        if (!configurarHabilitacaoRadioFm(true)) {
-            Serial.println(
-                "Alarme: falha ao colocar GPA4 em HIGH para o Radio FM."
-            );
-            usarSomPadraoAposFalhaRadioFm();
-            return;
-        }
-        configurarSaidaAudioStandby();
-
-        if (!suspenderAudio()) {
-            Serial.println(
-                "Alarme: falha ao desligar o DAC antes do Radio FM."
-            );
-            usarSomPadraoAposFalhaRadioFm();
-            return;
-        }
-
-        if (wifiLigado()) {
-            desligarWifi();
-        }
-
-        if (decoderEstavaAtivo) {
-            faseAlarme = FaseAlarme::AGUARDANDO_POWER_DOWN_DAC_FM;
-            inicioPowerDownAlarmeFmMs = millis();
-            return;
-        }
-
-        ativarFonteRadioFmAlarme();
-        return;
-    }
-
     if (alarmeAtualUsaDfPlayer()) {
-        bool decoderEstavaAtivo = decoderDacEstaAtivo();
-        configurarSaidaAudioStandby();
-
-        if (decoderEstavaAtivo) {
+        if (pcm5102aEstaAtivo()) {
             if (!suspenderAudio()) {
                 Serial.println(
-                    "Alarme: falha ao desligar o DAC antes do DFPlayer."
+                    "Alarme: falha ao desligar o audio antes do DFPlayer."
                 );
                 alarmeAtual.somDfPlayer = 0;
                 prepararFonteAlarme();
@@ -845,11 +688,10 @@ void prepararFonteAlarme() {
                 desligarWifi();
             }
             faseAlarme =
-                FaseAlarme::AGUARDANDO_POWER_DOWN_DAC_DFPLAYER;
-            inicioPowerDownAlarmeFmMs = millis();
+                FaseAlarme::AGUARDANDO_POWER_DOWN_PCM5102A_DFPLAYER;
+            inicioPowerDownPcm5102aMs = millis();
             return;
         }
-
         if (wifiLigado()) {
             desligarWifi();
         }
@@ -863,16 +705,13 @@ void prepararFonteAlarme() {
             );
             alarmeAtual.somDfPlayer = 0;
             if (
-                !decoderDacEstaAtivo() &&
+                !pcm5102aEstaAtivo() &&
                 !retomarAudio(alarmeAtual.volume, true)
             ) {
                 Serial.println(
-                    "Alarme: falha ao preparar DAC para fallback."
+                    "Alarme: falha ao preparar audio para fallback."
                 );
             }
-            configurarSaidaAudioDac(
-                alarmeAtual.volume <= VOLUME_MINIMO
-            );
             prepararFonteAlarme();
             return;
         }
@@ -980,44 +819,17 @@ void processarExecucaoAlarme() {
 
     StatusAudio statusAudio = obterStatusAudio();
 
-    if (faseAlarme == FaseAlarme::AGUARDANDO_POWER_DOWN_DAC_FM) {
-        if (
-            millis() - inicioPowerDownAlarmeFmMs >=
-                TEMPO_POWER_DOWN_PCM5102A_MS
-        ) {
-            ativarFonteRadioFmAlarme();
-        }
-
-        return;
-    }
-
     if (
         faseAlarme ==
-        FaseAlarme::AGUARDANDO_POWER_DOWN_DAC_DFPLAYER
+        FaseAlarme::AGUARDANDO_POWER_DOWN_PCM5102A_DFPLAYER
     ) {
         if (
-            agoraMs - inicioPowerDownAlarmeFmMs >=
-                TEMPO_POWER_DOWN_PCM5102A_MS
+            agoraMs - inicioPowerDownPcm5102aMs >=
+            TEMPO_POWER_DOWN_PCM5102A_MS
         ) {
-            inicioPowerDownAlarmeFmMs = 0;
+            inicioPowerDownPcm5102aMs = 0;
             prepararFonteAlarme();
         }
-        return;
-    }
-
-    if (alarmeAtualUsaRadioFm()) {
-        StatusRadioFm statusFm = obterStatusRadioFm();
-
-        if (
-            faseAlarme == FaseAlarme::TOCANDO &&
-            (
-                statusFm.estado == EstadoRadioFm::ERRO ||
-                statusFm.estado == EstadoRadioFm::INDISPONIVEL
-            )
-        ) {
-            usarSomPadraoAposFalhaRadioFm();
-        }
-
         return;
     }
 
@@ -1033,16 +845,13 @@ void processarExecucaoAlarme() {
             pararDfPlayer();
             alarmeAtual.somDfPlayer = 0;
             if (
-                !decoderDacEstaAtivo() &&
+                !pcm5102aEstaAtivo() &&
                 !retomarAudio(alarmeAtual.volume, true)
             ) {
                 Serial.println(
-                    "Alarme: fallback do DFPlayer sem DAC."
+                    "Alarme: fallback do DFPlayer sem audio digital."
                 );
             }
-            configurarSaidaAudioDac(
-                alarmeAtual.volume <= VOLUME_MINIMO
-            );
             prepararFonteAlarme();
         }
         return;
@@ -1188,8 +997,6 @@ void processarControlesAlarmeAtivo(const LeituraControles& leitura) {
 
     if (alarmeAtualUsaRadioWeb()) {
         supervisionarWifi();
-    } else if (alarmeAtualUsaRadioFm()) {
-        processarRadioFm();
     }
 }
 
@@ -1235,9 +1042,7 @@ void finalizarExecucaoAlarme(
         return;
     }
 
-    bool fonteAlarmeEraFm = alarmeAtualUsaRadioFm();
     bool fonteAlarmeEraDfPlayer = alarmeAtualUsaDfPlayer();
-    definirAlarmeFmAtivo(false);
 
     Serial.printf(
         "Alarme finalizado: %s (%s).\n",
@@ -1251,12 +1056,8 @@ void finalizarExecucaoAlarme(
     alarmeObservouAudioAtivo = false;
     faseAlarme = FaseAlarme::INATIVO;
     alarmeAtual = DisparoAlarme{};
-    inicioPowerDownAlarmeFmMs = 0;
-
-    if (fonteAlarmeEraFm) {
-        configurarSaidaAudioStandby();
-        desativarRadioFm();
-    } else if (fonteAlarmeEraDfPlayer) {
+    inicioPowerDownPcm5102aMs = 0;
+    if (fonteAlarmeEraDfPlayer) {
         pararDfPlayer();
     } else {
         pararAudio();
@@ -1278,9 +1079,8 @@ void finalizarExecucaoAlarme(
     const EstadoEquipamento estadoParaRestaurar =
         estadoAntesDoAlarme;
 
-    // A fonte anterior ainda nao esta ativa: o alarme deixou decoder, Wi-Fi,
-    // TEF6686 e amplificadores em uma combinacao de standby propria. Partir
-    // de RELOGIO obriga entrarEstadoRadioWeb/entrarEstadoRadioFm a executar a
+    // A fonte anterior ainda nao esta ativa. Partir de RELOGIO obriga
+    // entrarEstadoRadioWeb a executar a
     // transicao completa, em vez de a interface anunciar antecipadamente que
     // a fonte de destino ja foi restaurada.
     estadoEquipamento = EstadoEquipamento::RELOGIO;
@@ -1292,14 +1092,7 @@ void finalizarExecucaoAlarme(
             // reconexão Wi-Fi bloqueante.
             entrarEstadoRadioWeb();
             break;
-
-
-        case EstadoEquipamento::RADIO_FM:
-            entrarEstadoRadioFm();
-            break;
-
         case EstadoEquipamento::RELOGIO:
-            configurarSaidaAudioStandby();
             suspenderAudio();
             desligarWifi();
             apagarIndicadorLed();
@@ -1329,6 +1122,10 @@ void processarLeituraControles(
         case ModoInterface::CONFIGURAR_CORES_TFT:
         case ModoInterface::CONFIGURAR_INVERSAO_TFT:
             processarControlesConfiguracoes(leitura);
+            return;
+        case ModoInterface::LISTA_AUDIO:
+        case ModoInterface::CONFIGURAR_AUDIO:
+            processarControlesAudio(leitura);
             return;
         case ModoInterface::LISTA_ALARMES:
         case ModoInterface::EDITOR_ALARME:
@@ -1388,28 +1185,6 @@ void processarLeituraControles(
             entrarMenuContextoRelogio();
             return;
         }
-        return;
-    }
-
-    if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
-        if (leitura.deslocamentoEncoderNavegacao != 0) {
-            if (ativacaoRadioFmPendente) {
-                navegacaoFmDurantePowerDown +=
-                    leitura.deslocamentoEncoderNavegacao;
-                momentoNavegacaoFmDurantePowerDownUs =
-                    leitura.momentoEncoderNavegacaoUs;
-                sequenciaNavegacaoFmDurantePowerDown =
-                    leitura.sequenciaEncoderNavegacao;
-            } else {
-                navegarRadioFm(
-                    leitura.deslocamentoEncoderNavegacao,
-                    leitura.momentoEncoderNavegacaoUs,
-                    leitura.sequenciaEncoderNavegacao
-                );
-                atualizarApresentacaoRadioFm(true);
-            }
-        }
-
         return;
     }
 
@@ -1491,8 +1266,6 @@ const char* obterNomeItemMenuPrincipal(ItemMenuPrincipal item) {
     switch (item) {
         case ItemMenuPrincipal::RELOGIO:
             return "Relógio";
-        case ItemMenuPrincipal::RADIO_FM:
-            return "Rádio FM";
         case ItemMenuPrincipal::RADIO_WEB:
             return "Rádio Web";
         case ItemMenuPrincipal::CONFIGURACOES:
@@ -1506,8 +1279,6 @@ ItemMenuPrincipal obterItemMenuDoEstadoAtual() {
     switch (estadoEquipamento) {
         case EstadoEquipamento::RELOGIO:
             return ItemMenuPrincipal::RELOGIO;
-        case EstadoEquipamento::RADIO_FM:
-            return ItemMenuPrincipal::RADIO_FM;
         case EstadoEquipamento::RADIO_WEB:
             return ItemMenuPrincipal::RADIO_WEB;
     }
@@ -1516,7 +1287,6 @@ ItemMenuPrincipal obterItemMenuDoEstadoAtual() {
 
 constexpr ItemMenuPrincipal ORDEM_MENU_PRINCIPAL[] = {
     ItemMenuPrincipal::RELOGIO,
-    ItemMenuPrincipal::RADIO_FM,
     ItemMenuPrincipal::RADIO_WEB,
     ItemMenuPrincipal::CONFIGURACOES
 };
@@ -1628,15 +1398,11 @@ void confirmarSelecaoFonte() {
     ItemMenuPrincipal itemEstadoAtual = obterItemMenuDoEstadoAtual();
     if (
         itemMenuPrincipalEmSelecao == itemEstadoAtual &&
-        !ativacaoRadioPendente &&
-        !ativacaoRadioFmPendente
+        !ativacaoRadioPendente
     ) {
         switch (estadoEquipamento) {
             case EstadoEquipamento::RELOGIO:
                 mostrarTelaRelogio();
-                break;
-            case EstadoEquipamento::RADIO_FM:
-                atualizarApresentacaoRadioFm(true);
                 break;
             case EstadoEquipamento::RADIO_WEB:
                 atualizarDisplayEstadoAudio(true);
@@ -1648,9 +1414,6 @@ void confirmarSelecaoFonte() {
     switch (itemMenuPrincipalEmSelecao) {
         case ItemMenuPrincipal::RELOGIO:
             entrarEstadoRelogio();
-            break;
-        case ItemMenuPrincipal::RADIO_FM:
-            entrarEstadoRadioFm();
             break;
         case ItemMenuPrincipal::RADIO_WEB:
             entrarEstadoRadioWeb();
@@ -1668,9 +1431,6 @@ void mostrarTelaPrincipalEstadoAtual() {
     switch (estadoEquipamento) {
         case EstadoEquipamento::RELOGIO:
             mostrarTelaRelogio();
-            break;
-        case EstadoEquipamento::RADIO_FM:
-            atualizarApresentacaoRadioFm(true);
             break;
         case EstadoEquipamento::RADIO_WEB:
             atualizarDisplayEstadoAudio(true);
@@ -1782,7 +1542,7 @@ namespace {
 constexpr uint16_t OPCOES_REPOUSO_TFT[] = {
     1, 2, 5, 10, 15, 30, 0
 };
-void salvarPreferenciasInterface();
+bool salvarPreferenciasInterface();
 void preencherItemConfiguracao(
     ItemListaAlarmesDisplay& item,
     const char* titulo,
@@ -1827,10 +1587,12 @@ void preencherItemConfiguracao(
     strlcpy(item.valor, valor, sizeof(item.valor));
 }
 
-void salvarPreferenciasInterface() {
-    if (!salvarConfiguracoesUsuario(configuracoesUsuario)) {
+bool salvarPreferenciasInterface() {
+    const bool salva = salvarConfiguracoesUsuario(configuracoesUsuario);
+    if (!salva) {
         Serial.println("Falha ao salvar as configurações da interface.");
     }
+    return salva;
 }
 
 }
@@ -1852,7 +1614,7 @@ void apresentarConfiguracoes() {
             "A: entra · B: volta",
             sizeof(dados.indicadorTopoDireito)
         );
-        dados.quantidadeItens = 4;
+        dados.quantidadeItens = 5;
         dados.itemSelecionado = indiceConfiguracaoSelecionada;
 
         char repouso[12];
@@ -1892,6 +1654,12 @@ void apresentarConfiguracoes() {
             configuracoesUsuario.coresInvertidasTft
                 ? "Invertida"
                 : "Normal"
+        );
+        preencherItemConfiguracao(
+            dados.itens[4],
+            "Áudio",
+            "Amplificador TPA2016D2",
+            "Ajustar"
         );
     } else {
         dados.vista = VistaConfiguracoes::VALOR;
@@ -1997,7 +1765,7 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             deslocarIndiceLimitado(
                 indiceConfiguracaoSelecionada,
                 leitura.deslocamentoEncoderVolume,
-                4
+                5
             )
         );
         apresentarConfiguracoes();
@@ -2099,12 +1867,15 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             corDestaqueVerde6AntesDaPrevia =
                 corDestaqueVerde6EmAjuste;
             modoInterface = ModoInterface::CONFIGURAR_CORES_TFT;
-        } else {
+        } else if (indiceConfiguracaoSelecionada == 3) {
             coresInvertidasTftEmAjuste =
                 configuracoesUsuario.coresInvertidasTft;
             coresInvertidasTftAntesDaPrevia =
                 configuracoesUsuario.coresInvertidasTft;
             modoInterface = ModoInterface::CONFIGURAR_INVERSAO_TFT;
+        } else {
+            entrarConfiguracaoAudio();
+            return;
         }
     } else if (modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT) {
         configuracoesUsuario.repousoTftMinutos = repousoTftEmAjuste;
@@ -2132,6 +1903,313 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
         indiceConfiguracaoSelecionada = 3;
     }
     apresentarConfiguracoes();
+}
+
+// =====================================================
+// Configuração local do amplificador
+// =====================================================
+
+namespace {
+
+constexpr CampoConfiguracaoAudio CAMPOS_AUDIO[] = {
+    CampoConfiguracaoAudio::GANHO_FIXO,
+    CampoConfiguracaoAudio::LIMITADOR,
+    CampoConfiguracaoAudio::COMPRESSAO,
+    CampoConfiguracaoAudio::GANHO_MAXIMO,
+    CampoConfiguracaoAudio::NOISE_GATE,
+    CampoConfiguracaoAudio::ATAQUE,
+    CampoConfiguracaoAudio::LIBERACAO,
+    CampoConfiguracaoAudio::RETENCAO,
+    CampoConfiguracaoAudio::RESTAURAR_PADRAO
+};
+constexpr const char* TITULOS_AUDIO[] = {
+    "Ganho fixo", "Limitador", "Compressão", "Ganho máximo",
+    "Noise gate", "Ataque", "Liberação", "Retenção", "Restaurar padrão"
+};
+constexpr const char* SUBTITULOS_AUDIO[] = {
+    "Ganho normal", "Nível máximo de saída", "Razão do AGC",
+    "Teto de ganho do AGC", "Limiar de entrada", "Redução do ganho",
+    "Aumento do ganho", "Espera antes de liberar", "Valores do projeto"
+};
+constexpr uint8_t NOISE_GATE_MV[] = {1, 4, 10, 20};
+
+void formatarConfiguracaoAudio(
+    CampoConfiguracaoAudio campo,
+    const ConfiguracaoAmplificadorTpa2016d2& configuracao,
+    char* destino,
+    size_t tamanho
+) {
+    switch (campo) {
+        case CampoConfiguracaoAudio::GANHO_FIXO:
+            snprintf(destino, tamanho, "%+d dB", configuracao.ganhoFixoDb);
+            break;
+        case CampoConfiguracaoAudio::LIMITADOR: {
+            const int valor = configuracao.limitadorMeioDbv;
+            const unsigned absoluto = abs(valor);
+            snprintf(
+                destino,
+                tamanho,
+                "%s%u,%u dBV",
+                valor < 0 ? "-" : "",
+                absoluto / 2,
+                (absoluto % 2) * 5
+            );
+            break;
+        }
+        case CampoConfiguracaoAudio::COMPRESSAO:
+            snprintf(destino, tamanho, "%u:1", configuracao.compressao);
+            break;
+        case CampoConfiguracaoAudio::GANHO_MAXIMO:
+            snprintf(destino, tamanho, "%u dB", configuracao.ganhoMaximoDb);
+            break;
+        case CampoConfiguracaoAudio::NOISE_GATE:
+            snprintf(
+                destino,
+                tamanho,
+                "%u mVrms",
+                NOISE_GATE_MV[configuracao.noiseGate]
+            );
+            break;
+        case CampoConfiguracaoAudio::ATAQUE: {
+            const unsigned decimos =
+                (static_cast<unsigned>(configuracao.ataque) * 12804 + 500) /
+                1000;
+            snprintf(
+                destino,
+                tamanho,
+                "%u,%u ms/6 dB",
+                decimos / 10,
+                decimos % 10
+            );
+            break;
+        }
+        case CampoConfiguracaoAudio::LIBERACAO: {
+            const unsigned centesimos =
+                (static_cast<unsigned>(configuracao.liberacao) * 1644 + 50) /
+                100;
+            snprintf(
+                destino,
+                tamanho,
+                "%u,%02u s/6 dB",
+                centesimos / 100,
+                centesimos % 100
+            );
+            break;
+        }
+        case CampoConfiguracaoAudio::RETENCAO:
+            if (configuracao.retencao == 0) {
+                strlcpy(destino, "Desativada", tamanho);
+            } else {
+                const unsigned decimos =
+                    static_cast<unsigned>(configuracao.retencao) * 137;
+                snprintf(
+                    destino,
+                    tamanho,
+                    "%u,%u ms",
+                    decimos / 10,
+                    decimos % 10
+                );
+            }
+            break;
+        case CampoConfiguracaoAudio::RESTAURAR_PADRAO:
+            strlcpy(destino, "Aplicar", tamanho);
+            break;
+    }
+}
+
+void ajustarConfiguracaoAudio(long deslocamento) {
+    switch (campoAudioEmEdicao) {
+        case CampoConfiguracaoAudio::GANHO_FIXO:
+            configuracaoAudioEmAjuste.ganhoFixoDb = constrain(
+                configuracaoAudioEmAjuste.ganhoFixoDb + deslocamento,
+                configuracaoAudioEmAjuste.compressao == 1 ? 0 : -28,
+                30
+            );
+            break;
+        case CampoConfiguracaoAudio::LIMITADOR:
+            configuracaoAudioEmAjuste.limitadorMeioDbv = constrain(
+                configuracaoAudioEmAjuste.limitadorMeioDbv + deslocamento,
+                -13,
+                18
+            );
+            break;
+        case CampoConfiguracaoAudio::COMPRESSAO: {
+            constexpr uint8_t razoes[] = {1, 2, 4, 8};
+            uint8_t indice = configuracaoAudioEmAjuste.compressao == 1 ? 0 :
+                configuracaoAudioEmAjuste.compressao == 2 ? 1 :
+                configuracaoAudioEmAjuste.compressao == 4 ? 2 : 3;
+            configuracaoAudioEmAjuste.compressao = razoes[
+                deslocarIndiceCircular(indice, deslocamento, 4)
+            ];
+            break;
+        }
+        case CampoConfiguracaoAudio::GANHO_MAXIMO:
+            configuracaoAudioEmAjuste.ganhoMaximoDb = constrain(
+                configuracaoAudioEmAjuste.ganhoMaximoDb + deslocamento,
+                18,
+                30
+            );
+            break;
+        case CampoConfiguracaoAudio::NOISE_GATE:
+            configuracaoAudioEmAjuste.noiseGate = deslocarIndiceCircular(
+                configuracaoAudioEmAjuste.noiseGate,
+                deslocamento,
+                4
+            );
+            break;
+        case CampoConfiguracaoAudio::ATAQUE:
+            configuracaoAudioEmAjuste.ataque = constrain(
+                configuracaoAudioEmAjuste.ataque + deslocamento,
+                1,
+                63
+            );
+            break;
+        case CampoConfiguracaoAudio::LIBERACAO:
+            configuracaoAudioEmAjuste.liberacao = constrain(
+                configuracaoAudioEmAjuste.liberacao + deslocamento,
+                1,
+                63
+            );
+            break;
+        case CampoConfiguracaoAudio::RETENCAO:
+            configuracaoAudioEmAjuste.retencao = constrain(
+                configuracaoAudioEmAjuste.retencao + deslocamento,
+                0,
+                63
+            );
+            break;
+        case CampoConfiguracaoAudio::RESTAURAR_PADRAO:
+            break;
+    }
+    configuracaoAudioEmAjuste = normalizarConfiguracaoAmplificadorTpa2016d2(
+        configuracaoAudioEmAjuste
+    );
+}
+
+void salvarConfiguracaoAudio(
+    const ConfiguracaoAmplificadorTpa2016d2& configuracao
+) {
+    const ConfiguracaoAmplificadorTpa2016d2 anterior =
+        configuracoesUsuario.amplificador;
+    configuracoesUsuario.amplificador =
+        normalizarConfiguracaoAmplificadorTpa2016d2(configuracao);
+    if (!salvarPreferenciasInterface()) {
+        configuracoesUsuario.amplificador = anterior;
+        return;
+    }
+    if (!aplicarConfiguracaoAmplificadorTpa2016d2(
+            configuracoesUsuario.amplificador
+        )) {
+        Serial.println(
+            "TPA2016D2: ajuste salvo; falha na aplicacao imediata."
+        );
+    }
+}
+
+}
+
+void entrarConfiguracaoAudio() {
+    modoInterface = ModoInterface::LISTA_AUDIO;
+    indiceAudioSelecionado = 0;
+    apresentarConfiguracaoAudio();
+}
+
+void apresentarConfiguracaoAudio() {
+    DadosDisplayConfiguracoes dados;
+    strlcpy(dados.titulo, "Áudio", sizeof(dados.titulo));
+    strlcpy(
+        dados.indicadorTopoDireito,
+        modoInterface == ModoInterface::LISTA_AUDIO
+            ? "A: entra · B: volta"
+            : "A: salva · B: cancela",
+        sizeof(dados.indicadorTopoDireito)
+    );
+
+    if (modoInterface == ModoInterface::LISTA_AUDIO) {
+        dados.vista = VistaConfiguracoes::LISTA;
+        dados.quantidadeItens = sizeof(CAMPOS_AUDIO) / sizeof(CAMPOS_AUDIO[0]);
+        dados.itemSelecionado = indiceAudioSelecionado;
+        for (uint8_t indice = 0; indice < dados.quantidadeItens; ++indice) {
+            preencherItemConfiguracao(
+                dados.itens[indice],
+                TITULOS_AUDIO[indice],
+                SUBTITULOS_AUDIO[indice],
+                ""
+            );
+            formatarConfiguracaoAudio(
+                CAMPOS_AUDIO[indice],
+                configuracoesUsuario.amplificador,
+                dados.itens[indice].valor,
+                sizeof(dados.itens[indice].valor)
+            );
+        }
+    } else {
+        dados.vista = VistaConfiguracoes::VALOR;
+        const uint8_t indice = static_cast<uint8_t>(campoAudioEmEdicao);
+        strlcpy(dados.rotulo, TITULOS_AUDIO[indice], sizeof(dados.rotulo));
+        formatarConfiguracaoAudio(
+            campoAudioEmEdicao,
+            configuracaoAudioEmAjuste,
+            dados.valor,
+            sizeof(dados.valor)
+        );
+        strlcpy(
+            dados.ajuda,
+            "B gira: altera · A confirma",
+            sizeof(dados.ajuda)
+        );
+    }
+    mostrarConfiguracoes(dados);
+}
+
+void processarControlesAudio(const LeituraControles& leitura) {
+    if (leitura.cliqueNavegacaoDetectado) {
+        if (modoInterface == ModoInterface::LISTA_AUDIO) {
+            modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+            indiceConfiguracaoSelecionada = 4;
+            apresentarConfiguracoes();
+        } else {
+            modoInterface = ModoInterface::LISTA_AUDIO;
+            apresentarConfiguracaoAudio();
+        }
+        return;
+    }
+
+    if (
+        modoInterface == ModoInterface::LISTA_AUDIO &&
+        leitura.deslocamentoEncoderVolume != 0
+    ) {
+        indiceAudioSelecionado = deslocarIndiceLimitado(
+            indiceAudioSelecionado,
+            leitura.deslocamentoEncoderVolume,
+            sizeof(CAMPOS_AUDIO) / sizeof(CAMPOS_AUDIO[0])
+        );
+        apresentarConfiguracaoAudio();
+    } else if (
+        modoInterface == ModoInterface::CONFIGURAR_AUDIO &&
+        leitura.deslocamentoEncoderNavegacao != 0
+    ) {
+        ajustarConfiguracaoAudio(leitura.deslocamentoEncoderNavegacao);
+        apresentarConfiguracaoAudio();
+    }
+
+    if (!leitura.cliqueVolumeDetectado) {
+        return;
+    }
+    if (modoInterface == ModoInterface::LISTA_AUDIO) {
+        campoAudioEmEdicao = CAMPOS_AUDIO[indiceAudioSelecionado];
+        if (campoAudioEmEdicao == CampoConfiguracaoAudio::RESTAURAR_PADRAO) {
+            salvarConfiguracaoAudio(configuracaoPadraoAmplificadorTpa2016d2());
+            apresentarConfiguracaoAudio();
+            return;
+        }
+        configuracaoAudioEmAjuste = configuracoesUsuario.amplificador;
+        modoInterface = ModoInterface::CONFIGURAR_AUDIO;
+    } else {
+        salvarConfiguracaoAudio(configuracaoAudioEmAjuste);
+        modoInterface = ModoInterface::LISTA_AUDIO;
+    }
+    apresentarConfiguracaoAudio();
 }
 
 // =====================================================
@@ -2667,8 +2745,6 @@ void encerrarPreviaAlarme();
 
 const char* nomeFonteAlarme(FonteAlarmeConfiguravel fonte) {
     switch (fonte) {
-        case FonteAlarmeConfiguravel::RADIO_FM:
-            return "Rádio FM";
         case FonteAlarmeConfiguravel::RADIO_WEB:
             return "Rádio Web";
         case FonteAlarmeConfiguravel::DFPLAYER:
@@ -2924,12 +3000,9 @@ void registrarEventoInterfaceAlarmes(uint32_t momentoUs) {
 void preencherIndicadorTopoAlarmes(
     DadosDisplayConfiguracaoAlarmes& dados
 ) {
-    const char* fonte = "Sem áudio";
-    if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
-        fonte = "FM";
-    } else if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
-        fonte = "WEB";
-    }
+    const char* fonte = estadoEquipamento == EstadoEquipamento::RADIO_WEB
+        ? "WEB"
+        : "Sem áudio";
 
     struct tm dataHora = {};
     if (obterDataHoraLocal(dataHora)) {
@@ -3418,8 +3491,6 @@ void apresentarEditorAlarme() {
                 dados.ajudaCampo,
                 modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
                     ? "B gira: fonte · A confirma · B clique cancela"
-                    : alarmeExibido.fonte == FonteAlarmeConfiguravel::RADIO_FM
-                    ? "Usará a última frequência FM"
                     : alarmeExibido.fonte == FonteAlarmeConfiguravel::RADIO_WEB
                         ? "Usará a última estação Web"
                         : "A pressiona para editar",
@@ -3908,26 +3979,26 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
             {
                 int atual = alarmeCampoEmEdicao.fonte ==
                         FonteAlarmeConfiguravel::RADIO_WEB
-                    ? 1
+                    ? 0
                     : alarmeCampoEmEdicao.fonte ==
                             FonteAlarmeConfiguravel::DFPLAYER
-                        ? 2
-                        : 0;
+                        ? 1
+                        : 2;
                 int nova = (atual + passo) % 3;
                 if (nova < 0) {
                     nova += 3;
                 }
-                if (nova != 2) {
+                if (nova != 1) {
                     encerrarPreviaAlarme();
                 }
                 alarmeCampoEmEdicao.fonte = nova == 0
-                    ? FonteAlarmeConfiguravel::RADIO_FM
+                    ? FonteAlarmeConfiguravel::RADIO_WEB
                     : nova == 1
-                        ? FonteAlarmeConfiguravel::RADIO_WEB
-                        : FonteAlarmeConfiguravel::DFPLAYER;
+                        ? FonteAlarmeConfiguravel::DFPLAYER
+                        : FonteAlarmeConfiguravel::SOM_PADRAO;
                 alarmeCampoEmEdicao.radioId = 0;
-                alarmeCampoEmEdicao.usarUltimaEstacaoWeb = nova == 1;
-                if (nova == 2) {
+                alarmeCampoEmEdicao.usarUltimaEstacaoWeb = nova == 0;
+                if (nova == 1) {
                     CatalogoSonsDfPlayer catalogo =
                         obterCatalogoSonsDfPlayer();
                     if (
@@ -4065,21 +4136,6 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
 
 void colocarFontesSistemaEmStandby() {
     ativacaoRadioPendente = false;
-    ativacaoRadioFmPendente = false;
-    navegacaoFmDurantePowerDown = 0;
-    momentoNavegacaoFmDurantePowerDownUs = 0;
-    sequenciaNavegacaoFmDurantePowerDown = 0;
-
-    configurarSaidaAudioStandby();
-
-    const StatusRadioFm statusFm = obterStatusRadioFm();
-    if (
-        estadoEquipamento == EstadoEquipamento::RADIO_FM ||
-        statusFm.estado == EstadoRadioFm::ATIVO ||
-        statusFm.estado == EstadoRadioFm::BUSCANDO
-    ) {
-        desativarRadioFm();
-    }
 
     if (!suspenderAudio()) {
         Serial.println(
@@ -4123,26 +4179,11 @@ void entrarEstadoRadioWeb() {
         return;
     }
 
-    bool saindoDoRadioFm =
-        estadoEquipamento == EstadoEquipamento::RADIO_FM;
-
     mostrarMensagem("Iniciando Rádio Web...");
     ativacaoRadioPendente = true;
-    ativacaoRadioFmPendente = false;
-    navegacaoFmDurantePowerDown = 0;
-    momentoNavegacaoFmDurantePowerDownUs = 0;
-    sequenciaNavegacaoFmDurantePowerDown = 0;
     estadoEquipamento = EstadoEquipamento::RELOGIO;
     modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
-
-    if (saindoDoRadioFm) {
-        desativarRadioFm();
-    }
-
-    // Enquanto Wi-Fi e decoder são preparados, não deixa nenhuma fonte
-    // conectada aos amplificadores.
-    configurarSaidaAudioStandby();
 
     if (!wifiConectado()) {
         if (!iniciarReconexaoWifiSalvo()) {
@@ -4163,7 +4204,6 @@ void entrarEstadoRadioWeb() {
         Serial.println("Falha ao preparar decoder para Radio Web.");
         ativacaoRadioPendente = false;
         estadoEquipamento = EstadoEquipamento::RELOGIO;
-        configurarSaidaAudioStandby();
         desligarWifi();
         mostrarMensagem("Falha no audio");
         return;
@@ -4178,147 +4218,8 @@ void entrarEstadoRadioWeb() {
     processarAtivacaoRadioWeb();
 }
 
-void entrarEstadoRadioFm() {
-    if (chimeEmExecucao) {
-        finalizarChimeHorario();
-    }
-    finalizarPreviaChime();
-
-    // Primeira ação da transição: alimenta o TEF6686 por GPA4, antes de
-    // qualquer acesso I2C. Em seguida, mantém os NS8002 em mute enquanto o
-    // DAC é desligado e o receptor é inicializado.
-    if (!configurarHabilitacaoRadioFm(true)) {
-        Serial.println(
-            "Radio FM bloqueado: GPA4=HIGH nao foi confirmado."
-        );
-        mostrarMensagem("Falha ao alimentar Radio FM");
-        return;
-    }
-    configurarSaidaAudioStandby();
-
-    ativacaoRadioPendente = false;
-    ativacaoRadioFmPendente = false;
-    navegacaoFmDurantePowerDown = 0;
-    momentoNavegacaoFmDurantePowerDownUs = 0;
-    sequenciaNavegacaoFmDurantePowerDown = 0;
-    estadoEquipamento = EstadoEquipamento::RADIO_FM;
-    modoInterface = ModoInterface::PRINCIPAL;
-    barraVolumeVisivel = false;
-
-    // Primeiro responde ao clique no TFT; em seguida encerra os recursos da
-    // fonte web e acorda o receptor dedicado.
-    StatusRadioFm statusAtual = obterStatusRadioFm();
-    DadosDisplayRadioFm dadosAtivacao;
-    dadosAtivacao.frequencia10kHz = statusAtual.frequencia10kHz;
-    dadosAtivacao.estado = "Ativando...";
-    mostrarRadioFm(dadosAtivacao);
-
-    desativarServidorWeb();
-
-    const bool audioDesligado =
-        suspenderAudio() && !decoderDacEstaAtivo();
-
-    if (!audioDesligado) {
-        Serial.println(
-            "Radio FM bloqueado: decoder/DAC nao confirmou desligamento."
-        );
-        estadoEquipamento = EstadoEquipamento::RELOGIO;
-        desativarRadioFm();
-        desligarWifi();
-        mostrarIndicadorRadioFmErro();
-        mostrarMensagem("Falha ao desligar DAC");
-        return;
-    }
-
-    // O módulo já está alimentado. Os comandos I2C de inicialização só serão
-    // enviados depois que Audio/I2S forem destruídos e BCK/LRCK/DIN estiverem
-    // em LOW.
-    desligarWifi();
-    inicioPowerDownDacMs = millis();
-    ativacaoRadioFmPendente = true;
-}
-
-void processarAtivacaoRadioFm() {
-    if (
-        !ativacaoRadioFmPendente ||
-        estadoEquipamento != EstadoEquipamento::RADIO_FM ||
-        millis() - inicioPowerDownDacMs <
-            TEMPO_POWER_DOWN_PCM5102A_MS
-    ) {
-        return;
-    }
-
-    ativacaoRadioFmPendente = false;
-    const bool radioAtivado = ativarRadioFm(volumeAtual);
-    bool saidaFmConfirmada = false;
-
-    if (radioAtivado) {
-        saidaFmConfirmada = configurarSaidaAudioFm(
-            volumeAtual <= VOLUME_MINIMO
-        );
-        if (!saidaFmConfirmada) {
-            Serial.println(
-                "Radio FM bloqueado: NS8002 nao foram habilitados."
-            );
-            desativarRadioFm();
-            configurarSaidaAudioStandby();
-        }
-    } else {
-        configurarSaidaAudioStandby();
-    }
-
-    if (
-        radioAtivado &&
-        saidaFmConfirmada &&
-        navegacaoFmDurantePowerDown != 0
-    ) {
-        navegarRadioFm(
-            navegacaoFmDurantePowerDown,
-            momentoNavegacaoFmDurantePowerDownUs,
-            sequenciaNavegacaoFmDurantePowerDown
-        );
-    }
-
-    navegacaoFmDurantePowerDown = 0;
-    momentoNavegacaoFmDurantePowerDownUs = 0;
-    sequenciaNavegacaoFmDurantePowerDown = 0;
-    atualizarApresentacaoRadioFm(true);
-
-    Serial.println(
-        radioAtivado && saidaFmConfirmada
-            ? "Estado do equipamento: Radio FM."
-            : "Falha ao ativar Radio FM."
-    );
-}
-
 void processarAtivacaoRadioWeb() {
     if (!ativacaoRadioPendente || !wifiConectado()) {
-        return;
-    }
-
-    // O DAC já foi preparado pelo AudioService. Agora GPA5 troca as entradas
-    // dos NS8002 de FM para DAC e GPA7/GPA6 habilitam os dois canais.
-    const bool mutar = volumeAtual <= VOLUME_MINIMO;
-    bool chaveamentoConfirmado = configurarSaidaAudioDac(mutar);
-
-    if (!chaveamentoConfirmado) {
-        Serial.println(
-            "Radio Web: recuperando MCP23017 antes de selecionar o DAC."
-        );
-        chaveamentoConfirmado =
-            iniciarChaveamentoAudio() &&
-            configurarSaidaAudioDac(mutar);
-    }
-
-    if (!chaveamentoConfirmado) {
-        Serial.println(
-            "Radio Web bloqueado: GPA5=HIGH nao foi confirmado."
-        );
-        ativacaoRadioPendente = false;
-        estadoEquipamento = EstadoEquipamento::RELOGIO;
-        suspenderAudio();
-        desligarWifi();
-        mostrarMensagem("Falha no chaveamento de áudio");
         return;
     }
 
@@ -4396,10 +4297,7 @@ void processarAjusteVolume(
     if (novoVolume == volumeAnterior) {
         const bool manterJanelaVolume =
             !alarmeEmExecucao &&
-            (
-                estadoEquipamento == EstadoEquipamento::RADIO_WEB ||
-                estadoEquipamento == EstadoEquipamento::RADIO_FM
-            );
+            estadoEquipamento == EstadoEquipamento::RADIO_WEB;
         if (manterJanelaVolume) {
             mostrarVolume(volumeAnterior);
             barraVolumeVisivel = true;
@@ -4414,30 +4312,10 @@ void processarAjusteVolume(
         // O ajuste vale somente para esta execução. O volume geral e o
         // cadastro persistido permanecem intactos para a restauração.
         alarmeAtual.volume = static_cast<uint8_t>(volumeAjustado);
-        if (alarmeAtualUsaRadioFm()) {
-            ajustarVolumeRadioFm(volumeAjustado);
-        } else if (alarmeAtualUsaDfPlayer()) {
+        if (alarmeAtualUsaDfPlayer()) {
             definirVolumeDfPlayer(volumeAjustado);
         } else {
             alterarVolumeAudio(volumeAjustado);
-        }
-
-        const bool muteMudou =
-            (volumeAnterior <= VOLUME_MINIMO) !=
-            (volumeAjustado <= VOLUME_MINIMO);
-        if (muteMudou) {
-            const bool mutar = volumeAjustado <= VOLUME_MINIMO;
-            if (alarmeAtualUsaRadioFm()) {
-                if (faseAlarme == FaseAlarme::TOCANDO) {
-                    configurarSaidaAudioFm(mutar);
-                } else {
-                    configurarSaidaAudioStandby();
-                }
-            } else if (alarmeAtualUsaDfPlayer()) {
-                definirVolumeDfPlayer(volumeAjustado);
-            } else {
-                configurarSaidaAudioDac(mutar);
-            }
         }
 
         mostrarAlarme(
@@ -4456,31 +4334,13 @@ void processarAjusteVolume(
 
     if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
         alterarVolumeAudio(volumeAjustado);
-    } else if (
-        estadoEquipamento == EstadoEquipamento::RADIO_FM
-    ) {
-        ajustarVolumeRadioFm(volumeAjustado);
-    }
-
-    const bool muteMudou =
-        (volumeAnterior <= VOLUME_MINIMO) !=
-        (volumeAjustado <= VOLUME_MINIMO);
-    if (muteMudou) {
-        const bool mutar = volumeAjustado <= VOLUME_MINIMO;
-
-        if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
-            configurarSaidaAudioDac(mutar);
-        } else if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
-            configurarSaidaAudioFm(mutar);
-        }
     }
 
     const bool exibirJanelaVolume =
-        estadoEquipamento == EstadoEquipamento::RADIO_WEB ||
-        estadoEquipamento == EstadoEquipamento::RADIO_FM;
+        estadoEquipamento == EstadoEquipamento::RADIO_WEB;
 
     // Mantém o modelo do display sincronizado mesmo no relógio, mas a janela
-    // em primeiro plano existe somente nas duas telas de rádio.
+    // em primeiro plano existe somente na tela de Rádio Web.
     mostrarVolume(volumeAjustado);
 
     if (exibirJanelaVolume) {
@@ -4611,8 +4471,6 @@ void restaurarBarraAposTempoVolume() {
         } else {
             atualizarDisplayEstadoAudio(true);
         }
-    } else if (estadoEquipamento == EstadoEquipamento::RADIO_FM) {
-        atualizarApresentacaoRadioFm(true);
     }
 }
 
@@ -4765,112 +4623,4 @@ void atualizarDisplayEstadoAudio(
         default:
             break;
     }
-}
-
-void atualizarApresentacaoRadioFm(
-    bool forcarAtualizacao
-) {
-    static uint32_t ultimaRevisaoApresentada = 0;
-    static EstadoRadioFm ultimoEstadoIndicador =
-        EstadoRadioFm::INDISPONIVEL;
-
-    if (
-        estadoEquipamento != EstadoEquipamento::RADIO_FM ||
-        modoInterface != ModoInterface::PRINCIPAL
-    ) {
-        return;
-    }
-
-    StatusRadioFm status = obterStatusRadioFm();
-    bool estadoIndicadorMudou =
-        status.estado != ultimoEstadoIndicador;
-
-    if (forcarAtualizacao || estadoIndicadorMudou) {
-        ultimoEstadoIndicador = status.estado;
-
-        switch (status.estado) {
-            case EstadoRadioFm::ATIVO:
-                configurarSaidaAudioFm(
-                    volumeAtual <= VOLUME_MINIMO
-                );
-                mostrarIndicadorRadioFmAtivo();
-                break;
-
-            case EstadoRadioFm::BUSCANDO:
-                configurarSaidaAudioFm(true);
-                mostrarIndicadorRadioFmBuscando();
-                break;
-
-            case EstadoRadioFm::INDISPONIVEL:
-            case EstadoRadioFm::ERRO:
-                configurarSaidaAudioFm(true);
-                mostrarIndicadorRadioFmErro();
-                break;
-
-            case EstadoRadioFm::REPOUSO:
-                configurarSaidaAudioStandby();
-                apagarIndicadorLed();
-                break;
-        }
-    }
-
-    if (
-        !forcarAtualizacao &&
-        status.revisao == ultimaRevisaoApresentada
-    ) {
-        return;
-    }
-
-    ultimaRevisaoApresentada = status.revisao;
-
-    if (barraVolumeVisivel && !forcarAtualizacao) {
-        return;
-    }
-
-    String textoEstado;
-
-    switch (status.estado) {
-        case EstadoRadioFm::ATIVO:
-            break;
-
-        case EstadoRadioFm::BUSCANDO:
-            textoEstado = "Buscando...";
-            break;
-
-        case EstadoRadioFm::INDISPONIVEL:
-            textoEstado = "TEF indisponivel";
-            break;
-
-        case EstadoRadioFm::ERRO:
-            textoEstado = status.ultimoErro[0] != '\0'
-                ? status.ultimoErro
-                : "Erro no radio";
-            break;
-
-        case EstadoRadioFm::REPOUSO:
-            textoEstado = "Repouso";
-            break;
-    }
-
-    DadosDisplayRadioFm dados;
-    dados.frequencia10kHz = status.frequencia10kHz;
-    dados.nomeEstacao = status.nomeEstacao;
-    dados.radioTexto = status.radioTexto;
-    dados.estado = textoEstado.c_str();
-    dados.nomeEstacaoValido = status.nomeEstacaoValido;
-    dados.radioTextoValido = status.radioTextoValido;
-    dados.buscando = status.estado == EstadoRadioFm::BUSCANDO;
-    dados.buscaConcluida =
-        status.estado == EstadoRadioFm::ATIVO &&
-        status.sequenciaEventoEncoder != 0;
-    dados.qualidadeValida = status.qualidadeValida;
-    dados.nivelDecimosDbuv = status.nivelDecimosDbuv;
-    dados.larguraBandaValida = status.larguraBandaValida;
-    dados.larguraBandaDecimosKHz = status.larguraBandaDecimosKHz;
-    dados.pilotoEstereo = status.pilotoEstereo;
-    dados.pilotoEstereoValido = status.pilotoEstereoValido;
-    dados.detalhesTecnicos = false;
-    dados.sequenciaEventoEncoder = status.sequenciaEventoEncoder;
-    dados.momentoEventoEncoderUs = status.momentoEventoEncoderUs;
-    mostrarRadioFm(dados);
 }

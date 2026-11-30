@@ -1,6 +1,6 @@
 #include "src/audio/dfplayer.h"
 
-#include "src/audio/chaveamento_audio.h"
+#include "src/audio/amplificador_tpa2016d2.h"
 #include "src/nucleo/configuracao.h"
 
 #include <DFRobotDFPlayerMini.h>
@@ -19,36 +19,36 @@ DFRobotDFPlayerMini driverDfPlayer;
 EstadoDfPlayer estado;
 CatalogoSonsDfPlayer catalogo;
 bool saidaDfPlayerAtiva = false;
-EstadoSaidaAudio estadoSaidaAntesDfPlayer;
 bool nivelBusyConhecido = false;
 bool ultimoBusyAtivo = false;
 uint8_t atenuacaoDfPlayerDb = 0;
 
+void definirUsoDfPlayer(bool ativo) {
+    definirFonteAmplificadorTpa2016d2(
+        FonteAmplificadorTpa2016d2::DFPLAYER,
+        ativo
+    );
+}
+
 void desativarSaidaDfPlayer() {
-    if (!saidaDfPlayerAtiva && !estadoSaidaAntesDfPlayer.valido) {
+    if (!saidaDfPlayerAtiva) {
+        definirUsoDfPlayer(false);
         return;
     }
 
     if (DEBUG_CHIME) {
         Serial.printf(
-            "CHIME DEBUG DFPlayer desligando: uso=%u fase=%u "
-            "snapshotValido=%u snapshotPortaA=0x%02X.\n",
+            "CHIME DEBUG DFPlayer desligando: uso=%u fase=%u.\n",
             static_cast<unsigned>(estado.uso),
-            static_cast<unsigned>(estado.fase),
-            estadoSaidaAntesDfPlayer.valido ? 1U : 0U,
-            estadoSaidaAntesDfPlayer.valorPortaA
+            static_cast<unsigned>(estado.fase)
         );
     }
 
-    configurarSaidaAudioDfPlayer(true);
     driverDfPlayer.disableDAC();
     saidaDfPlayerAtiva = false;
-    restaurarEstadoSaidaAudio(estadoSaidaAntesDfPlayer);
-    estadoSaidaAntesDfPlayer = EstadoSaidaAudio{};
+    definirUsoDfPlayer(false);
     if (DEBUG_CHIME) {
-        Serial.println(
-            "CHIME DEBUG DFPlayer desligado; saida anterior restaurada."
-        );
+        Serial.println("CHIME DEBUG DAC do DFPlayer desligado.");
     }
 }
 
@@ -137,7 +137,6 @@ bool iniciarDfPlayer() {
     estado = EstadoDfPlayer{};
     catalogo = CatalogoSonsDfPlayer{};
     saidaDfPlayerAtiva = false;
-    estadoSaidaAntesDfPlayer = EstadoSaidaAudio{};
     nivelBusyConhecido = false;
     ultimoBusyAtivo = false;
     estado.volumeEquipamento = limitarVolumeEquipamento(VOLUME_PADRAO);
@@ -345,6 +344,8 @@ bool reproduzirSomDfPlayer(
 
     definirVolumeDfPlayer(volumeEquipamento);
 
+    definirUsoDfPlayer(true);
+
     if (DEBUG_CHIME) {
         Serial.printf(
             "CHIME DEBUG DFPlayer pedido: uso=%u som=%03u volume=%u/%u "
@@ -360,33 +361,8 @@ bool reproduzirSomDfPlayer(
         );
     }
 
-    // DAC_L/DAC_R chegam diretamente aos NS8002. O relé em GPA5 não participa;
-    // somente GPA7/GPA6, ativos em LOW, habilitam os amplificadores.
     if (!saidaDfPlayerAtiva) {
-        estadoSaidaAntesDfPlayer = obterEstadoSaidaAudio();
-        if (DEBUG_CHIME) {
-            Serial.printf(
-                "CHIME DEBUG saida antes do DFPlayer: valido=%u "
-                "portaA(GPA7..GPA5)=0x%02X.\n",
-                estadoSaidaAntesDfPlayer.valido ? 1U : 0U,
-                estadoSaidaAntesDfPlayer.valorPortaA
-            );
-        }
         driverDfPlayer.enableDAC();
-        if (!configurarSaidaAudioDfPlayer(false)) {
-            driverDfPlayer.disableDAC();
-            restaurarEstadoSaidaAudio(estadoSaidaAntesDfPlayer);
-            estadoSaidaAntesDfPlayer = EstadoSaidaAudio{};
-            estado.reproduzindo = false;
-            estado.fase = FaseDfPlayer::ERRO;
-            estado.uso = uso;
-            estado.erro = ErroDfPlayer::SAIDA_AUDIO_INDISPONIVEL;
-            Serial.println(
-                "CHIME DEBUG DFPlayer abortado: nao foi possivel confirmar "
-                "GPA7=LOW e GPA6=LOW."
-            );
-            return false;
-        }
         saidaDfPlayerAtiva = true;
     }
 
@@ -411,9 +387,7 @@ void pararDfPlayer() {
         driverDfPlayer.stop();
     }
 
-    // A saída física precisa ser liberada mesmo se a UART do módulo deixou
-    // de responder. Assim GPA7/GPA6 não permanecem ativos depois de uma
-    // prévia interrompida ou de uma falha do DFPlayer.
+    // Desliga o DAC interno mesmo se a UART deixou de responder.
     desativarSaidaDfPlayer();
     estado.reproduzindo = false;
     estado.fase = estado.pronto
@@ -431,9 +405,6 @@ void definirVolumeDfPlayer(uint8_t volumeEquipamento) {
         driverDfPlayer.volume(estado.volumeModulo);
     }
 
-    if (saidaDfPlayerAtiva) {
-        configurarSaidaAudioDfPlayer(estado.volumeEquipamento == 0);
-    }
 }
 
 void configurarAtenuacaoDfPlayer(uint8_t atenuacaoDb) {

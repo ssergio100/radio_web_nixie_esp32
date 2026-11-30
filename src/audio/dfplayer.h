@@ -9,8 +9,7 @@ enum class ErroDfPlayer : uint8_t {
     MODULO_NAO_RESPONDE,
     PASTA_SEM_SONS,
     NUMERO_DE_SOM_INVALIDO,
-    ERRO_REPORTADO_PELO_MODULO,
-    SAIDA_AUDIO_INDISPONIVEL
+    ERRO_REPORTADO_PELO_MODULO
 };
 
 enum class FaseDfPlayer : uint8_t {
@@ -72,17 +71,15 @@ void processarDfPlayer();
 CatalogoSonsDfPlayer obterCatalogoSonsDfPlayer();
 bool obterSomDfPlayer(uint8_t numeroSom, SomDfPlayer& som);
 
-// Habilita DAC_L/DAC_R e os NS8002 antes de reproduzir. O relé não participa.
-// O volume recebido usa a faixa geral do equipamento (0..VOLUME_MAXIMO).
+// Habilita o DAC interno do DFPlayer antes de reproduzir. O volume recebido
+// usa a faixa geral do equipamento (0..VOLUME_MAXIMO).
 bool reproduzirSomDfPlayer(
     uint8_t numeroSom,
     uint8_t volumeEquipamento,
     UsoDfPlayer uso
 );
 
-// Para a reprodução, desabilita o DAC interno do DFPlayer e restaura exatamente
-// GPA7/GPA6/GPA5 ao estado fotografado antes de habilitar os NS8002.
-// GPA7/GPA6 são os enables; GPA5 é o relé e apenas é preservado/restaurado.
+// Para a reprodução e desabilita o DAC interno do DFPlayer.
 void pararDfPlayer();
 void definirVolumeDfPlayer(uint8_t volumeEquipamento);
 void configurarAtenuacaoDfPlayer(uint8_t atenuacaoDb);

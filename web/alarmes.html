@@ -438,9 +438,6 @@
                         <select id="fonte">
                             <option value="padrao">Som padrão do alarme</option>
                         </select>
-                        <div class="detalhe">
-                            A opção Rádio FM usa a última frequência sintonizada.
-                        </div>
                     </div>
 
                     <div class="campo">
@@ -537,10 +534,6 @@
         }
 
         function nomeFonte(alarme) {
-            if (alarme.radioFm) {
-                return "Rádio FM: última frequência sintonizada";
-            }
-
             if (alarme.radioId) {
                 const radio = radios.find(function (item) {
                     return Number(item.id) === Number(alarme.radioId);
@@ -624,7 +617,6 @@
 
             campoFonte.innerHTML =
                 '<option value="padrao">Som padrão do alarme</option>' +
-                '<option value="fm">Rádio FM — última frequência sintonizada</option>' +
                 '<optgroup label="Rádio Web">' + opcoesRadios + '</optgroup>';
         }
 
@@ -754,9 +746,7 @@
 
                 let valorFonte = "padrao";
 
-                if (alarme.radioFm) {
-                    valorFonte = "fm";
-                } else if (alarme.radioId) {
+                if (alarme.radioId) {
                     valorFonte = "radio:" + alarme.radioId;
                 }
 
@@ -812,9 +802,7 @@
                 }
             }
 
-            if (campoFonte.value === "fm") {
-                alarme.radioFm = true;
-            } else if (campoFonte.value.startsWith("radio:")) {
+            if (campoFonte.value.startsWith("radio:")) {
                 alarme.radioId = Number(campoFonte.value.substring(6));
             }
 

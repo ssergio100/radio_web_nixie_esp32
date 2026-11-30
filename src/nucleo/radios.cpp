@@ -18,7 +18,7 @@ const Radio radiosReserva[] = {
         "https://antenaone.crossradio.com.br/stream/1"
     },
     {
-        "Alpha FM",
+        "Rádio Alpha",
         "https://e-spo-104.fabricahost.com.br/alphafmsp"
     },
     {

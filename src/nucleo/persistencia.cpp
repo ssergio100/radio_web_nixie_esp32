@@ -185,13 +185,10 @@ bool alarmeValido(JsonObjectConst alarme) {
 
     JsonVariantConst arquivo = alarme["arquivo"];
     JsonVariantConst radioId = alarme["radioId"];
-    JsonVariantConst radioFm = alarme["radioFm"];
     JsonVariantConst ultimaEstacaoWeb =
         alarme["usarUltimaEstacaoWeb"];
     JsonVariantConst somDfPlayer = alarme["somDfPlayer"];
     JsonVariantConst duracaoMinutos = alarme["duracaoMinutos"];
-    bool usaRadioFm =
-        radioFm.is<bool>() && radioFm.as<bool>();
     bool usaUltimaEstacaoWeb =
         ultimaEstacaoWeb.is<bool>() &&
         ultimaEstacaoWeb.as<bool>();
@@ -206,13 +203,6 @@ bool alarmeValido(JsonObjectConst alarme) {
             !radioId.is<uint32_t>() ||
             radioId.as<uint32_t>() == 0
         )
-    ) {
-        return false;
-    }
-
-    if (
-        !radioFm.isNull() &&
-        (!radioFm.is<bool>() || !usaRadioFm)
     ) {
         return false;
     }
@@ -251,7 +241,6 @@ bool alarmeValido(JsonObjectConst alarme) {
     }
 
     uint8_t quantidadeFontes = 0;
-    quantidadeFontes += usaRadioFm ? 1 : 0;
     quantidadeFontes += radioId.is<uint32_t>() ? 1 : 0;
     quantidadeFontes += usaUltimaEstacaoWeb ? 1 : 0;
     quantidadeFontes += somDfPlayer.is<int>() ? 1 : 0;
@@ -332,66 +321,6 @@ bool arquivoAlarmesValido(const char* caminho) {
     arquivo.close();
 
     return !erro && documentoAlarmesValido(documento);
-}
-
-bool carregarDocumentoAlarmesLegado(
-    JsonDocument& documento,
-    const char* caminho
-) {
-    File arquivo = FFat.open(caminho, FILE_READ);
-
-    if (!arquivo) {
-        return false;
-    }
-
-    documento.clear();
-    DeserializationError erro =
-        deserializeJson(documento, arquivo);
-
-    arquivo.close();
-
-    if (
-        erro ||
-        (documento["versao"] | 0) != 1 ||
-        !documento["alarmes"].is<JsonArray>()
-    ) {
-        return false;
-    }
-
-    bool documentoAlterado = false;
-    JsonArray alarmes = documento["alarmes"].as<JsonArray>();
-
-    for (JsonVariant item : alarmes) {
-        if (!item.is<JsonObject>()) {
-            return false;
-        }
-
-        JsonObject alarme = item.as<JsonObject>();
-
-        if (!alarme["arquivo"].isNull()) {
-            alarme.remove("arquivo");
-
-            if (alarme["radioId"].isNull()) {
-                alarme["radioFm"] = true;
-            }
-
-            documentoAlterado = true;
-        }
-
-        JsonVariant radioId = alarme["radioId"];
-
-        if (
-            radioId.is<uint32_t>() &&
-            radioId.as<uint32_t>() == 0
-        ) {
-            alarme.remove("radioId");
-            documentoAlterado = true;
-        }
-    }
-
-    return
-        documentoAlterado &&
-        documentoAlarmesValido(documento);
 }
 
 void criarDocumentoAlarmesVazio(JsonDocument& documento) {
@@ -476,35 +405,11 @@ OrigemArquivoAlarmes carregarDocumentoAlarmesPersistido(
     }
 
     if (
-        carregarDocumentoAlarmesLegado(
-            documento,
-            CAMINHO_ALARMES_ATIVO
-        )
-    ) {
-        Serial.println(
-            "Alarmes: fonte Player antiga convertida para Radio FM."
-        );
-        return OrigemArquivoAlarmes::ATIVO;
-    }
-
-    if (
         carregarDocumentoAlarmesDoArquivo(
             documento,
             CAMINHO_ALARMES_BACKUP
         )
     ) {
-        return OrigemArquivoAlarmes::BACKUP;
-    }
-
-    if (
-        carregarDocumentoAlarmesLegado(
-            documento,
-            CAMINHO_ALARMES_BACKUP
-        )
-    ) {
-        Serial.println(
-            "Alarmes: backup antigo convertido para Radio FM."
-        );
         return OrigemArquivoAlarmes::BACKUP;
     }
 

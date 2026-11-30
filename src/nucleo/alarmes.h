@@ -8,7 +8,6 @@
 #include "src/nucleo/configuracao.h"
 
 enum class FonteAlarmeConfiguravel : uint8_t {
-    RADIO_FM,
     RADIO_WEB,
     DFPLAYER,
     SOM_PADRAO
@@ -25,7 +24,7 @@ struct ConfiguracaoAlarme {
     uint16_t ano = 0;
     uint8_t mes = 0;
     uint8_t dia = 0;
-    FonteAlarmeConfiguravel fonte = FonteAlarmeConfiguravel::RADIO_FM;
+    FonteAlarmeConfiguravel fonte = FonteAlarmeConfiguravel::DFPLAYER;
     uint32_t radioId = 0;
     bool usarUltimaEstacaoWeb = false;
     uint8_t somDfPlayer = 1;
@@ -65,7 +64,6 @@ bool finalizarEdicaoNomeAlarme(
 struct DisparoAlarme {
     uint32_t id = 0;
     uint32_t radioId = 0;
-    bool radioFm = false;
     bool radioWebUltimaEstacao = false;
     uint8_t somDfPlayer = 0;
     uint8_t volume = 0;

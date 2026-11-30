@@ -15,7 +15,6 @@ constexpr unsigned long INTERVALO_VERIFICACAO_ALARMES_MS = 500;
 struct AlarmeCarregado {
     uint32_t id = 0;
     uint32_t radioId = 0;
-    bool radioFm = false;
     bool radioWebUltimaEstacao = false;
     uint8_t somDfPlayer = 0;
     bool ativo = false;
@@ -189,7 +188,6 @@ void carregarAlarmes() {
         alarme.nome = item["nome"].as<const char*>();
         alarme.volume = item["volume"] | 1;
         alarme.radioId = item["radioId"] | 0;
-        alarme.radioFm = item["radioFm"] | false;
         alarme.radioWebUltimaEstacao =
             item["usarUltimaEstacaoWeb"] | false;
         alarme.somDfPlayer = item["somDfPlayer"] | 0;
@@ -294,13 +292,9 @@ bool verificarDisparoAlarme(DisparoAlarme& disparo) {
 
     disparo.id = escolhido.id;
     disparo.radioId = escolhido.radioId;
-    disparo.radioFm = escolhido.radioFm;
     disparo.radioWebUltimaEstacao =
         escolhido.radioWebUltimaEstacao ||
-        (
-            !escolhido.radioFm &&
-            escolhido.radioId != 0
-        );
+        escolhido.radioId != 0;
     disparo.somDfPlayer = escolhido.somDfPlayer;
     disparo.nome = escolhido.nome;
     disparo.volume = escolhido.volume;
@@ -419,9 +413,7 @@ bool obterProximoAlarme(ProximoAlarme& proximo) {
         );
     }
 
-    if (melhor->radioFm) {
-        strlcpy(proximo.fonte, "Rádio FM", sizeof(proximo.fonte));
-    } else if (
+    if (
         melhor->radioWebUltimaEstacao ||
         melhor->radioId != 0
     ) {
@@ -439,9 +431,6 @@ namespace {
 FonteAlarmeConfiguravel obterFonteConfiguravel(
     const AlarmeCarregado& alarme
 ) {
-    if (alarme.radioFm) {
-        return FonteAlarmeConfiguravel::RADIO_FM;
-    }
     if (alarme.radioWebUltimaEstacao || alarme.radioId != 0) {
         return FonteAlarmeConfiguravel::RADIO_WEB;
     }
@@ -556,9 +545,6 @@ void escreverConfiguracao(
     }
 
     switch (configuracao.fonte) {
-        case FonteAlarmeConfiguravel::RADIO_FM:
-            destino["radioFm"] = true;
-            break;
         case FonteAlarmeConfiguravel::RADIO_WEB:
             if (configuracao.usarUltimaEstacaoWeb) {
                 destino["usarUltimaEstacaoWeb"] = true;

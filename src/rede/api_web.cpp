@@ -59,13 +59,10 @@ bool copiarDadosAlarme(
 ) {
     JsonVariantConst arquivo = origem["arquivo"];
     JsonVariantConst radioId = origem["radioId"];
-    JsonVariantConst radioFm = origem["radioFm"];
     JsonVariantConst ultimaEstacaoWeb =
         origem["usarUltimaEstacaoWeb"];
     JsonVariantConst somDfPlayer = origem["somDfPlayer"];
     JsonVariantConst duracaoMinutos = origem["duracaoMinutos"];
-    bool usaRadioFm =
-        radioFm.is<bool>() && radioFm.as<bool>();
     bool usaUltimaEstacaoWeb =
         ultimaEstacaoWeb.is<bool>() &&
         ultimaEstacaoWeb.as<bool>();
@@ -83,10 +80,6 @@ bool copiarDadosAlarme(
                 !radioId.is<uint32_t>() ||
                 radioId.as<uint32_t>() == 0
             )
-        ) ||
-        (
-            !radioFm.isNull() &&
-            (!radioFm.is<bool>() || !usaRadioFm)
         ) ||
         (
             !ultimaEstacaoWeb.isNull() &&
@@ -113,7 +106,6 @@ bool copiarDadosAlarme(
             )
         ) ||
         (
-            static_cast<uint8_t>(usaRadioFm) +
             static_cast<uint8_t>(radioId.is<uint32_t>()) +
             static_cast<uint8_t>(usaUltimaEstacaoWeb) +
             static_cast<uint8_t>(somDfPlayer.is<int>()) > 1
@@ -147,10 +139,6 @@ bool copiarDadosAlarme(
 
     if (radioId.is<uint32_t>()) {
         destino["radioId"] = radioId;
-    }
-
-    if (usaRadioFm) {
-        destino["radioFm"] = true;
     }
 
     if (usaUltimaEstacaoWeb) {

@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 
+#include "src/audio/amplificador_tpa2016d2.h"
 #include "src/nucleo/configuracao.h"
 
 // Calibracao usada no exemplo radio_nv3007_nixie: vermelho RGB565 fixo em
@@ -19,6 +20,7 @@ struct ConfiguracoesUsuario {
     uint8_t corBaseVerde6 = COR_TFT_BASE_VERDE_PADRAO;
     uint8_t corDestaqueVerde6 = COR_TFT_DESTAQUE_VERDE_PADRAO;
     bool coresInvertidasTft = TFT_CORES_INVERTIDAS;
+    ConfiguracaoAmplificadorTpa2016d2 amplificador;
 };
 
 ConfiguracoesUsuario carregarConfiguracoesUsuario();

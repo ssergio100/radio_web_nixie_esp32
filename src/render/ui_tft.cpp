@@ -16,19 +16,6 @@ constexpr int ALTURA_RODAPE = TFT_ALTURA - TOPO_RODAPE;
 constexpr int ALTURA_CONTEUDO = TOPO_RODAPE - ALTURA_CABECALHO;
 constexpr size_t MAXIMO_GLIFOS = 96;
 
-// Regioes exclusivas da tela FM. A fonte de frequencia declara 77 px de
-// linha, mas os glifos numericos visiveis cabem em 64 px. Essa altura preserva
-// a base arredondada dos digitos e deixa uma faixa independente para MHz.
-constexpr int FM_FREQUENCIA_X = 8;
-constexpr int FM_FREQUENCIA_Y = 27;
-constexpr int FM_FREQUENCIA_LARGURA = 213;
-constexpr int FM_FREQUENCIA_ALTURA = 64;
-constexpr int FM_MODO_Y = 94;
-constexpr int FM_MODO_ALTURA = 17;
-constexpr int FM_COLUNA_DIREITA_X = 240;
-constexpr int FM_COLUNA_DIREITA_LARGURA = 176;
-constexpr int FM_SINAL_Y = 88;
-constexpr int FM_SINAL_ALTURA = 17;
 constexpr int VOLUME_X = 105;
 constexpr int VOLUME_Y = 29;
 constexpr int VOLUME_LARGURA = 218;
@@ -111,8 +98,6 @@ MetricasUiTftPoc metricas;
 uint64_t somaDuracoesUs = 0;
 uint16_t linhaCampo[TFT_LARGURA];
 uint16_t faixaComposta[TFT_LARGURA * ALTURA_CABECALHO];
-uint32_t ultimaSequenciaBuscandoMedida = 0;
-uint32_t ultimaSequenciaResultadoMedida = 0;
 uint32_t ultimaSequenciaAlarmesMedida = 0;
 
 struct HistoricoLatencia {
@@ -121,8 +106,6 @@ struct HistoricoLatencia {
     size_t proxima = 0;
 };
 
-HistoricoLatencia historicoBuscando;
-HistoricoLatencia historicoResultado;
 HistoricoLatencia historicoAlarmes;
 
 struct GlifoPosicionado {
@@ -997,205 +980,6 @@ void desenharVolume(const EstadoUiTftPoc& estado) {
     desenharValorVolume(estado);
 }
 
-void desenharFrequenciaFm(const EstadoUiTftPoc& estado) {
-    char frequencia[16];
-    snprintf(
-        frequencia,
-        sizeof(frequencia),
-        "%u.%02u",
-        estado.frequenciaFm10kHz / 100,
-        estado.frequenciaFm10kHz % 100
-    );
-    desenharTexto(
-        frequencia,
-        FM_FREQUENCIA_X,
-        FM_FREQUENCIA_Y,
-        FM_FREQUENCIA_LARGURA,
-        FM_FREQUENCIA_ALTURA,
-        FONTE_AA_FREQUENCIA,
-        paletaAtual.destaque,
-        paletaAtual.fundo,
-        true
-    );
-}
-
-void desenharModoFm(const EstadoUiTftPoc& estado) {
-    char modo[32];
-    snprintf(
-        modo,
-        sizeof(modo),
-        "MHz · %s",
-        estado.fmBuscando
-            ? "Buscando"
-            : (estado.pilotoEstereoFmValido && estado.pilotoEstereoFm
-                ? "Estéreo"
-                : "Mono")
-    );
-    desenharTexto(
-        modo,
-        FM_FREQUENCIA_X,
-        FM_MODO_Y,
-        FM_FREQUENCIA_LARGURA,
-        FM_MODO_ALTURA,
-        FONTE_AA_PEQUENA,
-        paletaAtual.secundaria,
-        paletaAtual.fundo,
-        true
-    );
-}
-
-void desenharNomeEstacaoFm(const EstadoUiTftPoc& estado) {
-    textoAuto(
-        estado.psFmValido ? estado.psFm : "Sem RDS",
-        FM_COLUNA_DIREITA_X,
-        29,
-        FM_COLUNA_DIREITA_LARGURA,
-        27,
-        paletaAtual.primaria,
-        paletaAtual.fundo,
-        true
-    );
-}
-
-void desenharRadioTextoFm(const EstadoUiTftPoc& estado) {
-    desenharTexto(
-        estado.radioTextoFmValido ? estado.radioTextoFm : estado.estadoFm,
-        FM_COLUNA_DIREITA_X,
-        59,
-        FM_COLUNA_DIREITA_LARGURA,
-        18,
-        FONTE_AA_PEQUENA,
-        paletaAtual.secundaria,
-        paletaAtual.fundo
-    );
-}
-
-void desenharSinalFm(const EstadoUiTftPoc& estado) {
-    char sinal[40];
-    if (estado.sinalFmValido) {
-        snprintf(
-            sinal,
-            sizeof(sinal),
-            "Sinal %d.%d dBµV",
-            estado.sinalFmDecimosDbuv / 10,
-            abs(estado.sinalFmDecimosDbuv % 10)
-        );
-    } else {
-        strlcpy(sinal, "Sinal -", sizeof(sinal));
-    }
-    desenharTexto(
-        sinal,
-        FM_COLUNA_DIREITA_X,
-        FM_SINAL_Y,
-        FM_COLUNA_DIREITA_LARGURA,
-        FM_SINAL_ALTURA,
-        FONTE_AA_PEQUENA,
-        paletaAtual.primaria,
-        paletaAtual.fundo
-    );
-}
-
-void desenharConteudoRadioFm(const EstadoUiTftPoc& estado) {
-    desenharFrequenciaFm(estado);
-    desenharModoFm(estado);
-    tft.drawFastVLine(228, 30, 80, paletaAtual.atenuada);
-    desenharNomeEstacaoFm(estado);
-    desenharRadioTextoFm(estado);
-    desenharSinalFm(estado);
-}
-
-void desenharRadioFm(const EstadoUiTftPoc& estado) {
-    desenharCabecalho(
-        estado.titulo,
-        estado.pilotoEstereoFmValido && estado.pilotoEstereoFm
-            ? "Estéreo"
-            : "Mono"
-    );
-    desenharConteudoRadioFm(estado);
-    desenharRodape("A: vol · clique menu", "B: girar · buscar");
-    if (estado.volumeSobreposto) {
-        desenharVolume(estado);
-    }
-}
-
-uint32_t atualizarRadioFmParcial(
-    const EstadoUiTftPoc& estado,
-    const EstadoUiTftPoc& anterior
-) {
-    if (estado.volumeSobreposto != anterior.volumeSobreposto) {
-        if (estado.volumeSobreposto) {
-            desenharVolume(estado);
-            return 1;
-        }
-        tft.fillRect(
-            VOLUME_X,
-            VOLUME_Y,
-            VOLUME_LARGURA,
-            VOLUME_ALTURA,
-            paletaAtual.fundo
-        );
-        desenharConteudoRadioFm(estado);
-        return 6;
-    }
-    if (estado.volumeSobreposto) {
-        if (estado.volume != anterior.volume) {
-            desenharValorVolume(estado);
-            return 1;
-        }
-        return 0;
-    }
-
-    uint32_t campos = 0;
-    if (
-        strcmp(estado.titulo, anterior.titulo) != 0 ||
-        estado.pilotoEstereoFm != anterior.pilotoEstereoFm ||
-        estado.pilotoEstereoFmValido != anterior.pilotoEstereoFmValido
-    ) {
-        desenharCabecalho(
-            estado.titulo,
-            estado.pilotoEstereoFmValido && estado.pilotoEstereoFm
-                ? "Estéreo"
-                : "Mono"
-        );
-        ++campos;
-    }
-    if (estado.frequenciaFm10kHz != anterior.frequenciaFm10kHz) {
-        desenharFrequenciaFm(estado);
-        ++campos;
-    }
-    if (
-        estado.fmBuscando != anterior.fmBuscando ||
-        estado.pilotoEstereoFm != anterior.pilotoEstereoFm ||
-        estado.pilotoEstereoFmValido != anterior.pilotoEstereoFmValido
-    ) {
-        desenharModoFm(estado);
-        ++campos;
-    }
-    if (
-        estado.psFmValido != anterior.psFmValido ||
-        strcmp(estado.psFm, anterior.psFm) != 0
-    ) {
-        desenharNomeEstacaoFm(estado);
-        ++campos;
-    }
-    if (
-        estado.radioTextoFmValido != anterior.radioTextoFmValido ||
-        strcmp(estado.radioTextoFm, anterior.radioTextoFm) != 0 ||
-        strcmp(estado.estadoFm, anterior.estadoFm) != 0
-    ) {
-        desenharRadioTextoFm(estado);
-        ++campos;
-    }
-    if (
-        estado.sinalFmValido != anterior.sinalFmValido ||
-        estado.sinalFmDecimosDbuv != anterior.sinalFmDecimosDbuv
-    ) {
-        desenharSinalFm(estado);
-        ++campos;
-    }
-    return campos;
-}
-
 void desenharCabecalhoRadioWeb(const EstadoUiTftPoc& estado) {
     char indicador[32];
     if (estado.wifiConectado) {
@@ -1990,6 +1774,7 @@ bool ehMenuHorizontal(const EstadoUiTftPoc& estado) {
     return
         strcmp(estado.titulo, "Menu principal") == 0 ||
         strcmp(estado.titulo, "Configurações") == 0 ||
+        strcmp(estado.titulo, "Áudio") == 0 ||
         strcmp(estado.titulo, "Relógio") == 0;
 }
 
@@ -2381,9 +2166,6 @@ void desenharEstado(const EstadoUiTftPoc& estado) {
         case TelaUiTftPoc::RADIO_WEB:
             desenharRadioWeb(estado);
             break;
-        case TelaUiTftPoc::RADIO_FM:
-            desenharRadioFm(estado);
-            break;
         case TelaUiTftPoc::RELOGIO:
             desenharRelogio(estado);
             break;
@@ -2533,10 +2315,6 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         possuiEstadoAnterior &&
         !acordando &&
         !coresMudaram;
-    const bool atualizacaoParcialFm =
-        podeAtualizarParcial &&
-        estado.tela == TelaUiTftPoc::RADIO_FM &&
-        estadoAnterior.tela == TelaUiTftPoc::RADIO_FM;
     const bool atualizacaoParcialWeb =
         podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::RADIO_WEB &&
@@ -2614,8 +2392,6 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
             desenharEstado(estado);
             camposRedesenhados = 1;
         }
-    } else if (atualizacaoParcialFm) {
-        camposRedesenhados = atualizarRadioFmParcial(estado, estadoAnterior);
     } else if (atualizacaoParcialWeb) {
         camposRedesenhados = atualizarRadioWebParcial(estado, estadoAnterior);
     } else if (atualizacaoParcialRelogio) {
@@ -2657,44 +2433,6 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
             ? 0
             : millis() - estado.momentoAlteracaoMs;
 
-    if (
-        estado.tela == TelaUiTftPoc::RADIO_FM &&
-        camposRedesenhados > 0 &&
-        estado.sequenciaEventoEncoderFm != 0
-    ) {
-        if (
-            estado.fmBuscando &&
-            estado.sequenciaEventoEncoderFm !=
-                ultimaSequenciaBuscandoMedida
-        ) {
-            ultimaSequenciaBuscandoMedida =
-                estado.sequenciaEventoEncoderFm;
-            registrarAmostraLatencia(
-                historicoBuscando,
-                fimUs - estado.momentoEventoEncoderFmUs,
-                metricas.latenciaBuscandoUltimaUs,
-                metricas.latenciaBuscandoMaximaUs,
-                metricas.latenciaBuscandoP95Us,
-                metricas.amostrasLatenciaBuscando
-            );
-        }
-        if (
-            estado.fmBuscaConcluida &&
-            estado.sequenciaEventoEncoderFm !=
-                ultimaSequenciaResultadoMedida
-        ) {
-            ultimaSequenciaResultadoMedida =
-                estado.sequenciaEventoEncoderFm;
-            registrarAmostraLatencia(
-                historicoResultado,
-                fimUs - estado.momentoEventoEncoderFmUs,
-                metricas.latenciaResultadoUltimaUs,
-                metricas.latenciaResultadoMaximaUs,
-                metricas.latenciaResultadoP95Us,
-                metricas.amostrasLatenciaResultado
-            );
-        }
-    }
     if (
         estado.tela == TelaUiTftPoc::CONFIGURACAO_ALARMES &&
         camposRedesenhados > 0 &&

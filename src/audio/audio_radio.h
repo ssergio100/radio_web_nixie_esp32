@@ -31,7 +31,6 @@ struct StatusAudio {
     bool arquivoAlarmeDisponivel = false;
     bool somPadraoAlarme = false;
     bool radioAlarme = false;
-    bool radioFmAlarme = false;
 
     char radio[64] = "";
     char titulo[128] = "";
@@ -66,8 +65,8 @@ bool garantirSomPadraoAlarme();
 
 bool pararAudio();
 
-// Bloqueia até destruir o decoder, remover o canal I2S e manter BCK/LRCK/DIN
-// em nível baixo. Retorna false se a confirmação não chegar no prazo.
+// Bloqueia até destruir o decoder, remover o canal I2S e deixar as linhas em
+// nível baixo. Retorna false se a confirmação não chegar no prazo.
 bool suspenderAudio();
 
 // Recria decoder e I2S, reativa a tarefa dedicada e restaura o volume.
@@ -76,10 +75,7 @@ bool retomarAudio(int volume, bool paraPlayer = false);
 void alterarVolumeAudio(int volume);
 void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb);
 
-bool decoderDacEstaAtivo();
-
-// Publica na telemetria um alarme reproduzido diretamente pelo TEF6686.
-void definirAlarmeFmAtivo(bool ativo);
+bool pcm5102aEstaAtivo();
 
 StatusAudio obterStatusAudio();
 

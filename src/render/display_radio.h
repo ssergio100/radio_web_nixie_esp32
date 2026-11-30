@@ -44,30 +44,6 @@ void mostrarSelecaoRadio(
     uint8_t estrelas
 );
 
-struct DadosDisplayRadioFm {
-    uint16_t frequencia10kHz = 0;
-    const char* nomeEstacao = "";
-    const char* radioTexto = "";
-    const char* estado = "";
-    bool nomeEstacaoValido = false;
-    bool radioTextoValido = false;
-    bool buscando = false;
-    bool buscaConcluida = false;
-    bool qualidadeValida = false;
-    int16_t nivelDecimosDbuv = 0;
-    bool larguraBandaValida = false;
-    uint16_t larguraBandaDecimosKHz = 0;
-    bool pilotoEstereo = false;
-    bool pilotoEstereoValido = false;
-    bool detalhesTecnicos = false;
-    uint32_t sequenciaEventoEncoder = 0;
-    uint32_t momentoEventoEncoderUs = 0;
-};
-
-// Atualiza o modelo da tela FM. A implementação do display não acessa o
-// driver TEF6686; recebe apenas dados já tratados pelo coordenador principal.
-void mostrarRadioFm(const DadosDisplayRadioFm& dados);
-
 void mostrarVolume(int volume);
 
 enum class VistaConfiguracaoAlarmes : uint8_t {
@@ -83,6 +59,7 @@ enum class VistaConfiguracaoAlarmes : uint8_t {
 };
 
 constexpr size_t MAXIMO_ITENS_ALARMES_VISIVEIS = 4;
+constexpr size_t MAXIMO_ITENS_CONFIGURACOES = 9;
 
 struct ItemListaAlarmesDisplay {
     char titulo[36] = {};
@@ -128,7 +105,7 @@ struct DadosDisplayConfiguracoes {
     VistaConfiguracoes vista = VistaConfiguracoes::LISTA;
     char titulo[24] = {};
     char indicadorTopoDireito[32] = {};
-    ItemListaAlarmesDisplay itens[MAXIMO_ITENS_ALARMES_VISIVEIS];
+    ItemListaAlarmesDisplay itens[MAXIMO_ITENS_CONFIGURACOES];
     uint8_t quantidadeItens = 0;
     uint8_t itemSelecionado = 0;
     char rotulo[28] = {};
@@ -176,7 +153,6 @@ enum class TelaUiTftPoc : uint8_t {
     MENSAGEM,
     CONFIGURACAO_WIFI,
     RADIO_WEB,
-    RADIO_FM,
     RELOGIO,
     ALARME,
     CONFIGURACAO_ALARMES,
@@ -235,23 +211,6 @@ struct EstadoUiTftPoc {
     bool erroPersistenciaAlarme = false;
     uint32_t sequenciaEventoEncoderAlarme = 0;
     uint32_t momentoEventoEncoderAlarmeUs = 0;
-    char psFm[25] = {};
-    char radioTextoFm[193] = {};
-    char estadoFm[64] = {};
-    uint16_t frequenciaFm10kHz = 0;
-    int16_t sinalFmDecimosDbuv = 0;
-    uint16_t larguraBandaFmDecimosKHz = 0;
-    bool sinalFmValido = false;
-    bool larguraBandaFmValida = false;
-    bool pilotoEstereoFm = false;
-    bool pilotoEstereoFmValido = false;
-    bool detalhesTecnicosFm = false;
-    bool psFmValido = false;
-    bool radioTextoFmValido = false;
-    bool fmBuscando = false;
-    bool fmBuscaConcluida = false;
-    uint32_t sequenciaEventoEncoderFm = 0;
-    uint32_t momentoEventoEncoderFmUs = 0;
     uint32_t bitrate = 0;
     uint32_t bufferBytes = 0;
     uint32_t bufferTotalBytes = 0;
@@ -285,7 +244,7 @@ struct EstadoUiTftPoc {
     bool tftLigado = true;
     bool coresInvertidas = TFT_CORES_INVERTIDAS;
     bool configuracoesEmLista = true;
-    ItemAlarmesUiTft itensConfiguracoes[MAXIMO_ITENS_ALARMES_UI_TFT];
+    ItemAlarmesUiTft itensConfiguracoes[MAXIMO_ITENS_CONFIGURACOES];
     uint8_t quantidadeItensConfiguracoes = 0;
     uint8_t itemConfiguracaoSelecionado = 0;
     char rotuloConfiguracao[28] = {};
@@ -301,14 +260,6 @@ struct MetricasUiTftPoc {
     uint32_t duracaoMaximaUs = 0;
     uint32_t duracaoMediaUs = 0;
     uint32_t latenciaUltimaMs = 0;
-    uint32_t latenciaBuscandoUltimaUs = 0;
-    uint32_t latenciaBuscandoMaximaUs = 0;
-    uint32_t latenciaBuscandoP95Us = 0;
-    uint32_t amostrasLatenciaBuscando = 0;
-    uint32_t latenciaResultadoUltimaUs = 0;
-    uint32_t latenciaResultadoMaximaUs = 0;
-    uint32_t latenciaResultadoP95Us = 0;
-    uint32_t amostrasLatenciaResultado = 0;
     uint32_t latenciaAlarmesUltimaUs = 0;
     uint32_t latenciaAlarmesMaximaUs = 0;
     uint32_t latenciaAlarmesP95Us = 0;

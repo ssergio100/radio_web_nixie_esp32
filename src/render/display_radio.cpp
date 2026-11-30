@@ -28,9 +28,6 @@ namespace {
     bool horarioTopoWebDisponivel = false;
     struct tm ultimaDataHoraTopoWeb = {};
     unsigned long momentoUltimaConsultaTopoWebMs = 0;
-    bool horarioTopoFmDisponivel = false;
-    struct tm ultimaDataHoraTopoFm = {};
-    unsigned long momentoUltimaConsultaTopoFmMs = 0;
     uint8_t corBaseVerde6Atual = COR_TFT_BASE_VERDE_PADRAO;
     uint8_t corDestaqueVerde6Atual = COR_TFT_DESTAQUE_VERDE_PADRAO;
     uint8_t brilhoTftPercentualAtual = BRILHO_TFT_PADRAO_PERCENTUAL;
@@ -94,7 +91,6 @@ namespace {
         MENSAGEM,
         CONFIGURACAO_WIFI,
         RADIO,
-        RADIO_FM,
         RELOGIO,
         ALARME,
         CONFIGURACAO_ALARMES,
@@ -128,24 +124,6 @@ namespace {
     int quantidadeRadiosAtual = 0;
     uint8_t estrelasRadioWebTftAtual = 0;
 
-    uint16_t frequenciaRadioFm10kHz = 0;
-    int16_t nivelRadioFmDecimosDbuv = 0;
-    bool qualidadeRadioFmValida = false;
-    uint16_t larguraBandaRadioFmDecimosKHz = 0;
-    bool larguraBandaRadioFmValida = false;
-    bool pilotoEstereoRadioFm = false;
-    bool pilotoEstereoRadioFmValido = false;
-    bool detalhesTecnicosRadioFm = false;
-    String nomeEstacaoRadioFm;
-    char radioTextoRadioFm[193] = {};
-    String estadoRadioFm;
-    bool nomeEstacaoRadioFmValido = false;
-    bool radioTextoRadioFmValido = false;
-    bool radioFmBuscando = false;
-    bool buscaRadioFmConcluida = false;
-    uint32_t sequenciaEventoEncoderFm = 0;
-    uint32_t momentoEventoEncoderFmUs = 0;
-
     bool exibindoVolumeNaBarraInferior = false;
     int volumeBarraInferior = VOLUME_PADRAO;
     unsigned long momentoUltimaAtualizacaoDadosWebMs = 0;
@@ -178,33 +156,6 @@ namespace {
 
     void copiarTextoTft(char* destino, size_t tamanho, const char* origem) {
         strlcpy(destino, origem != nullptr ? origem : "", tamanho);
-    }
-
-    bool atualizarHorarioTopoFm() {
-        unsigned long agoraMs = millis();
-        if (
-            agoraMs - momentoUltimaConsultaTopoFmMs < 500 &&
-            momentoUltimaConsultaTopoFmMs != 0
-        ) {
-            return false;
-        }
-
-        momentoUltimaConsultaTopoFmMs = agoraMs;
-        struct tm dataHora = {};
-        bool disponivelAgora = obterDataHoraLocal(dataHora);
-        bool mudou =
-            disponivelAgora != horarioTopoFmDisponivel;
-
-        if (disponivelAgora) {
-            mudou =
-                mudou ||
-                dataHora.tm_hour != ultimaDataHoraTopoFm.tm_hour ||
-                dataHora.tm_min != ultimaDataHoraTopoFm.tm_min;
-            ultimaDataHoraTopoFm = dataHora;
-        }
-
-        horarioTopoFmDisponivel = disponivelAgora;
-        return mudou;
     }
 
     bool atualizarHorarioTopoWeb() {
@@ -362,61 +313,6 @@ namespace {
                 }
                 estado.wifiConectado = wifiTftConectado;
                 estado.wifiRssi = wifiTftRssi;
-                break;
-
-            case TelaDisplay::RADIO_FM:
-                estado.tela = TelaUiTftPoc::RADIO_FM;
-                copiarTextoTft(
-                    estado.titulo,
-                    sizeof(estado.titulo),
-                    "Rádio FM"
-                );
-                {
-                    int volumeLimitado = constrain(
-                        volumeBarraInferior,
-                        VOLUME_MINIMO,
-                        VOLUME_MAXIMO
-                    );
-                    int volumePercentual =
-                        (volumeLimitado * 100 + VOLUME_MAXIMO / 2) /
-                        VOLUME_MAXIMO;
-
-                    if (horarioTopoFmDisponivel) {
-                        snprintf(
-                            estado.indicadorTopoDireito,
-                            sizeof(estado.indicadorTopoDireito),
-                            "FM · %d%% · %02d:%02d",
-                            volumePercentual,
-                            ultimaDataHoraTopoFm.tm_hour,
-                            ultimaDataHoraTopoFm.tm_min
-                        );
-                    } else {
-                        snprintf(
-                            estado.indicadorTopoDireito,
-                            sizeof(estado.indicadorTopoDireito),
-                            "FM · %d%% · --:--",
-                            volumePercentual
-                        );
-                    }
-                }
-                estado.frequenciaFm10kHz = frequenciaRadioFm10kHz;
-                estado.sinalFmDecimosDbuv = nivelRadioFmDecimosDbuv;
-                estado.sinalFmValido = qualidadeRadioFmValida;
-                estado.larguraBandaFmDecimosKHz =
-                    larguraBandaRadioFmDecimosKHz;
-                estado.larguraBandaFmValida = larguraBandaRadioFmValida;
-                estado.pilotoEstereoFm = pilotoEstereoRadioFm;
-                estado.pilotoEstereoFmValido = pilotoEstereoRadioFmValido;
-                estado.detalhesTecnicosFm = detalhesTecnicosRadioFm;
-                estado.psFmValido = nomeEstacaoRadioFmValido;
-                estado.radioTextoFmValido = radioTextoRadioFmValido;
-                estado.fmBuscando = radioFmBuscando;
-                estado.fmBuscaConcluida = buscaRadioFmConcluida;
-                estado.sequenciaEventoEncoderFm = sequenciaEventoEncoderFm;
-                estado.momentoEventoEncoderFmUs = momentoEventoEncoderFmUs;
-                copiarTextoTft(estado.psFm, sizeof(estado.psFm), nomeEstacaoRadioFm);
-                copiarTextoTft(estado.radioTextoFm, sizeof(estado.radioTextoFm), radioTextoRadioFm);
-                copiarTextoTft(estado.estadoFm, sizeof(estado.estadoFm), estadoRadioFm);
                 break;
 
             case TelaDisplay::RELOGIO:
@@ -606,7 +502,7 @@ namespace {
                     VistaConfiguracoes::LISTA;
                 estado.quantidadeItensConfiguracoes = min(
                     dadosConfiguracoesAtual.quantidadeItens,
-                    static_cast<uint8_t>(MAXIMO_ITENS_ALARMES_UI_TFT)
+                    static_cast<uint8_t>(MAXIMO_ITENS_CONFIGURACOES)
                 );
                 estado.itemConfiguracaoSelecionado = min(
                     dadosConfiguracoesAtual.itemSelecionado,
@@ -959,41 +855,6 @@ void mostrarSelecaoRadio(
     );
 }
 
-void mostrarRadioFm(const DadosDisplayRadioFm& dados) {
-    BloqueioDisplay bloqueio;
-
-    if (!bloqueio.foiAdquirido() || !disponivel) {
-        return;
-    }
-
-    frequenciaRadioFm10kHz = dados.frequencia10kHz;
-    nomeEstacaoRadioFm = dados.nomeEstacaoValido
-        ? dados.nomeEstacao
-        : "";
-    strlcpy(
-        radioTextoRadioFm,
-        dados.radioTextoValido ? dados.radioTexto : "",
-        sizeof(radioTextoRadioFm)
-    );
-    estadoRadioFm = dados.estado;
-    nomeEstacaoRadioFmValido = dados.nomeEstacaoValido;
-    radioTextoRadioFmValido = dados.radioTextoValido;
-    radioFmBuscando = dados.buscando;
-    buscaRadioFmConcluida = dados.buscaConcluida;
-    qualidadeRadioFmValida = dados.qualidadeValida;
-    nivelRadioFmDecimosDbuv = dados.nivelDecimosDbuv;
-    larguraBandaRadioFmValida = dados.larguraBandaValida;
-    larguraBandaRadioFmDecimosKHz = dados.larguraBandaDecimosKHz;
-    pilotoEstereoRadioFm = dados.pilotoEstereo;
-    pilotoEstereoRadioFmValido = dados.pilotoEstereoValido;
-    detalhesTecnicosRadioFm = dados.detalhesTecnicos;
-    sequenciaEventoEncoderFm = dados.sequenciaEventoEncoder;
-    momentoEventoEncoderFmUs = dados.momentoEventoEncoderUs;
-    telaAtual = TelaDisplay::RADIO_FM;
-    exibindoVolumeNaBarraInferior = false;
-    solicitarApresentacao();
-}
-
 void mostrarVolume(
     int volume
 ) {
@@ -1009,8 +870,7 @@ void mostrarVolume(
 
     volumeBarraInferior = volume;
     const bool mostrarSobreposicao =
-        telaAtual == TelaDisplay::RADIO ||
-        telaAtual == TelaDisplay::RADIO_FM;
+        telaAtual == TelaDisplay::RADIO;
     exibindoVolumeNaBarraInferior = mostrarSobreposicao;
 
     if (mostrarSobreposicao) {
@@ -1265,10 +1125,6 @@ void processarDisplay() {
                 marcarModeloTftAlterado();
             }
             atualizarDadosRadioWeb(forcarAtualizacao);
-        } else if (telaAtual == TelaDisplay::RADIO_FM) {
-            if (atualizarHorarioTopoFm()) {
-                marcarModeloTftAlterado();
-            }
         }
 
 #if RADIO_UI_TFT_POC

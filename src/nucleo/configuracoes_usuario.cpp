@@ -53,6 +53,20 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
         "tft_inv",
         TFT_CORES_INVERTIDAS
     );
+    if (
+        preferencias.getBytesLength("amp") ==
+        sizeof(configuracoes.amplificador)
+    ) {
+        preferencias.getBytes(
+            "amp",
+            &configuracoes.amplificador,
+            sizeof(configuracoes.amplificador)
+        );
+        configuracoes.amplificador =
+            normalizarConfiguracaoAmplificadorTpa2016d2(
+                configuracoes.amplificador
+            );
+    }
     preferencias.end();
     return configuracoes;
 }
@@ -89,6 +103,15 @@ bool salvarConfiguracoesUsuario(
         "tft_inv",
         configuracoes.coresInvertidasTft
     ) == sizeof(uint8_t) && ok;
+    const ConfiguracaoAmplificadorTpa2016d2 amplificador =
+        normalizarConfiguracaoAmplificadorTpa2016d2(
+            configuracoes.amplificador
+        );
+    ok = preferencias.putBytes(
+        "amp",
+        &amplificador,
+        sizeof(amplificador)
+    ) == sizeof(amplificador) && ok;
     preferencias.end();
     return ok;
 }

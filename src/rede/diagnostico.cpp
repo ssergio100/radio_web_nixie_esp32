@@ -109,9 +109,7 @@ namespace {
         const char* origemSom = "inativo";
 
         if (audio.alarmeAtivo) {
-            if (audio.radioFmAlarme) {
-                origemSom = "radio FM";
-            } else if (audio.radioAlarme) {
+            if (audio.radioAlarme) {
                 origemSom = "radio web";
             } else {
                 origemSom = "padrao";
@@ -164,19 +162,6 @@ namespace {
             static_cast<unsigned long>(tft.latenciaUltimaMs),
             static_cast<long>(tft.variacaoHeapBytes),
             static_cast<long>(tft.variacaoPsramBytes)
-        );
-
-        Serial.printf(
-            "TFT FM encoder->BUSCANDO ultimo/max/p95: %lu/%lu/%lu us (%lu amostras) | "
-            "encoder->resultado ultimo/max/p95: %lu/%lu/%lu us (%lu amostras)\n",
-            static_cast<unsigned long>(tft.latenciaBuscandoUltimaUs),
-            static_cast<unsigned long>(tft.latenciaBuscandoMaximaUs),
-            static_cast<unsigned long>(tft.latenciaBuscandoP95Us),
-            static_cast<unsigned long>(tft.amostrasLatenciaBuscando),
-            static_cast<unsigned long>(tft.latenciaResultadoUltimaUs),
-            static_cast<unsigned long>(tft.latenciaResultadoMaximaUs),
-            static_cast<unsigned long>(tft.latenciaResultadoP95Us),
-            static_cast<unsigned long>(tft.amostrasLatenciaResultado)
         );
 
         Serial.printf(
@@ -253,8 +238,6 @@ namespace {
             statusAudio.somPadraoAlarme;
         documento["radioAlarme"] =
             statusAudio.radioAlarme;
-        documento["radioFmAlarme"] =
-            statusAudio.radioFmAlarme;
     }
 
     void adicionarStatusAlarmes(JsonDocument& documento) {
