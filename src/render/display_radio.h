@@ -59,7 +59,7 @@ enum class VistaConfiguracaoAlarmes : uint8_t {
 };
 
 constexpr size_t MAXIMO_ITENS_ALARMES_VISIVEIS = 4;
-constexpr size_t MAXIMO_ITENS_CONFIGURACOES = 9;
+constexpr size_t MAXIMO_ITENS_CONFIGURACOES = 10;
 
 struct ItemListaAlarmesDisplay {
     char titulo[36] = {};

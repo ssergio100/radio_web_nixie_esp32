@@ -277,6 +277,11 @@ constexpr int VOLUME_MINIMO = 0;
 constexpr int VOLUME_MAXIMO = 21;
 constexpr int VOLUME_PADRAO = 10;
 
+// Atenuação digital aplicada à saída do PCM5102A. O controle de volume
+// continua atuando abaixo desse teto. A faixa abaixo é usada pelo editor.
+constexpr int8_t ATENUACAO_DIGITAL_PCM5102A_DB = -6;
+constexpr int8_t ATENUACAO_DIGITAL_PCM5102A_MINIMA_DB = -60;
+
 // WAV de 1 s garantido na FFat na inicialização e usado como fallback dos
 // alarmes. Fica em configuracao.h porque é compartilhado por alarmes e áudio.
 constexpr const char* CAMINHO_SOM_PADRAO_ALARME =

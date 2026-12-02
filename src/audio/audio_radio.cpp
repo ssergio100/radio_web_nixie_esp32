@@ -86,17 +86,24 @@ std::atomic<bool> ultimaInicializacaoBemSucedida{false};
 std::atomic<uint8_t> volumeDesejado{VOLUME_PADRAO};
 std::atomic<bool> ajusteVolumePendente{false};
 std::atomic<uint8_t> atenuacaoRadioWebDb{0};
+std::atomic<int8_t> atenuacaoPcm5102aDb{
+    ATENUACAO_DIGITAL_PCM5102A_DB
+};
 
 float curvaVolumeRadioWeb(float proporcao) {
     if (proporcao < 0.0f) proporcao = 0.0f;
     if (proporcao > 1.0f) proporcao = 1.0f;
 
     // Mesma curva padrão da versão instalada da ESP32-audioI2S, apenas com
-    // o deslocamento adicional escolhido para a fonte Rádio Web.
+    // o deslocamento adicional escolhido para a fonte Rádio Web e a atenuação
+    // digital configurável do PCM5102A.
     float volumeDb =
         -112.0f * proporcao * proporcao * proporcao +
         172.0f * proporcao * proporcao -
-        60.0f -
+        60.0f +
+        static_cast<float>(atenuacaoPcm5102aDb.load(
+            std::memory_order_acquire
+        )) -
         static_cast<float>(atenuacaoRadioWebDb.load(
             std::memory_order_acquire
         ));
@@ -1599,6 +1606,23 @@ void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb) {
 
     // A tarefa proprietária do objeto Audio reaplica o volume atual usando a
     // nova atenuação; nenhuma chamada ao decoder parte da interface.
+    if (tarefaAudioHandle != nullptr) {
+        ajusteVolumePendente.store(true, std::memory_order_release);
+        xTaskNotifyGive(tarefaAudioHandle);
+    }
+}
+
+void configurarAtenuacaoPcm5102a(int8_t atenuacaoDb) {
+    atenuacaoPcm5102aDb.store(
+        static_cast<int8_t>(constrain(
+            static_cast<int>(atenuacaoDb),
+            static_cast<int>(ATENUACAO_DIGITAL_PCM5102A_MINIMA_DB),
+            0
+        )),
+        std::memory_order_release
+    );
+
+    // Reaplica o volume atual com a nova atenuação na tarefa do decoder.
     if (tarefaAudioHandle != nullptr) {
         ajusteVolumePendente.store(true, std::memory_order_release);
         xTaskNotifyGive(tarefaAudioHandle);

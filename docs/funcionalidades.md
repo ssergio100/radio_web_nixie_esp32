@@ -27,6 +27,7 @@ MENU PRINCIPAL (encoder A)
      |- Inversão de cores
      `- Áudio
          |- Ganho fixo
+         |- Atenuação PCM
          |- Limitador
          |- Compressão
          |- Ganho máximo
@@ -72,3 +73,8 @@ estado corrente. O primeiro clique curto acorda a tela e é consumido.
 As configurações do TPA2016D2 são persistidas na NVS e imediatamente aplicadas
 sem alterar o estado de repouso do amplificador. O editor respeita as faixas dos
 registradores do CI; restaurar padrão recupera os valores usados pelo projeto.
+
+A atenuação digital do PCM5102A também é ajustável no menu Áudio, de 0 a −60 dB,
+e persistida na NVS. O valor padrão fica em `ATENUACAO_DIGITAL_PCM5102A_DB`, em
+`src/nucleo/configuracao.h`; o controle de volume continua atuando abaixo desse
+teto.

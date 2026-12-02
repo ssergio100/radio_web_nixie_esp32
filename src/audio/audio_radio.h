@@ -74,6 +74,7 @@ bool retomarAudio(int volume, bool paraPlayer = false);
 
 void alterarVolumeAudio(int volume);
 void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb);
+void configurarAtenuacaoPcm5102a(int8_t atenuacaoDb);
 
 bool pcm5102aEstaAtivo();
 

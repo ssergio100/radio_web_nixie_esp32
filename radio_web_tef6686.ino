@@ -78,6 +78,7 @@ enum class CampoConfiguracaoChime : uint8_t {
 
 enum class CampoConfiguracaoAudio : uint8_t {
     GANHO_FIXO,
+    ATENUACAO_PCM,
     LIMITADOR,
     COMPRESSAO,
     GANHO_MAXIMO,
@@ -150,6 +151,7 @@ uint8_t indiceAudioSelecionado = 0;
 CampoConfiguracaoAudio campoAudioEmEdicao =
     CampoConfiguracaoAudio::GANHO_FIXO;
 ConfiguracaoAmplificadorTpa2016d2 configuracaoAudioEmAjuste;
+int8_t atenuacaoPcm5102aEmAjuste = ATENUACAO_DIGITAL_PCM5102A_DB;
 unsigned long momentoUltimaAtividadeTftMs = 0;
 bool tftEmRepouso = false;
 
@@ -286,6 +288,9 @@ void setup() {
 
     configuracoesUsuario = carregarConfiguracoesUsuario();
     configurarAtenuacaoRadioWeb(0);
+    configurarAtenuacaoPcm5102a(
+        configuracoesUsuario.atenuacaoPcm5102aDb
+    );
     configurarAtenuacaoDfPlayer(0);
     configurarBrilhoTft(configuracoesUsuario.brilhoTftPercentual);
     configurarCoresInterfaceTft(
@@ -1913,6 +1918,7 @@ namespace {
 
 constexpr CampoConfiguracaoAudio CAMPOS_AUDIO[] = {
     CampoConfiguracaoAudio::GANHO_FIXO,
+    CampoConfiguracaoAudio::ATENUACAO_PCM,
     CampoConfiguracaoAudio::LIMITADOR,
     CampoConfiguracaoAudio::COMPRESSAO,
     CampoConfiguracaoAudio::GANHO_MAXIMO,
@@ -1923,25 +1929,31 @@ constexpr CampoConfiguracaoAudio CAMPOS_AUDIO[] = {
     CampoConfiguracaoAudio::RESTAURAR_PADRAO
 };
 constexpr const char* TITULOS_AUDIO[] = {
-    "Ganho fixo", "Limitador", "Compressão", "Ganho máximo",
-    "Noise gate", "Ataque", "Liberação", "Retenção", "Restaurar padrão"
+    "Ganho fixo", "Atenuação PCM", "Limitador", "Compressão",
+    "Ganho máximo", "Noise gate", "Ataque", "Liberação", "Retenção",
+    "Restaurar padrão"
 };
 constexpr const char* SUBTITULOS_AUDIO[] = {
-    "Ganho normal", "Nível máximo de saída", "Razão do AGC",
-    "Teto de ganho do AGC", "Limiar de entrada", "Redução do ganho",
-    "Aumento do ganho", "Espera antes de liberar", "Valores do projeto"
+    "Ganho normal", "Teto digital do DAC", "Nível máximo de saída",
+    "Razão do AGC", "Teto de ganho do AGC", "Limiar de entrada",
+    "Redução do ganho", "Aumento do ganho", "Espera antes de liberar",
+    "Valores do projeto"
 };
 constexpr uint8_t NOISE_GATE_MV[] = {1, 4, 10, 20};
 
 void formatarConfiguracaoAudio(
     CampoConfiguracaoAudio campo,
     const ConfiguracaoAmplificadorTpa2016d2& configuracao,
+    int8_t atenuacaoPcm5102aDb,
     char* destino,
     size_t tamanho
 ) {
     switch (campo) {
         case CampoConfiguracaoAudio::GANHO_FIXO:
             snprintf(destino, tamanho, "%+d dB", configuracao.ganhoFixoDb);
+            break;
+        case CampoConfiguracaoAudio::ATENUACAO_PCM:
+            snprintf(destino, tamanho, "%+d dB", atenuacaoPcm5102aDb);
             break;
         case CampoConfiguracaoAudio::LIMITADOR: {
             const int valor = configuracao.limitadorMeioDbv;
@@ -2026,6 +2038,14 @@ void ajustarConfiguracaoAudio(long deslocamento) {
                 30
             );
             break;
+        case CampoConfiguracaoAudio::ATENUACAO_PCM:
+            atenuacaoPcm5102aEmAjuste = static_cast<int8_t>(constrain(
+                static_cast<int>(atenuacaoPcm5102aEmAjuste) +
+                    deslocamento,
+                static_cast<int>(ATENUACAO_DIGITAL_PCM5102A_MINIMA_DB),
+                0
+            ));
+            break;
         case CampoConfiguracaoAudio::LIMITADOR:
             configuracaoAudioEmAjuste.limitadorMeioDbv = constrain(
                 configuracaoAudioEmAjuste.limitadorMeioDbv + deslocamento,
@@ -2087,16 +2107,30 @@ void ajustarConfiguracaoAudio(long deslocamento) {
 }
 
 void salvarConfiguracaoAudio(
-    const ConfiguracaoAmplificadorTpa2016d2& configuracao
+    const ConfiguracaoAmplificadorTpa2016d2& configuracao,
+    int8_t atenuacaoPcm5102aDb
 ) {
     const ConfiguracaoAmplificadorTpa2016d2 anterior =
         configuracoesUsuario.amplificador;
+    const int8_t atenuacaoAnterior =
+        configuracoesUsuario.atenuacaoPcm5102aDb;
     configuracoesUsuario.amplificador =
         normalizarConfiguracaoAmplificadorTpa2016d2(configuracao);
+    configuracoesUsuario.atenuacaoPcm5102aDb = static_cast<int8_t>(
+        constrain(
+            static_cast<int>(atenuacaoPcm5102aDb),
+            static_cast<int>(ATENUACAO_DIGITAL_PCM5102A_MINIMA_DB),
+            0
+        )
+    );
     if (!salvarPreferenciasInterface()) {
         configuracoesUsuario.amplificador = anterior;
+        configuracoesUsuario.atenuacaoPcm5102aDb = atenuacaoAnterior;
         return;
     }
+    configurarAtenuacaoPcm5102a(
+        configuracoesUsuario.atenuacaoPcm5102aDb
+    );
     if (!aplicarConfiguracaoAmplificadorTpa2016d2(
             configuracoesUsuario.amplificador
         )) {
@@ -2139,6 +2173,7 @@ void apresentarConfiguracaoAudio() {
             formatarConfiguracaoAudio(
                 CAMPOS_AUDIO[indice],
                 configuracoesUsuario.amplificador,
+                configuracoesUsuario.atenuacaoPcm5102aDb,
                 dados.itens[indice].valor,
                 sizeof(dados.itens[indice].valor)
             );
@@ -2150,6 +2185,7 @@ void apresentarConfiguracaoAudio() {
         formatarConfiguracaoAudio(
             campoAudioEmEdicao,
             configuracaoAudioEmAjuste,
+            atenuacaoPcm5102aEmAjuste,
             dados.valor,
             sizeof(dados.valor)
         );
@@ -2199,14 +2235,22 @@ void processarControlesAudio(const LeituraControles& leitura) {
     if (modoInterface == ModoInterface::LISTA_AUDIO) {
         campoAudioEmEdicao = CAMPOS_AUDIO[indiceAudioSelecionado];
         if (campoAudioEmEdicao == CampoConfiguracaoAudio::RESTAURAR_PADRAO) {
-            salvarConfiguracaoAudio(configuracaoPadraoAmplificadorTpa2016d2());
+            salvarConfiguracaoAudio(
+                configuracaoPadraoAmplificadorTpa2016d2(),
+                ATENUACAO_DIGITAL_PCM5102A_DB
+            );
             apresentarConfiguracaoAudio();
             return;
         }
         configuracaoAudioEmAjuste = configuracoesUsuario.amplificador;
+        atenuacaoPcm5102aEmAjuste =
+            configuracoesUsuario.atenuacaoPcm5102aDb;
         modoInterface = ModoInterface::CONFIGURAR_AUDIO;
     } else {
-        salvarConfiguracaoAudio(configuracaoAudioEmAjuste);
+        salvarConfiguracaoAudio(
+            configuracaoAudioEmAjuste,
+            atenuacaoPcm5102aEmAjuste
+        );
         modoInterface = ModoInterface::LISTA_AUDIO;
     }
     apresentarConfiguracaoAudio();

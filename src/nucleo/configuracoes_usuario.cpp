@@ -53,6 +53,14 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
         "tft_inv",
         TFT_CORES_INVERTIDAS
     );
+    configuracoes.atenuacaoPcm5102aDb = static_cast<int8_t>(constrain(
+        static_cast<int>(preferencias.getChar(
+            "pcm_att",
+            ATENUACAO_DIGITAL_PCM5102A_DB
+        )),
+        static_cast<int>(ATENUACAO_DIGITAL_PCM5102A_MINIMA_DB),
+        0
+    ));
     if (
         preferencias.getBytesLength("amp") ==
         sizeof(configuracoes.amplificador)
@@ -103,6 +111,14 @@ bool salvarConfiguracoesUsuario(
         "tft_inv",
         configuracoes.coresInvertidasTft
     ) == sizeof(uint8_t) && ok;
+    ok = preferencias.putChar(
+        "pcm_att",
+        static_cast<int8_t>(constrain(
+            static_cast<int>(configuracoes.atenuacaoPcm5102aDb),
+            static_cast<int>(ATENUACAO_DIGITAL_PCM5102A_MINIMA_DB),
+            0
+        ))
+    ) == sizeof(int8_t) && ok;
     const ConfiguracaoAmplificadorTpa2016d2 amplificador =
         normalizarConfiguracaoAmplificadorTpa2016d2(
             configuracoes.amplificador
