@@ -56,16 +56,24 @@ Alarmes podem usar uma estação Web, um arquivo do DFPlayer ou o som padrão.
 O chime usa exclusivamente o DFPlayer. Consulte
 [`docs/funcionalidades.md`](docs/funcionalidades.md) para o fluxo completo.
 
-## Compilação
+## Compilação e gravação
 
-O perfil reproduzível está em `sketch.yaml`. Com Arduino CLI instalado:
+O ambiente reproduzível está em `platformio.ini`; o alvo é a
+ESP32-S3-DevKitC-1 N16R8, com flash de 16 MB e PSRAM octal de 8 MB. A
+configuração de rede do ESP-IDF fica versionada em `sdkconfig.defaults` e a
+tabela de partições em `partitions.csv`.
+
+Depois de instalar o PlatformIO, um clone limpo não requer bibliotecas
+instaladas manualmente:
 
 ```sh
-./scripts/compilar.sh
+pio run
+pio run --target upload
 ```
 
-O script usa o perfil `esp32s3`, limpa o cache e grava os artefatos em
-`build/firmware/`.
+O primeiro comando também está disponível como `./scripts/compilar.sh`. Todas
+as versões da plataforma, do Arduino-ESP32 e das bibliotecas são fixadas em
+`platformio.ini` e baixadas automaticamente pelo PlatformIO.
 
 Documentação complementar:
 

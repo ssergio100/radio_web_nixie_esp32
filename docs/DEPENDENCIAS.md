@@ -1,10 +1,12 @@
 # Dependências
 
-As versões reproduzíveis ficam em `sketch.yaml`.
+As versões reproduzíveis ficam em `platformio.ini`. O PlatformIO baixa todas
+as dependências; nenhuma biblioteca instalada globalmente é usada pelo build.
 
 | Dependência | Uso |
 | --- | --- |
-| Arduino-ESP32 3.3.10 | Plataforma ESP32-S3 |
+| pioarduino 55.03.313 | PlatformIO para Arduino 3.x e ESP-IDF 5.5.6 |
+| Arduino-ESP32 3.3.13 | Framework Arduino sobre ESP-IDF 5.5.6 |
 | ESP32-audioI2S 3.4.7 | Streaming, decoder e saída I2S para o PCM5102A |
 | ArduinoJson 7.4.3 | Documentos de alarmes, estações e API |
 | WiFiManager 2.0.17 | Provisionamento de rede |
@@ -22,3 +24,14 @@ Para compilar:
 ```sh
 ./scripts/compilar.sh
 ```
+
+Para gravar pela porta detectada pelo PlatformIO:
+
+```sh
+pio run --target upload
+```
+
+O alvo `esp32-s3-devkitc1-n16r8`, a PSRAM octal, a flash de 16 MB, as
+partições e os parâmetros TCP ficam no próprio repositório. Para reconstruir
+em outro computador, basta instalar o PlatformIO, clonar o projeto e executar
+os comandos acima.

@@ -2,11 +2,15 @@
 
 set -eu
 
-ARDUINO_CLI_BIN="${ARDUINO_CLI_BIN:-arduino-cli}"
+if [ -n "${PLATFORMIO_BIN:-}" ]; then
+    :
+elif command -v pio >/dev/null 2>&1; then
+    PLATFORMIO_BIN=pio
+elif [ -x "${HOME}/.platformio/penv/bin/pio" ]; then
+    PLATFORMIO_BIN="${HOME}/.platformio/penv/bin/pio"
+else
+    echo "PlatformIO não encontrado." >&2
+    exit 1
+fi
 
-"$ARDUINO_CLI_BIN" compile \
-    --profile esp32s3 \
-    --clean \
-    --build-path build/cache \
-    --output-dir build/firmware \
-    .
+"$PLATFORMIO_BIN" run

@@ -55,3 +55,8 @@ mensagens e seleção de estação são estados transitórios do mesmo modelo.
 O Wi-Fi é ativado sob demanda. O servidor HTTP administra estações e
 alarmes. FFat mantém os documentos persistidos e o som padrão. O RTC fornece a
 hora no boot e é corrigido pelo NTP quando a rede está disponível.
+
+O firmware é compilado pelo PlatformIO com Arduino como componente do
+ESP-IDF. A janela TCP e a mailbox de recepção usadas pelo streaming ficam em
+`sdkconfig.defaults`; não há configuração de rede dependente da instalação
+local do Arduino ou de bibliotecas modificadas fora do repositório.

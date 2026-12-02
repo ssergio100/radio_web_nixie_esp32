@@ -1,0 +1,12 @@
+idf_component_register(
+    SRC_DIRS
+        "."
+        "audio"
+        "nucleo"
+        "perifericos"
+        "rede"
+        "render"
+    INCLUDE_DIRS
+        "."
+        ".."
+)
