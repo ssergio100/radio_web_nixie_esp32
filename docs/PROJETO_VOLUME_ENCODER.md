@@ -17,7 +17,8 @@ porta serial conectada.
    assíncrona. Os encoders continuam sendo lidos durante a espera, mas o
    encoder 2 permanece inativo enquanto a Rádio Web ainda não foi ativada.
 3. O encoder 2 percorre somente a lista de rádios. Girar a partir do repouso
-   abre a seleção e aplica o deslocamento no mesmo ciclo.
+   abre a seleção e aplica o deslocamento no mesmo ciclo. Nas extremidades,
+   passos para fora da lista são ignorados sem reiniciar a estação atual.
 4. Um clique curto no encoder 2 abre a seleção quando ela está fechada e
    confirma a estação quando ela está aberta.
 5. Durante um alarme, o giro do encoder 1 ajusta o volume e seu clique agenda
@@ -90,8 +91,8 @@ e o valor; depois de `TEMPO_BARRA_VOLUME_MS`, a data volta automaticamente.
    e comparar a posição final com a quantidade de detentes aplicada.
 3. Ajustar volume enquanto nome e diagnóstico estão rolando; o som deve reagir
    sem aguardar o TFT, e a tela deve convergir diretamente ao valor mais novo.
-4. Navegar por toda a lista, dar a volta nas duas extremidades e confirmar uma
-   rádio diferente.
+4. Navegar por toda a lista e confirmar que a primeira e a última rádio não
+   são reiniciadas ao continuar girando para fora do catálogo.
 5. Alternar repetidamente Rádio/Relógio pelo encoder 1, inclusive com Wi-Fi
    demorando para reassociar; o encoder deve continuar respondendo.
 6. Validar os dois cliques curtos, o descarte de pressão longa e os controles

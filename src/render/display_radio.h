@@ -32,16 +32,11 @@ void mostrarMensagem(const String& mensagem);
 
 void mostrarNomeRadio(
     const String& nome,
-    int indiceAtual,
-    int quantidadeRadios,
-    uint8_t estrelas
-);
-
-void mostrarSelecaoRadio(
-    const String& nome,
-    int indiceSelecionado,
-    int quantidadeRadios,
-    uint8_t estrelas
+    uint8_t estrelas,
+    const char* estado,
+    bool mutada,
+    uint8_t posicao,
+    uint8_t quantidade
 );
 
 void mostrarVolume(int volume);
@@ -191,7 +186,10 @@ struct EstadoUiTftPoc {
     char faixa[128] = {};
     char codec[16] = {};
     char estadoWeb[48] = {};
+    bool radioWebMutada = false;
     uint8_t estrelasWeb = 0;
+    uint8_t posicaoRadioWeb = 0;
+    uint8_t quantidadeRadiosWeb = 0;
     char data[6] = {};
     VistaAlarmesUiTft vistaAlarmes = VistaAlarmesUiTft::LISTA;
     ItemAlarmesUiTft itensAlarmes[MAXIMO_ITENS_ALARMES_UI_TFT];
@@ -212,12 +210,9 @@ struct EstadoUiTftPoc {
     uint32_t sequenciaEventoEncoderAlarme = 0;
     uint32_t momentoEventoEncoderAlarmeUs = 0;
     uint32_t bitrate = 0;
-    uint32_t bufferBytes = 0;
-    uint32_t bufferTotalBytes = 0;
     uint32_t bufferMs = 0;
     bool wifiConectado = false;
     bool dadosWebValidos = false;
-    bool selecaoWeb = false;
     int16_t wifiRssi = 0;
     char wifiSsid[33] = {};
     char wifiIp[16] = {};

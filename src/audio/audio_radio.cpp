@@ -30,12 +30,6 @@ constexpr size_t TAMANHO_URL_RADIO =
 constexpr uint32_t TEMPO_LIMITE_BUFFERIZACAO_MS =
     15000;
 
-constexpr uint32_t TEMPO_LIMITE_DEGRADADO_MS =
-    30000;
-
-constexpr uint32_t BUFFER_RECUPERADO_MS =
-    5000;
-
 constexpr uint32_t INTERVALO_AMOSTRA_STATUS_MS =
     250;
 
@@ -51,7 +45,8 @@ enum class TipoComandoAudio : uint8_t {
     TOCAR_ALARME,
     PARAR,
     SUSPENDER,
-    RETOMAR
+    RETOMAR,
+    DEFINIR_MUTE
 };
 
 enum class FonteAudioAtiva : uint8_t {
@@ -67,6 +62,7 @@ struct ComandoAudio {
 
     uint8_t volume = 0;
     bool perfilPlayer = false;
+    bool mutado = false;
 
     char nome[TAMANHO_NOME_RADIO] = "";
     char url[TAMANHO_URL_RADIO] = "";
@@ -118,7 +114,6 @@ char nomeDesejado[TAMANHO_NOME_RADIO] = "";
 char urlDesejada[TAMANHO_URL_RADIO] = "";
 
 uint32_t inicioBufferizacao = 0;
-uint32_t inicioDegradacao = 0;
 uint32_t proximaTentativa = 0;
 uint32_t ultimaAmostraStatus = 0;
 uint32_t geracaoConexaoAudio = 0;
@@ -327,8 +322,6 @@ void agendarReconexao(
         millis() +
         calcularEsperaReconexao();
 
-    inicioDegradacao = 0;
-
     definirErro(motivo);
     definirEstado(
         EstadoAudio::RECONECTANDO
@@ -365,12 +358,6 @@ void conectarAgora(
             : EstadoAudio::CONECTANDO
     );
 
-    audio->stopSong();
-
-    vTaskDelay(
-        pdMS_TO_TICKS(100)
-    );
-
     fonteAudioAtiva = fonteRadioDesejada;
 
     bool conectado =
@@ -404,7 +391,6 @@ void abrirArquivoAlarmeAgora(
     nomeDesejado[0] = '\0';
     urlDesejada[0] = '\0';
     proximaTentativa = 0;
-    inicioDegradacao = 0;
     fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
 
     atualizarRadioStatus(
@@ -468,8 +454,6 @@ void marcarStreamPronto() {
     falhasConsecutivas = 0;
     proximaTentativa = 0;
     inicioBufferizacao = 0;
-    inicioDegradacao = 0;
-
     limparErro();
     definirEstado(
         EstadoAudio::TOCANDO
@@ -482,30 +466,6 @@ void registrarFluxoLento() {
     }
 
     statusAudio.eventosFluxoLento++;
-
-    if (
-        statusAudio.estado ==
-            EstadoAudio::TOCANDO
-    ) {
-        statusAudio.estado =
-            EstadoAudio::DEGRADADO;
-
-        inicioDegradacao =
-            millis();
-    } else if (
-        statusAudio.estado ==
-            EstadoAudio::DEGRADADO &&
-        inicioDegradacao == 0
-    ) {
-        inicioDegradacao =
-            millis();
-    }
-
-    copiarTexto(
-        statusAudio.ultimoErro,
-        sizeof(statusAudio.ultimoErro),
-        "Fluxo de audio lento"
-    );
 
     liberarStatus();
 }
@@ -867,8 +827,6 @@ void supervisionarAudio() {
             estado ==
                 EstadoAudio::TOCANDO ||
             estado ==
-                EstadoAudio::DEGRADADO ||
-            estado ==
                 EstadoAudio::BUFFERIZANDO
         ) &&
         !audio->isRunning()
@@ -880,44 +838,6 @@ void supervisionarAudio() {
         return;
     }
 
-    if (
-        estado ==
-            EstadoAudio::DEGRADADO &&
-        audio->isRunning()
-    ) {
-        uint32_t bufferMs =
-            calcularDuracaoBufferMs(
-                audio->inBufferFilled(),
-                audio->getBitRate()
-            );
-
-        if (
-            bufferMs >=
-            BUFFER_RECUPERADO_MS
-        ) {
-            inicioDegradacao = 0;
-
-            limparErro();
-            definirEstado(
-                EstadoAudio::TOCANDO
-            );
-
-            return;
-        }
-
-        if (
-            inicioDegradacao != 0 &&
-            agora - inicioDegradacao >=
-                TEMPO_LIMITE_DEGRADADO_MS
-        ) {
-            audio->stopSong();
-            inicioDegradacao = 0;
-
-            agendarReconexao(
-                "Buffer nao se recuperou"
-            );
-        }
-    }
 }
 
 void processarComando(
@@ -953,8 +873,6 @@ void processarComando(
 
             falhasConsecutivas = 0;
             proximaTentativa = 0;
-            inicioDegradacao = 0;
-
             if (radioDeAlarme) {
                 audio->setVolume(comando.volume);
             } else {
@@ -989,8 +907,6 @@ void processarComando(
 
             falhasConsecutivas = 0;
             proximaTentativa = 0;
-            inicioDegradacao = 0;
-
             abrirArquivoAlarmeAgora(
                 comando.caminhoArquivo,
                 comando.volume
@@ -1003,7 +919,6 @@ void processarComando(
             urlDesejada[0] = '\0';
             proximaTentativa = 0;
             falhasConsecutivas = 0;
-            inicioDegradacao = 0;
             fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
 
             audio->stopSong();
@@ -1019,7 +934,6 @@ void processarComando(
             urlDesejada[0] = '\0';
             proximaTentativa = 0;
             falhasConsecutivas = 0;
-            inicioDegradacao = 0;
             fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
 
             desligarPcm5102aAgora();
@@ -1073,6 +987,10 @@ void processarComando(
             if (semaforoAudioIniciado != nullptr) {
                 xSemaphoreGive(semaforoAudioIniciado);
             }
+            break;
+
+        case TipoComandoAudio::DEFINIR_MUTE:
+            audio->setMute(comando.mutado);
             break;
     }
 }
@@ -1598,6 +1516,17 @@ void alterarVolumeAudio(int volume) {
     ajusteVolumePendente.store(true, std::memory_order_release);
 }
 
+bool definirMuteAudio(bool mutado) {
+    if (!pcm5102aAtivo.load(std::memory_order_acquire)) {
+        return false;
+    }
+
+    ComandoAudio comando;
+    comando.tipo = TipoComandoAudio::DEFINIR_MUTE;
+    comando.mutado = mutado;
+    return enviarComando(comando);
+}
+
 void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb) {
     atenuacaoRadioWebDb.store(
         min(atenuacaoDb, ATENUACAO_MAXIMA_DB),
@@ -1667,9 +1596,6 @@ const char* obterTextoEstadoAudio(
 
         case EstadoAudio::TOCANDO:
             return "tocando";
-
-        case EstadoAudio::DEGRADADO:
-            return "degradado";
 
         case EstadoAudio::RECONECTANDO:
             return "reconectando";

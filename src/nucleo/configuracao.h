@@ -309,7 +309,6 @@ constexpr uint32_t TEMPO_LIMITE_CONEXAO_RADIO_ALARME_MS = 20000;
 // Tempo durante o qual a janela de volume permanece visível após um ajuste.
 constexpr unsigned long TEMPO_BARRA_VOLUME_MS = 1000;
 constexpr unsigned long TEMPO_INATIVIDADE_SELECAO_MS = 10000;
-constexpr unsigned long TEMPO_INATIVIDADE_SELECAO_RADIO_MS = 8000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS = 15000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS = 20000;
 
@@ -349,12 +348,10 @@ constexpr uint32_t DESVIO_MINIMO_AJUSTE_RTC_SEGUNDOS = 2;
 // Ajustes internos
 // =====================================================
 
-// A tarefa interna do decoder/I2S fica no núcleo 1, acima do loop Arduino em
-// prioridade. O serviço que abastece o buffer pela rede fica no núcleo 0,
-// abaixo das tarefas internas de Wi-Fi e TCP/IP. Isso isola a entrega PCM da
-// contenção de rede observada no núcleo 0.
-constexpr int NUCLEO_DECODIFICADOR_AUDIO = 1;
-constexpr int NUCLEO_SERVICO_AUDIO = 0;
+// O serviço de rede acompanha o núcleo Arduino; a tarefa interna da biblioteca
+// decodifica e abastece o I2S no núcleo oposto, conforme o template oficial.
+constexpr int NUCLEO_SERVICO_AUDIO = ARDUINO_RUNNING_CORE;
+constexpr int NUCLEO_DECODIFICADOR_AUDIO = 1 - ARDUINO_RUNNING_CORE;
 constexpr uint32_t PILHA_SERVICO_AUDIO_BYTES = 12288;
 constexpr UBaseType_t PRIORIDADE_SERVICO_AUDIO_RADIO = 3;
 

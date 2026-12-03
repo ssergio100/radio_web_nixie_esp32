@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "src/render/icones_bitmap.h"
+#include "src/render/minecraft_428x142.h"
 #include "src/render/ui_tft_fontes_aa.h"
 
 namespace {
@@ -17,10 +18,19 @@ constexpr int ALTURA_CONTEUDO = TOPO_RODAPE - ALTURA_CABECALHO;
 constexpr size_t MAXIMO_GLIFOS = 96;
 
 constexpr int VOLUME_X = 105;
-constexpr int VOLUME_Y = 29;
+constexpr int VOLUME_Y = 32;
 constexpr int VOLUME_LARGURA = 218;
 constexpr int VOLUME_ALTURA = 86;
+constexpr int CARTAO_RADIO_WEB_Y = 35;
+constexpr int LARGURA_INTERNA_BUFFER_WEB = 108;
+constexpr uint32_t ESCALA_BUFFER_WEB_MS = 20000;
 constexpr size_t QUANTIDADE_AMOSTRAS_LATENCIA = 64;
+static_assert(
+    MINECRAFT_WIDTH == TFT_LARGURA && MINECRAFT_HEIGHT == TFT_ALTURA &&
+    sizeof(minecraft_pixels) / sizeof(minecraft_pixels[0]) ==
+        TFT_LARGURA * TFT_ALTURA,
+    "Splash Minecraft incompativel com o NV3007"
+);
 uint8_t escalarCanalCor(uint8_t valor, uint8_t percentual) {
     return static_cast<uint8_t>(
         (static_cast<uint16_t>(valor) * percentual + 50U) / 100U
@@ -498,11 +508,12 @@ void comporTextoFaixa(
     const FonteAa& fonte,
     uint16_t cor,
     uint16_t fundo,
+    bool centralizar = false,
     bool alinharDireita = false
 ) {
     desenharTexto(
         texto, x, 0, largura, altura, fonte, cor, fundo,
-        false, alinharDireita, 0, 0, 0,
+        centralizar, alinharDireita, 0, 0, 0,
         faixaComposta, TFT_LARGURA
     );
 }
@@ -607,7 +618,7 @@ void desenharIconeAlpha4(
 
 void desenharAvaliacaoEstrelas(const EstadoUiTftPoc& estado) {
     constexpr int INICIO_X = 99;
-    constexpr int Y = 82;
+    constexpr int Y = 86;
     for (uint8_t indice = 0; indice < 5; ++indice) {
         const bool preenchida = indice < min(
             estado.estrelasWeb,
@@ -980,20 +991,7 @@ void desenharVolume(const EstadoUiTftPoc& estado) {
     desenharValorVolume(estado);
 }
 
-void desenharCabecalhoRadioWeb(const EstadoUiTftPoc& estado) {
-    char indicador[32];
-    if (estado.wifiConectado) {
-        snprintf(
-            indicador,
-            sizeof(indicador),
-            "Wi-Fi  %d dBm",
-            estado.wifiRssi
-        );
-    } else {
-        strlcpy(indicador, "Wi-Fi  --", sizeof(indicador));
-    }
-    desenharCabecalho(estado.titulo, indicador);
-}
+void desenharCabecalhoPrincipal(const EstadoUiTftPoc& estado);
 
 void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
     const char* estacao = estado.estacao[0] ? estado.estacao : "-";
@@ -1009,7 +1007,7 @@ void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
             : FONTE_AA_PEQUENA;
     desenharTextoVisivel(
         estacao,
-        10, 27, 266, 29,
+        10, 31, 266, 29,
         fonte,
         paletaAtual.destaque,
         paletaAtual.fundo,
@@ -1018,12 +1016,12 @@ void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
 }
 
 void desenharFaixaRadioWeb(const EstadoUiTftPoc& estado) {
-    const char* faixa = estado.selecaoWeb
-        ? "Selecionar estação"
-        : (estado.faixa[0] ? estado.faixa : estado.estadoWeb);
+    const char* faixa = estado.radioWebMutada && estado.dadosWebValidos
+        ? "Mudo"
+        : estado.faixa[0] ? estado.faixa : estado.estadoWeb;
     desenharTextoVisivel(
         faixa[0] ? faixa : "-",
-        10, 58, 266, 19,
+        10, 62, 266, 19,
         FONTE_AA_PEQUENA,
         paletaAtual.secundaria,
         paletaAtual.fundo,
@@ -1032,21 +1030,21 @@ void desenharFaixaRadioWeb(const EstadoUiTftPoc& estado) {
 }
 
 void desenharEstrelasRadioWeb(const EstadoUiTftPoc& estado) {
-    tft.fillRect(10, 80, 266, 20, paletaAtual.fundo);
+    tft.fillRect(10, 84, 266, 20, paletaAtual.fundo);
     desenharAvaliacaoEstrelas(estado);
 }
 
 void desenharCodecRadioWeb(const EstadoUiTftPoc& estado) {
     desenharTexto(
         "Codec",
-        298, 33, 48, 15,
+        298, CARTAO_RADIO_WEB_Y + 5, 48, 15,
         FONTE_AA_PEQUENA,
         paletaAtual.atenuada,
         paletaAtual.superficie
     );
     desenharTextoVisivel(
         estado.dadosWebValidos && estado.codec[0] ? estado.codec : "-",
-        350, 31, 58, 19,
+        350, CARTAO_RADIO_WEB_Y + 3, 58, 19,
         FONTE_AA_NORMAL,
         paletaAtual.primaria,
         paletaAtual.superficie,
@@ -1072,14 +1070,14 @@ void desenharBitrateRadioWeb(const EstadoUiTftPoc& estado) {
     }
     desenharTexto(
         "Bitrate",
-        298, 55, 48, 15,
+        298, CARTAO_RADIO_WEB_Y + 27, 48, 15,
         FONTE_AA_PEQUENA,
         paletaAtual.atenuada,
         paletaAtual.superficie
     );
     desenharTextoVisivel(
         valor,
-        348, 53, 60, 19,
+        348, CARTAO_RADIO_WEB_Y + 25, 60, 19,
         FONTE_AA_PEQUENA,
         paletaAtual.primaria,
         paletaAtual.superficie,
@@ -1103,14 +1101,14 @@ void desenharBufferRadioWeb(const EstadoUiTftPoc& estado) {
     }
     desenharTexto(
         "Buffer",
-        298, 77, 48, 15,
+        298, CARTAO_RADIO_WEB_Y + 49, 48, 15,
         FONTE_AA_PEQUENA,
         paletaAtual.atenuada,
         paletaAtual.superficie
     );
     desenharTextoVisivel(
         valor,
-        348, 75, 60, 19,
+        348, CARTAO_RADIO_WEB_Y + 47, 60, 19,
         FONTE_AA_NORMAL,
         paletaAtual.primaria,
         paletaAtual.superficie,
@@ -1118,20 +1116,20 @@ void desenharBufferRadioWeb(const EstadoUiTftPoc& estado) {
         true
     );
 
-    tft.fillRoundRect(298, 99, 110, 6, 3, paletaAtual.fundo);
-    tft.drawRoundRect(298, 99, 110, 6, 3, paletaAtual.atenuada);
-    if (estado.dadosWebValidos && estado.bufferTotalBytes > 0) {
+    tft.fillRoundRect(298, CARTAO_RADIO_WEB_Y + 71, 110, 6, 3, paletaAtual.fundo);
+    tft.drawRoundRect(298, CARTAO_RADIO_WEB_Y + 71, 110, 6, 3, paletaAtual.atenuada);
+    if (estado.dadosWebValidos && estado.bufferMs > 0) {
         const uint32_t largura = min(
-            static_cast<uint32_t>(108),
+            static_cast<uint32_t>(LARGURA_INTERNA_BUFFER_WEB),
             static_cast<uint32_t>(
-                static_cast<uint64_t>(estado.bufferBytes) * 108 /
-                estado.bufferTotalBytes
+                static_cast<uint64_t>(estado.bufferMs) *
+                LARGURA_INTERNA_BUFFER_WEB / ESCALA_BUFFER_WEB_MS
             )
         );
         if (largura > 0) {
             tft.fillRoundRect(
                 299,
-                100,
+                CARTAO_RADIO_WEB_Y + 72,
                 max(2, static_cast<int>(largura)),
                 4,
                 2,
@@ -1145,26 +1143,75 @@ void desenharConteudoRadioWeb(const EstadoUiTftPoc& estado) {
     desenharEstacaoRadioWeb(estado);
     desenharFaixaRadioWeb(estado);
     desenharEstrelasRadioWeb(estado);
-    tft.fillRoundRect(288, 28, 130, 83, 6, paletaAtual.superficie);
-    tft.drawRoundRect(288, 28, 130, 83, 6, paletaAtual.atenuada);
+    tft.fillRoundRect(288, CARTAO_RADIO_WEB_Y, 130, 83, 6, paletaAtual.superficie);
+    tft.drawRoundRect(288, CARTAO_RADIO_WEB_Y, 130, 83, 6, paletaAtual.atenuada);
     desenharCodecRadioWeb(estado);
     desenharBitrateRadioWeb(estado);
     desenharBufferRadioWeb(estado);
 }
 
 void desenharRodapeRadioWeb(const EstadoUiTftPoc& estado) {
-    desenharRodape(
-        estado.selecaoWeb
-            ? "A: clique confirma"
-            : "A: vol · clique menu",
-        estado.selecaoWeb
-            ? "B: clique volta"
-            : "B: girar · lista"
+    constexpr int QUANTIDADE_PONTOS = 11;
+    constexpr int PASSO_PONTOS = 7;
+    constexpr int PRIMEIRO_PONTO_X = 88;
+    constexpr int PONTO_Y = TOPO_RODAPE + ALTURA_RODAPE / 2;
+    char wifi[24];
+    char volumeTexto[12];
+    char posicaoTexto[8];
+    if (estado.wifiConectado) {
+        snprintf(wifi, sizeof(wifi), "Wi-Fi  %d dBm", estado.wifiRssi);
+    } else {
+        strlcpy(wifi, "Wi-Fi  --", sizeof(wifi));
+    }
+    const int volume = constrain(estado.volume, VOLUME_MINIMO, VOLUME_MAXIMO);
+    snprintf(volumeTexto, sizeof(volumeTexto), "VOL %d/%d", volume, VOLUME_MAXIMO);
+    snprintf(
+        posicaoTexto,
+        sizeof(posicaoTexto),
+        "%u/%u",
+        estado.posicaoRadioWeb,
+        estado.quantidadeRadiosWeb
     );
+    prepararFaixaComposta(ALTURA_RODAPE, paletaAtual.superficie);
+    comporTextoFaixa(
+        volumeTexto,
+        8, 72, ALTURA_RODAPE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.primaria,
+        paletaAtual.superficie
+    );
+    comporTextoFaixa(
+        posicaoTexto,
+        180, 68, ALTURA_RODAPE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.primaria,
+        paletaAtual.superficie,
+        true
+    );
+    comporTextoFaixa(
+        wifi,
+        282, 138, ALTURA_RODAPE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.primaria,
+        paletaAtual.superficie,
+        false,
+        true
+    );
+    enviarFaixaComposta(TOPO_RODAPE, ALTURA_RODAPE);
+    const int pontosAtivos =
+        (volume * QUANTIDADE_PONTOS + VOLUME_MAXIMO - 1) / VOLUME_MAXIMO;
+    for (int ponto = 0; ponto < QUANTIDADE_PONTOS; ++ponto) {
+        tft.fillCircle(
+            PRIMEIRO_PONTO_X + ponto * PASSO_PONTOS,
+            PONTO_Y,
+            1,
+            ponto < pontosAtivos ? paletaAtual.primaria : paletaAtual.atenuada
+        );
+    }
 }
 
 void desenharRadioWeb(const EstadoUiTftPoc& estado) {
-    desenharCabecalhoRadioWeb(estado);
+    desenharCabecalhoPrincipal(estado);
     desenharConteudoRadioWeb(estado);
     desenharRodapeRadioWeb(estado);
     if (estado.volumeSobreposto) {
@@ -1201,11 +1248,25 @@ uint32_t atualizarRadioWebParcial(
 
     uint32_t campos = 0;
     if (
+        estado.horarioDisponivel != anterior.horarioDisponivel ||
         strcmp(estado.titulo, anterior.titulo) != 0 ||
-        estado.wifiRssi != anterior.wifiRssi ||
-        estado.wifiConectado != anterior.wifiConectado
+        strcmp(estado.data, anterior.data) != 0 ||
+        estado.climaValido != anterior.climaValido ||
+        estado.temperaturaDecimosC != anterior.temperaturaDecimosC ||
+        estado.umidadePercentual != anterior.umidadePercentual ||
+        estado.chimeAtivo != anterior.chimeAtivo
     ) {
-        desenharCabecalhoRadioWeb(estado);
+        desenharCabecalhoPrincipal(estado);
+        ++campos;
+    }
+    if (
+        estado.wifiRssi != anterior.wifiRssi ||
+        estado.wifiConectado != anterior.wifiConectado ||
+        estado.volume != anterior.volume ||
+        estado.posicaoRadioWeb != anterior.posicaoRadioWeb ||
+        estado.quantidadeRadiosWeb != anterior.quantidadeRadiosWeb
+    ) {
+        desenharRodapeRadioWeb(estado);
         ++campos;
     }
     if (strcmp(estado.estacao, anterior.estacao) != 0) {
@@ -1215,17 +1276,13 @@ uint32_t atualizarRadioWebParcial(
     if (
         strcmp(estado.faixa, anterior.faixa) != 0 ||
         strcmp(estado.estadoWeb, anterior.estadoWeb) != 0 ||
-        estado.selecaoWeb != anterior.selecaoWeb
+        estado.radioWebMutada != anterior.radioWebMutada
     ) {
         desenharFaixaRadioWeb(estado);
         ++campos;
     }
     if (estado.estrelasWeb != anterior.estrelasWeb) {
         desenharEstrelasRadioWeb(estado);
-        ++campos;
-    }
-    if (estado.selecaoWeb != anterior.selecaoWeb) {
-        desenharRodapeRadioWeb(estado);
         ++campos;
     }
     if (
@@ -1244,9 +1301,7 @@ uint32_t atualizarRadioWebParcial(
     }
     if (
         estado.dadosWebValidos != anterior.dadosWebValidos ||
-        estado.bufferMs != anterior.bufferMs ||
-        estado.bufferBytes != anterior.bufferBytes ||
-        estado.bufferTotalBytes != anterior.bufferTotalBytes
+        estado.bufferMs != anterior.bufferMs
     ) {
         desenharBufferRadioWeb(estado);
         ++campos;
@@ -1254,7 +1309,7 @@ uint32_t atualizarRadioWebParcial(
     return campos;
 }
 
-void desenharDataRelogio(const EstadoUiTftPoc& estado) {
+void desenharDataCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
     char data[64];
     if (estado.horarioDisponivel) {
         snprintf(
@@ -1278,7 +1333,7 @@ void desenharDataRelogio(const EstadoUiTftPoc& estado) {
     );
 }
 
-void desenharClimaRelogio(const EstadoUiTftPoc& estado) {
+void desenharClimaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
     tft.fillRect(238, 2, 190, 27, paletaAtual.fundo);
     desenharIconeAlpha4(
         ICON_TEMPERATURA_24_A4,
@@ -1348,6 +1403,12 @@ void desenharClimaRelogio(const EstadoUiTftPoc& estado) {
             paletaAtual.fundo
         );
     }
+}
+
+void desenharCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
+    desenharDataCabecalhoPrincipal(estado);
+    desenharClimaCabecalhoPrincipal(estado);
+    tft.drawFastHLine(10, 30, 408, paletaAtual.atenuada);
 }
 
 void desenharHorarioRelogio(const EstadoUiTftPoc& estado) {
@@ -1509,9 +1570,7 @@ void desenharProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
 }
 
 void desenharRelogio(const EstadoUiTftPoc& estado) {
-    desenharDataRelogio(estado);
-    desenharClimaRelogio(estado);
-    tft.drawFastHLine(10, 30, 408, paletaAtual.atenuada);
+    desenharCabecalhoPrincipal(estado);
     desenharHorarioRelogio(estado);
     desenharSegundosRelogio(estado);
     desenharStatusRelogio(estado);
@@ -1542,7 +1601,7 @@ uint32_t atualizarRelogioParcial(
         strcmp(estado.titulo, anterior.titulo) != 0 ||
         strcmp(estado.data, anterior.data) != 0
     ) {
-        desenharDataRelogio(estado);
+        desenharDataCabecalhoPrincipal(estado);
         ++campos;
     }
     if (
@@ -1551,7 +1610,7 @@ uint32_t atualizarRelogioParcial(
         estado.umidadePercentual != anterior.umidadePercentual ||
         estado.chimeAtivo != anterior.chimeAtivo
     ) {
-        desenharClimaRelogio(estado);
+        desenharClimaCabecalhoPrincipal(estado);
         ++campos;
     }
     if (
@@ -2186,22 +2245,16 @@ void desenharEstado(const EstadoUiTftPoc& estado) {
 }
 
 void desenharSplash() {
-    tft.fillScreen(0x0000);
-    PaletaUiTft paleta = paletaUiTftPadrao();
-    for (uint8_t indice = 0; indice < 3; ++indice) {
-        const int x = 34 + indice * 30;
-        tft.drawRoundRect(x, 24, 24, 37, 5, paleta.primaria);
-        char digito[2] = {static_cast<char>('1' + indice), '\0'};
-        desenharTexto(digito, x + 2, 30, 20, 24, FONTE_AA_NORMAL, paleta.primaria, paleta.fundo, true);
+    tft.startWrite();
+    tft.writeAddrWindow(0, 0, MINECRAFT_WIDTH, MINECRAFT_HEIGHT);
+    for (int y = 0; y < MINECRAFT_HEIGHT; ++y) {
+        const size_t inicio = static_cast<size_t>(y) * MINECRAFT_WIDTH;
+        for (int x = 0; x < MINECRAFT_WIDTH; ++x) {
+            linhaCampo[x] = pgm_read_word(&minecraft_pixels[inicio + x]);
+        }
+        tft.writePixels(linhaCampo, MINECRAFT_WIDTH);
     }
-    tft.drawRoundRect(27, 58, 98, 20, 4, paleta.primaria);
-    tft.drawCircle(42, 68, 4, paleta.primaria);
-    tft.drawCircle(110, 68, 4, paleta.primaria);
-    tft.drawFastHLine(56, 64, 40, paleta.primaria);
-    tft.drawFastHLine(56, 69, 40, paleta.primaria);
-    desenharTexto("Rádio Nixie", 145, 29, 255, 38, FONTE_AA_DESTAQUE, paleta.primaria, paleta.fundo, true);
-    desenharTexto("NV3007 · Inicializando módulos", 145, 70, 255, 20, FONTE_AA_PEQUENA, paleta.secundaria, paleta.fundo, true);
-    tft.drawFastHLine(28, 108, 372, paleta.primaria);
+    tft.endWrite();
 }
 
 }  // namespace

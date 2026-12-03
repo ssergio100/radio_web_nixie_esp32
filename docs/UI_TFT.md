@@ -27,12 +27,15 @@ snapshot atual com o anterior e redesenha apenas campos alterados.
 - Backlight no GPIO46, com PWM a 5 kHz/12 bits.
 - Fonte Noto Sans em bitmaps antialiasing 4-bpp.
 - Tema preto e laranja Nixie, com canais de destaque configuráveis.
+- Splash Minecraft RGB565 em 428×142 durante a inicialização.
 - Brilho, inversão, cor, tempo de repouso e ajustes de áudio persistidos em NVS.
 
 ## Telas
 
-- Relógio: hora, data, clima, próximo alarme e estado dos serviços.
-- Rádio Web: estação, faixa, estrelas, codec, bitrate, Wi-Fi e buffer.
+- Relógio e Rádio Web compartilham o header de data, clima e chime.
+- Rádio Web: estação, faixa, estrelas, codec, bitrate e buffer; volume
+  numérico/pontilhado, posição no catálogo e Wi-Fi ficam no footer, sem nome da
+  tela nem instruções dos encoders.
 - Listas e editores de alarmes e chime.
 - Menu principal e configurações.
 - Mensagens, configuração inicial de Wi-Fi, volume e alarme ativo.

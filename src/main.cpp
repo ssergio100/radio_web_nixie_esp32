@@ -156,6 +156,7 @@ unsigned long momentoUltimaAtividadeTftMs = 0;
 bool tftEmRepouso = false;
 
 int volumeAtual = VOLUME_PADRAO;
+bool radioMutada = false;
 
 int indiceRadioAtual = 0;
 int indiceRadioEmSelecao = 0;
@@ -194,13 +195,16 @@ bool erroPersistenciaChime = false;
 // Protótipos
 // =====================================================
 
-void mostrarRadioNoDisplay(int indiceRadio);
+void mostrarRadioNoDisplay(
+    int indiceRadio,
+    const char* estado = "Reproduzindo"
+);
+bool aplicarMuteRadio(bool mutada);
 void solicitarReproducaoRadio(int indiceRadio);
 bool sincronizarRadioAtualComCatalogo();
 
 void entrarModoSelecaoRadio();
-void confirmarSelecaoRadio();
-void cancelarSelecaoRadio();
+void encerrarSelecaoRadio();
 void entrarModoSelecaoFonte(long deslocamentoInicial = 0);
 void processarNavegacaoFontes(long deslocamento);
 void confirmarSelecaoFonte();
@@ -243,7 +247,6 @@ void processarNavegacaoRadios(
 );
 
 void restaurarBarraAposTempoVolume();
-void cancelarSelecaoRadioPorInatividade();
 
 void atualizarDisplayEstadoAudio(
     bool forcarAtualizacao = false
@@ -440,7 +443,6 @@ void loop() {
     }
 
     if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
-        cancelarSelecaoRadioPorInatividade();
         supervisionarWifi();
         processarServidorWeb();
     }
@@ -606,6 +608,9 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
 
     if (iniciandoCadeia) {
         estadoAntesDoAlarme = estadoEquipamento;
+
+        // O mudo pertence à Rádio Web; alarmes sempre permanecem audíveis.
+        definirMuteAudio(false);
 
         if (estadoAntesDoAlarme == EstadoEquipamento::RADIO_WEB) {
             desativarServidorWeb();
@@ -913,8 +918,7 @@ void processarExecucaoAlarme() {
 
     if (alarmeAtualUsaRadioWeb()) {
         if (
-            statusAudio.estado == EstadoAudio::TOCANDO ||
-            statusAudio.estado == EstadoAudio::DEGRADADO
+            statusAudio.estado == EstadoAudio::TOCANDO
         ) {
             inicioPreparacaoFonteAlarmeMs = 0;
             return;
@@ -954,8 +958,7 @@ void processarExecucaoAlarme() {
 
     if (
         statusAudio.estado == EstadoAudio::BUFFERIZANDO ||
-        statusAudio.estado == EstadoAudio::TOCANDO ||
-        statusAudio.estado == EstadoAudio::DEGRADADO
+        statusAudio.estado == EstadoAudio::TOCANDO
     ) {
         alarmeObservouAudioAtivo = true;
         return;
@@ -1170,7 +1173,7 @@ void processarLeituraControles(
         if (modoInterface == ModoInterface::SELECAO_FONTE) {
             confirmarSelecaoFonte();
         } else if (modoInterface == ModoInterface::SELECAO_RADIO) {
-            confirmarSelecaoRadio();
+            encerrarSelecaoRadio();
         } else {
             entrarModoSelecaoFonte();
         }
@@ -1195,7 +1198,9 @@ void processarLeituraControles(
 
     if (leitura.cliqueNavegacaoDetectado) {
         if (modoInterface == ModoInterface::SELECAO_RADIO) {
-            cancelarSelecaoRadio();
+            encerrarSelecaoRadio();
+        } else {
+            aplicarMuteRadio(!radioMutada);
         }
         return;
     }
@@ -1291,8 +1296,8 @@ ItemMenuPrincipal obterItemMenuDoEstadoAtual() {
 }
 
 constexpr ItemMenuPrincipal ORDEM_MENU_PRINCIPAL[] = {
-    ItemMenuPrincipal::RELOGIO,
     ItemMenuPrincipal::RADIO_WEB,
+    ItemMenuPrincipal::RELOGIO,
     ItemMenuPrincipal::CONFIGURACOES
 };
 
@@ -1353,7 +1358,7 @@ void apresentarFonteEmSelecao() {
 
 void entrarModoSelecaoFonte(long deslocamentoInicial) {
     modoInterface = ModoInterface::SELECAO_FONTE;
-    itemMenuPrincipalEmSelecao = obterItemMenuDoEstadoAtual();
+    itemMenuPrincipalEmSelecao = ItemMenuPrincipal::RADIO_WEB;
     barraVolumeVisivel = false;
     momentoUltimaAtividadeSelecaoMs = millis();
 
@@ -4252,6 +4257,7 @@ void entrarEstadoRadioWeb() {
         mostrarMensagem("Falha no audio");
         return;
     }
+    definirMuteAudio(radioMutada);
 
     if (!wifiConectado()) {
         mostrarMensagem(
@@ -4290,31 +4296,15 @@ void entrarModoSelecaoRadio() {
     barraVolumeVisivel = false;
     momentoUltimaAtividadeSelecaoMs = millis();
 
-    const Radio* radio = obterRadio(indiceRadioEmSelecao);
-
-    if (radio != nullptr) {
-        mostrarSelecaoRadio(
-            radio->nome,
-            indiceRadioEmSelecao,
-            obterQuantidadeRadios(),
-            radio->estrelas
-        );
-    }
-
     Serial.println("Modo: selecao de radio.");
 }
 
-void confirmarSelecaoRadio() {
+void encerrarSelecaoRadio() {
     modoInterface = ModoInterface::PRINCIPAL;
+    indiceRadioEmSelecao = indiceRadioAtual;
     barraVolumeVisivel = false;
-
-    if (indiceRadioEmSelecao == indiceRadioAtual) {
-        atualizarDisplayEstadoAudio(true);
-    } else {
-        solicitarReproducaoRadio(indiceRadioEmSelecao);
-    }
-
-    Serial.println("Radio confirmada; modo: principal.");
+    atualizarDisplayEstadoAudio(true);
+    Serial.println("Selecao de radio encerrada; modo: principal.");
 }
 
 
@@ -4325,6 +4315,10 @@ void confirmarSelecaoRadio() {
 void processarAjusteVolume(
     long deslocamentoVolume
 ) {
+    if (!alarmeEmExecucao && radioMutada) {
+        aplicarMuteRadio(false);
+    }
+
     int volumeAnterior = alarmeEmExecucao
         ? static_cast<int>(alarmeAtual.volume)
         : volumeAtual;
@@ -4422,6 +4416,10 @@ void processarNavegacaoRadios(
         quantidadeRadios
     );
 
+    if (novoIndice == indiceRadioEmSelecao) {
+        return;
+    }
+
     indiceRadioEmSelecao =
         static_cast<int>(novoIndice);
 
@@ -4438,13 +4436,7 @@ void processarNavegacaoRadios(
         );
 
     if (radio != nullptr) {
-        mostrarSelecaoRadio(
-            radio->nome,
-            indiceRadioEmSelecao,
-            quantidadeRadios,
-            radio->estrelas
-        );
-
+        solicitarReproducaoRadio(indiceRadioEmSelecao);
         Serial.println(
             radio->nome
         );
@@ -4454,36 +4446,6 @@ void processarNavegacaoRadios(
 // =====================================================
 // Retorno automático da navegação para a tela principal
 // =====================================================
-
-void cancelarSelecaoRadio() {
-    modoInterface = ModoInterface::PRINCIPAL;
-    indiceRadioEmSelecao = indiceRadioAtual;
-    barraVolumeVisivel = false;
-    atualizarDisplayEstadoAudio(true);
-}
-
-void cancelarSelecaoRadioPorInatividade() {
-    if (
-        modoInterface !=
-            ModoInterface::SELECAO_RADIO
-    ) {
-        return;
-    }
-
-    if (
-        millis() - momentoUltimaAtividadeSelecaoMs <
-            TEMPO_INATIVIDADE_SELECAO_RADIO_MS
-    ) {
-        return;
-    }
-
-    cancelarSelecaoRadio();
-
-    Serial.println(
-        "Seleção cancelada por inatividade; modo: principal"
-    );
-}
-
 
 void restaurarBarraAposTempoVolume() {
     if (!barraVolumeVisivel) {
@@ -4500,21 +4462,7 @@ void restaurarBarraAposTempoVolume() {
     barraVolumeVisivel = false;
 
     if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
-        if (modoInterface == ModoInterface::SELECAO_RADIO) {
-            const Radio* radio =
-                obterRadio(indiceRadioEmSelecao);
-
-            if (radio != nullptr) {
-                mostrarSelecaoRadio(
-                    radio->nome,
-                    indiceRadioEmSelecao,
-                    obterQuantidadeRadios(),
-                    radio->estrelas
-                );
-            }
-        } else {
-            atualizarDisplayEstadoAudio(true);
-        }
+        atualizarDisplayEstadoAudio(true);
     }
 }
 
@@ -4583,10 +4531,13 @@ void solicitarReproducaoRadio(int indiceRadio) {
     indiceRadioEmSelecao = indiceRadio;
     idRadioAtual = radio->id;
 
-    mostrarMensagem("Wi-Fi pronto · abrindo estação...");
+    mostrarRadioNoDisplay(indiceRadio, "Conectando...");
 }
 
-void mostrarRadioNoDisplay(int indiceRadio) {
+void mostrarRadioNoDisplay(
+    int indiceRadio,
+    const char* estado
+) {
     const Radio* radio =
         obterRadio(indiceRadio);
 
@@ -4596,10 +4547,23 @@ void mostrarRadioNoDisplay(int indiceRadio) {
 
     mostrarNomeRadio(
         radio->nome,
-        indiceRadio,
-        obterQuantidadeRadios(),
-        radio->estrelas
+        radio->estrelas,
+        estado,
+        radioMutada,
+        static_cast<uint8_t>(indiceRadio + 1),
+        static_cast<uint8_t>(obterQuantidadeRadios())
     );
+}
+
+bool aplicarMuteRadio(bool mutada) {
+    if (!definirMuteAudio(mutada)) {
+        return false;
+    }
+
+    radioMutada = mutada;
+    atualizarDisplayEstadoAudio(true);
+    Serial.printf("Rádio Web: %s.\n", mutada ? "mudo" : "som ativo");
+    return true;
 }
 
 // =====================================================
@@ -4636,7 +4600,10 @@ void atualizarDisplayEstadoAudio(
     );
 
     if (
-        modoInterface != ModoInterface::PRINCIPAL ||
+        (
+            modoInterface != ModoInterface::PRINCIPAL &&
+            modoInterface != ModoInterface::SELECAO_RADIO
+        ) ||
         barraVolumeVisivel
     ) {
         return;
@@ -4644,20 +4611,19 @@ void atualizarDisplayEstadoAudio(
 
     switch (statusAudio.estado) {
         case EstadoAudio::CONECTANDO:
-            mostrarMensagem("CONECTANDO À ESTAÇÃO...");
+            mostrarRadioNoDisplay(indiceRadioAtual, "Conectando...");
             break;
 
         case EstadoAudio::BUFFERIZANDO:
-            mostrarMensagem("Bufferizando áudio...");
+            mostrarRadioNoDisplay(indiceRadioAtual, "Bufferizando...");
             break;
 
         case EstadoAudio::TOCANDO:
-        case EstadoAudio::DEGRADADO:
             mostrarRadioNoDisplay(indiceRadioAtual);
             break;
 
         case EstadoAudio::RECONECTANDO:
-            mostrarMensagem("RECONECTANDO À ESTAÇÃO...");
+            mostrarRadioNoDisplay(indiceRadioAtual, "Reconectando...");
             break;
 
         case EstadoAudio::ERRO:

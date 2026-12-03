@@ -61,9 +61,6 @@ namespace {
             case EstadoAudio::TOCANDO:
                 return CorIndicadorLed::VERDE;
 
-            case EstadoAudio::DEGRADADO:
-                return CorIndicadorLed::AMARELO;
-
             case EstadoAudio::RECONECTANDO:
             case EstadoAudio::ERRO:
                 return CorIndicadorLed::VERMELHO;

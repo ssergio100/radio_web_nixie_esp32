@@ -5,7 +5,7 @@
 | Controle | Tela principal | Menu ou lista | Editor |
 | --- | --- | --- | --- |
 | Encoder A | volume no Rádio Web; brilho Nixie no Relógio; clique abre o menu | gira e clica para entrar | confirma |
-| Encoder B | seleciona estações Web ou abre Alarmes/Chime no Relógio | volta ou cancela | gira para alterar e clica para cancelar |
+| Encoder B | seleciona estações Web; clique alterna mudo; abre Alarmes/Chime no Relógio | volta ou cancela | gira para alterar e clica para cancelar |
 
 O primeiro clique com o TFT em repouso apenas acorda a tela. Em toda a
 interface, clique A entra ou confirma e clique B volta ou cancela.
@@ -18,8 +18,8 @@ BOOT
  `- Relógio
 
 MENU PRINCIPAL (encoder A)
- |- Relógio
  |- Rádio Web
+ |- Relógio
  `- Configurações
      |- Repouso do TFT
      |- Brilho do TFT
@@ -46,9 +46,11 @@ RELÓGIO (encoder B)
 
 - Giro A ajusta o volume.
 - Clique A abre o menu principal.
-- Giro B abre e percorre a pré-seleção de estações.
-- Clique A confirma a estação; clique B cancela.
-- A pré-seleção expira após dez segundos.
+- Giro B reproduz automaticamente a estação destacada.
+- A primeira e a última estação limitam a navegação; girar para fora do
+  catálogo não solicita outra reprodução.
+- Clique B alterna o mudo fora da navegação; durante a navegação, encerra a lista.
+- A troca mantém a tela da rádio e mostra o estado no campo da faixa.
 
 ## Relógio
 

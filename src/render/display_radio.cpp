@@ -25,9 +25,6 @@ namespace {
     bool statusAudioTftDisponivel = false;
     bool wifiTftConectado = false;
     int16_t wifiTftRssi = 0;
-    bool horarioTopoWebDisponivel = false;
-    struct tm ultimaDataHoraTopoWeb = {};
-    unsigned long momentoUltimaConsultaTopoWebMs = 0;
     uint8_t corBaseVerde6Atual = COR_TFT_BASE_VERDE_PADRAO;
     uint8_t corDestaqueVerde6Atual = COR_TFT_DESTAQUE_VERDE_PADRAO;
     uint8_t brilhoTftPercentualAtual = BRILHO_TFT_PADRAO_PERCENTUAL;
@@ -43,8 +40,6 @@ namespace {
         return
             !statusAudioTftDisponivel ||
             atual.bitrate != ultimoStatusAudioTft.bitrate ||
-            atual.bufferBytes != ultimoStatusAudioTft.bufferBytes ||
-            atual.bufferTotalBytes != ultimoStatusAudioTft.bufferTotalBytes ||
             atual.bufferMilissegundos != ultimoStatusAudioTft.bufferMilissegundos ||
             strcmp(atual.radio, ultimoStatusAudioTft.radio) != 0 ||
             strcmp(atual.titulo, ultimoStatusAudioTft.titulo) != 0 ||
@@ -108,24 +103,16 @@ namespace {
     DadosDisplayConfiguracaoAlarmes dadosConfiguracaoAlarmesAtual;
     DadosDisplayConfiguracoes dadosConfiguracoesAtual;
 
-    enum class ModoFaixaCentral {
-        ROLAGEM,
-        SELECAO,
-        ESTADO
-    };
-
-    ModoFaixaCentral modoFaixaCentral =
-        ModoFaixaCentral::ROLAGEM;
-
-    String nomeRadioAtual;
     String nomeRadioWebTftAtual;
     String estadoRadioWebTftAtual;
-    int indiceRadioAtual = 0;
-    int quantidadeRadiosAtual = 0;
     uint8_t estrelasRadioWebTftAtual = 0;
+    bool radioWebMutadaAtual = false;
+    uint8_t posicaoRadioWebTftAtual = 0;
+    uint8_t quantidadeRadiosWebTftAtual = 0;
 
     bool exibindoVolumeNaBarraInferior = false;
     int volumeBarraInferior = VOLUME_PADRAO;
+    constexpr bool EXIBIR_JANELA_VOLUME = false;
     unsigned long momentoUltimaAtualizacaoDadosWebMs = 0;
 
     int minutoRelogioExibido = -1;
@@ -158,32 +145,6 @@ namespace {
         strlcpy(destino, origem != nullptr ? origem : "", tamanho);
     }
 
-    bool atualizarHorarioTopoWeb() {
-        unsigned long agoraMs = millis();
-        if (
-            agoraMs - momentoUltimaConsultaTopoWebMs < 500 &&
-            momentoUltimaConsultaTopoWebMs != 0
-        ) {
-            return false;
-        }
-
-        momentoUltimaConsultaTopoWebMs = agoraMs;
-        struct tm dataHora = {};
-        bool disponivelAgora = obterDataHoraLocal(dataHora);
-        bool mudou = disponivelAgora != horarioTopoWebDisponivel;
-
-        if (disponivelAgora) {
-            mudou =
-                mudou ||
-                dataHora.tm_hour != ultimaDataHoraTopoWeb.tm_hour ||
-                dataHora.tm_min != ultimaDataHoraTopoWeb.tm_min;
-            ultimaDataHoraTopoWeb = dataHora;
-        }
-
-        horarioTopoWebDisponivel = disponivelAgora;
-        return mudou;
-    }
-
     void formatarDiaSemanaRelogioTft(
         const struct tm& dataHora,
         char* destino,
@@ -208,6 +169,35 @@ namespace {
             dataHora.tm_mday,
             dataHora.tm_mon + 1
         );
+    }
+
+    void preencherCabecalhoPrincipal(EstadoUiTftPoc& estado) {
+        estado.horarioDisponivel = horarioRelogioDisponivel;
+        if (horarioRelogioDisponivel) {
+            estado.hora = ultimaDataHoraRelogio.tm_hour;
+            estado.minuto = ultimaDataHoraRelogio.tm_min;
+            estado.segundo = ultimaDataHoraRelogio.tm_sec;
+            formatarDiaSemanaRelogioTft(
+                ultimaDataHoraRelogio,
+                estado.titulo,
+                sizeof(estado.titulo)
+            );
+            formatarDataRelogioTft(
+                ultimaDataHoraRelogio,
+                estado.data,
+                sizeof(estado.data)
+            );
+        } else {
+            copiarTextoTft(
+                estado.titulo,
+                sizeof(estado.titulo),
+                "Horário indisponível"
+            );
+        }
+        estado.chimeAtivo = chimeAtivoRelogio;
+        estado.climaValido = climaRelogioValido;
+        estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
+        estado.umidadePercentual = umidadeRelogioPercentual;
     }
 
     void preencherEstadoUiTftPoc(EstadoUiTftPoc& estado) {
@@ -249,39 +239,7 @@ namespace {
 
             case TelaDisplay::RADIO:
                 estado.tela = TelaUiTftPoc::RADIO_WEB;
-                copiarTextoTft(
-                    estado.titulo,
-                    sizeof(estado.titulo),
-                    "Rádio Web"
-                );
-                {
-                    int volumeLimitado = constrain(
-                        volumeBarraInferior,
-                        VOLUME_MINIMO,
-                        VOLUME_MAXIMO
-                    );
-                    int volumePercentual =
-                        (volumeLimitado * 100 + VOLUME_MAXIMO / 2) /
-                        VOLUME_MAXIMO;
-
-                    if (horarioTopoWebDisponivel) {
-                        snprintf(
-                            estado.indicadorTopoDireito,
-                            sizeof(estado.indicadorTopoDireito),
-                            "WEB · %d%% · %02d:%02d",
-                            volumePercentual,
-                            ultimaDataHoraTopoWeb.tm_hour,
-                            ultimaDataHoraTopoWeb.tm_min
-                        );
-                    } else {
-                        snprintf(
-                            estado.indicadorTopoDireito,
-                            sizeof(estado.indicadorTopoDireito),
-                            "WEB · %d%% · --:--",
-                            volumePercentual
-                        );
-                    }
-                }
+                preencherCabecalhoPrincipal(estado);
                 copiarTextoTft(
                     estado.estacao,
                     sizeof(estado.estacao),
@@ -292,23 +250,17 @@ namespace {
                     sizeof(estado.estadoWeb),
                     estadoRadioWebTftAtual
                 );
+                estado.radioWebMutada = radioWebMutadaAtual;
                 estado.estrelasWeb = estrelasRadioWebTftAtual;
+                estado.posicaoRadioWeb = posicaoRadioWebTftAtual;
+                estado.quantidadeRadiosWeb = quantidadeRadiosWebTftAtual;
                 estado.dadosWebValidos =
-                    modoFaixaCentral == ModoFaixaCentral::ROLAGEM &&
                     statusAudioTftDisponivel &&
-                    (
-                        ultimoStatusAudioTft.estado == EstadoAudio::TOCANDO ||
-                        ultimoStatusAudioTft.estado == EstadoAudio::DEGRADADO
-                    );
-                estado.selecaoWeb =
-                    modoFaixaCentral == ModoFaixaCentral::SELECAO;
+                    ultimoStatusAudioTft.estado == EstadoAudio::TOCANDO;
                 if (estado.dadosWebValidos) {
                     copiarTextoTft(estado.faixa, sizeof(estado.faixa), ultimoStatusAudioTft.titulo);
                     copiarTextoTft(estado.codec, sizeof(estado.codec), ultimoStatusAudioTft.codec);
                     estado.bitrate = ultimoStatusAudioTft.bitrate;
-                    estado.bufferBytes = ultimoStatusAudioTft.bufferBytes;
-                    estado.bufferTotalBytes =
-                        ultimoStatusAudioTft.bufferTotalBytes;
                     estado.bufferMs = ultimoStatusAudioTft.bufferMilissegundos;
                 }
                 estado.wifiConectado = wifiTftConectado;
@@ -317,28 +269,7 @@ namespace {
 
             case TelaDisplay::RELOGIO:
                 estado.tela = TelaUiTftPoc::RELOGIO;
-                estado.horarioDisponivel = horarioRelogioDisponivel;
-                if (horarioRelogioDisponivel) {
-                    estado.hora = ultimaDataHoraRelogio.tm_hour;
-                    estado.minuto = ultimaDataHoraRelogio.tm_min;
-                    estado.segundo = ultimaDataHoraRelogio.tm_sec;
-                    formatarDiaSemanaRelogioTft(
-                        ultimaDataHoraRelogio,
-                        estado.titulo,
-                        sizeof(estado.titulo)
-                    );
-                    formatarDataRelogioTft(
-                        ultimaDataHoraRelogio,
-                        estado.data,
-                        sizeof(estado.data)
-                    );
-                } else {
-                    copiarTextoTft(
-                        estado.titulo,
-                        sizeof(estado.titulo),
-                        "Horário indisponível"
-                    );
-                }
+                preencherCabecalhoPrincipal(estado);
                 estado.proximoAlarmeDisponivel =
                     proximoAlarmeRelogio.disponivel;
                 if (proximoAlarmeRelogio.disponivel) {
@@ -367,11 +298,6 @@ namespace {
                     statusAlarmesRelogio.quantidade,
                     static_cast<size_t>(UINT8_MAX)
                 ));
-                estado.chimeAtivo = chimeAtivoRelogio;
-                estado.climaValido = climaRelogioValido;
-                estado.temperaturaDecimosC =
-                    temperaturaRelogioDecimosC;
-                estado.umidadePercentual = umidadeRelogioPercentual;
                 break;
 
             case TelaDisplay::ALARME:
@@ -688,30 +614,6 @@ namespace {
         }
     }
 
-    void mostrarTextoEstaticoNaFaixaCentral(
-        const String& texto,
-        const char* nomeRadioTft,
-        const char* estadoRadioTft,
-        int indiceAtual,
-        int quantidadeRadios,
-        ModoFaixaCentral modo
-    ) {
-        if (!disponivel) {
-            return;
-        }
-
-        nomeRadioAtual = texto;
-        nomeRadioWebTftAtual = nomeRadioTft != nullptr ? nomeRadioTft : "";
-        estadoRadioWebTftAtual =
-            estadoRadioTft != nullptr ? estadoRadioTft : "";
-        indiceRadioAtual = indiceAtual;
-        quantidadeRadiosAtual = quantidadeRadios;
-        telaAtual = TelaDisplay::RADIO;
-        exibindoVolumeNaBarraInferior = false;
-        modoFaixaCentral = modo;
-        solicitarApresentacao();
-    }
-
     void tarefaDisplay(void* parametro) {
         (void)parametro;
 
@@ -810,49 +712,26 @@ void mostrarMensagem(
 
 void mostrarNomeRadio(
     const String& nome,
-    int indiceAtual,
-    int quantidadeRadios,
-    uint8_t estrelas
+    uint8_t estrelas,
+    const char* estado,
+    bool mutada,
+    uint8_t posicao,
+    uint8_t quantidade
 ) {
     BloqueioDisplay bloqueio;
     if (!bloqueio.foiAdquirido() || !disponivel) {
         return;
     }
 
-    nomeRadioAtual = nome;
     nomeRadioWebTftAtual = nome;
-    estadoRadioWebTftAtual = "Reproduzindo";
-    indiceRadioAtual = indiceAtual;
-    quantidadeRadiosAtual = quantidadeRadios;
+    estadoRadioWebTftAtual = estado;
     estrelasRadioWebTftAtual = estrelas > 5 ? 5 : estrelas;
+    radioWebMutadaAtual = mutada;
+    posicaoRadioWebTftAtual = posicao;
+    quantidadeRadiosWebTftAtual = quantidade;
     telaAtual = TelaDisplay::RADIO;
     exibindoVolumeNaBarraInferior = false;
-    modoFaixaCentral = ModoFaixaCentral::ROLAGEM;
     solicitarApresentacao();
-}
-
-void mostrarSelecaoRadio(
-    const String& nome,
-    int indiceSelecionado,
-    int quantidadeRadios,
-    uint8_t estrelas
-) {
-    BloqueioDisplay bloqueio;
-
-    if (!bloqueio.foiAdquirido()) {
-        return;
-    }
-
-    estrelasRadioWebTftAtual = estrelas > 5 ? 5 : estrelas;
-
-    mostrarTextoEstaticoNaFaixaCentral(
-        nome,
-        nome.c_str(),
-        "Pré-seleção · A para conectar",
-        indiceSelecionado,
-        quantidadeRadios,
-        ModoFaixaCentral::SELECAO
-    );
 }
 
 void mostrarVolume(
@@ -870,10 +749,10 @@ void mostrarVolume(
 
     volumeBarraInferior = volume;
     const bool mostrarSobreposicao =
-        telaAtual == TelaDisplay::RADIO;
+        EXIBIR_JANELA_VOLUME && telaAtual == TelaDisplay::RADIO;
     exibindoVolumeNaBarraInferior = mostrarSobreposicao;
 
-    if (mostrarSobreposicao) {
+    if (telaAtual == TelaDisplay::RADIO) {
         solicitarApresentacao();
     }
 }
@@ -1121,9 +1000,7 @@ void processarDisplay() {
         if (telaAtual == TelaDisplay::RELOGIO) {
             atualizarTelaRelogio(forcarAtualizacao);
         } else if (telaAtual == TelaDisplay::RADIO) {
-            if (atualizarHorarioTopoWeb()) {
-                marcarModeloTftAlterado();
-            }
+            atualizarTelaRelogio(forcarAtualizacao);
             atualizarDadosRadioWeb(forcarAtualizacao);
         }
 

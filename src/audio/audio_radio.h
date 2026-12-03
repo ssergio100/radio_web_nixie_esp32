@@ -9,7 +9,6 @@ enum class EstadoAudio : uint8_t {
     CONECTANDO,
     BUFFERIZANDO,
     TOCANDO,
-    DEGRADADO,
     RECONECTANDO,
     ERRO
 };
@@ -73,6 +72,7 @@ bool suspenderAudio();
 bool retomarAudio(int volume, bool paraPlayer = false);
 
 void alterarVolumeAudio(int volume);
+bool definirMuteAudio(bool mutado);
 void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb);
 void configurarAtenuacaoPcm5102a(int8_t atenuacaoDb);
 
