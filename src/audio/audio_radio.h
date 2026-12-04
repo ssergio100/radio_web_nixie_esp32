@@ -37,9 +37,13 @@ struct StatusAudio {
     char ultimoErro[192] = "";
 };
 
-// Cria o serviço proprietário. Quando iniciarDesligado é true, decoder e I2S
-// permanecem ausentes até a primeira chamada de retomarAudio().
+// Prepara o estado do audio. Quando iniciarDesligado e true, decoder e I2S
+// permanecem ausentes ate a primeira chamada de retomarAudio().
 bool iniciarAudio(int volume, bool iniciarDesligado = false);
+
+// Alimenta cooperativamente a recepcao HTTP e processa supervisao e eventos.
+// Deve ser chamada em todas as iteracoes do loop principal.
+void processarAudio();
 
 bool tocarRadio(
     const String& nome,
@@ -64,12 +68,11 @@ bool garantirSomPadraoAlarme();
 
 bool pararAudio();
 
-// Bloqueia até destruir o decoder, remover o canal I2S e deixar as linhas em
-// nível baixo. Retorna false se a confirmação não chegar no prazo.
+// Destroi o decoder, remove o canal I2S e deixa as linhas em nivel baixo.
 bool suspenderAudio();
 
-// Recria decoder e I2S, reativa a tarefa dedicada e restaura o volume.
-bool retomarAudio(int volume, bool paraPlayer = false);
+// Recria decoder e I2S e restaura o volume.
+bool retomarAudio(int volume);
 
 void alterarVolumeAudio(int volume);
 bool definirMuteAudio(bool mutado);

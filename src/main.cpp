@@ -5,7 +5,7 @@
  * armazenamento/servidor, lista de estações e serviço de áudio web.
  *
  * O loop() apenas coordena os módulos. A reprodução de áudio acontece em
- * uma tarefa dedicada implementada em audio_radio.cpp.
+ * cooperativamente pelo loop principal e pela tarefa interna da biblioteca.
  * As regras de estados, volume, estações e arquivos permanecem neste arquivo para
  * que o fluxo principal do produto possa ser lido em um só lugar.
  */
@@ -376,6 +376,8 @@ void setup() {
 // =====================================================
 
 void loop() {
+    processarAudio();
+
     LeituraControles leituraControles =
         lerControles();
 
@@ -402,8 +404,8 @@ void loop() {
     // Precisa ocorrer antes de qualquer retorno antecipado do coordenador.
     processarDfPlayer();
 
-    // A interface física tem precedência sobre todos os serviços
-    // cooperativos. Áudio e display continuam em suas tarefas dedicadas.
+    // A interface fisica tem precedencia sobre os demais servicos
+    // cooperativos. O display continua em sua tarefa dedicada.
     processarRelogio();
     processarSensorClima();
     processarNixies();
@@ -633,13 +635,7 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
         disparo.somDfPlayer == 0 &&
         !pcm5102aEstaAtivo()
     ) {
-        const bool usarSomPadrao =
-            !disparo.radioWebUltimaEstacao &&
-            (
-                disparo.radioId == 0 ||
-                obterRadioPorId(disparo.radioId) == nullptr
-            );
-        if (!retomarAudio(disparo.volume, usarSomPadrao)) {
+        if (!retomarAudio(disparo.volume)) {
             Serial.println(
                 "Alarme: falha ao retomar o servico de audio."
             );
@@ -722,7 +718,7 @@ void prepararFonteAlarme() {
             alarmeAtual.somDfPlayer = 0;
             if (
                 !pcm5102aEstaAtivo() &&
-                !retomarAudio(alarmeAtual.volume, true)
+                !retomarAudio(alarmeAtual.volume)
             ) {
                 Serial.println(
                     "Alarme: falha ao preparar audio para fallback."
@@ -862,7 +858,7 @@ void processarExecucaoAlarme() {
             alarmeAtual.somDfPlayer = 0;
             if (
                 !pcm5102aEstaAtivo() &&
-                !retomarAudio(alarmeAtual.volume, true)
+                !retomarAudio(alarmeAtual.volume)
             ) {
                 Serial.println(
                     "Alarme: fallback do DFPlayer sem audio digital."

@@ -348,15 +348,9 @@ constexpr uint32_t DESVIO_MINIMO_AJUSTE_RTC_SEGUNDOS = 2;
 // Ajustes internos
 // =====================================================
 
-// O serviço de rede acompanha o núcleo Arduino; a tarefa interna da biblioteca
-// decodifica e abastece o I2S no núcleo oposto, conforme o template oficial.
-constexpr int NUCLEO_SERVICO_AUDIO = ARDUINO_RUNNING_CORE;
+// A loopTask alimenta cooperativamente a rede; a tarefa interna da biblioteca
+// decodifica e abastece o I2S no nucleo oposto, como no exemplo minimo.
 constexpr int NUCLEO_DECODIFICADOR_AUDIO = 1 - ARDUINO_RUNNING_CORE;
-constexpr uint32_t PILHA_SERVICO_AUDIO_BYTES = 12288;
-constexpr UBaseType_t PRIORIDADE_SERVICO_AUDIO_RADIO = 3;
-
-constexpr uint32_t INTERVALO_SERVICO_AUDIO_RADIO_MS = 1;
-constexpr uint32_t INTERVALO_SERVICO_AUDIO_PLAYER_MS = 3;
 
 // Tratamento dos controles
 constexpr unsigned long TEMPO_VALIDACAO_CLIQUE_ENCODER_MS = 30;

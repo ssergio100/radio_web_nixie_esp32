@@ -15,7 +15,6 @@
 #include "Audio.h"
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
@@ -33,22 +32,6 @@ constexpr uint32_t TEMPO_LIMITE_BUFFERIZACAO_MS =
 constexpr uint32_t INTERVALO_AMOSTRA_STATUS_MS =
     250;
 
-constexpr uint32_t TEMPO_LIMITE_DESLIGAMENTO_AUDIO_MS =
-    2000;
-
-constexpr uint32_t TEMPO_LIMITE_INICIALIZACAO_AUDIO_MS =
-    5000;
-
-enum class TipoComandoAudio : uint8_t {
-    TOCAR_RADIO,
-    TOCAR_ALARME_RADIO,
-    TOCAR_ALARME,
-    PARAR,
-    SUSPENDER,
-    RETOMAR,
-    DEFINIR_MUTE
-};
-
 enum class FonteAudioAtiva : uint8_t {
     NENHUMA,
     RADIO,
@@ -56,31 +39,12 @@ enum class FonteAudioAtiva : uint8_t {
     ALARME
 };
 
-struct ComandoAudio {
-    TipoComandoAudio tipo =
-        TipoComandoAudio::PARAR;
-
-    uint8_t volume = 0;
-    bool perfilPlayer = false;
-    bool mutado = false;
-
-    char nome[TAMANHO_NOME_RADIO] = "";
-    char url[TAMANHO_URL_RADIO] = "";
-    char caminhoArquivo[256] = "";
-};
-
 Audio* audio = nullptr;
 
-QueueHandle_t filaComandos = nullptr;
 SemaphoreHandle_t mutexStatus = nullptr;
-SemaphoreHandle_t semaforoAudioDesligado = nullptr;
-SemaphoreHandle_t semaforoAudioIniciado = nullptr;
-TaskHandle_t tarefaAudioHandle = nullptr;
-std::atomic<bool> servicoAudioAtivo{true};
 std::atomic<bool> pcm5102aAtivo{false};
-std::atomic<bool> ultimaInicializacaoBemSucedida{false};
-std::atomic<uint8_t> volumeDesejado{VOLUME_PADRAO};
-std::atomic<bool> ajusteVolumePendente{false};
+std::atomic<uint8_t> eventosAudioPendentes{0};
+uint8_t volumeDesejado = VOLUME_PADRAO;
 std::atomic<uint8_t> atenuacaoRadioWebDb{0};
 std::atomic<int8_t> atenuacaoPcm5102aDb{
     ATENUACAO_DIGITAL_PCM5102A_DB
@@ -116,11 +80,16 @@ char urlDesejada[TAMANHO_URL_RADIO] = "";
 uint32_t inicioBufferizacao = 0;
 uint32_t proximaTentativa = 0;
 uint32_t ultimaAmostraStatus = 0;
-uint32_t geracaoConexaoAudio = 0;
-
 uint8_t falhasConsecutivas = 0;
 FonteAudioAtiva fonteAudioAtiva =
     FonteAudioAtiva::NENHUMA;
+
+enum EventoAudioPendente : uint8_t {
+    EVENTO_STREAM_PRONTO = 1U << 0,
+    EVENTO_STREAM_LENTO = 1U << 1,
+    EVENTO_STREAM_PERDIDO = 1U << 2,
+    EVENTO_FIM = 1U << 3
+};
 
 void definirUsoPcm5102a(bool ativo) {
     definirFonteAmplificadorTpa2016d2(
@@ -130,7 +99,6 @@ void definirUsoPcm5102a(bool ativo) {
 }
 FonteAudioAtiva fonteRadioDesejada =
     FonteAudioAtiva::RADIO;
-bool perfilPlayerAtivo = false;
 
 bool bloquearStatus(
     TickType_t espera = pdMS_TO_TICKS(20)
@@ -350,8 +318,6 @@ void conectarAgora(
     }
 
     proximaTentativa = 0;
-    ++geracaoConexaoAudio;
-
     definirEstado(
         reconexao
             ? EstadoAudio::RECONECTANDO
@@ -408,6 +374,7 @@ void abrirArquivoAlarmeAgora(
     definirEstado(EstadoAudio::BUFFERIZANDO);
 
     audio->stopSong();
+    eventosAudioPendentes.store(0, std::memory_order_release);
     audio->setVolume(volume);
     vTaskDelay(pdMS_TO_TICKS(20));
 
@@ -543,6 +510,13 @@ void registrarNomeEstacao(
     liberarStatus();
 }
 
+void sinalizarEventoAudio(uint8_t evento) {
+    eventosAudioPendentes.fetch_or(
+        evento,
+        std::memory_order_release
+    );
+}
+
 void tratarEventoAudio(
     Audio::msg_t evento
 ) {
@@ -570,36 +544,21 @@ void tratarEventoAudio(
                     "stream ready"
                 ) != nullptr
             ) {
-                marcarStreamPronto();
+                sinalizarEventoAudio(EVENTO_STREAM_PRONTO);
             } else if (
-                (
-                    fonteAudioAtiva == FonteAudioAtiva::RADIO ||
-                    fonteAudioAtiva == FonteAudioAtiva::ALARME_RADIO
-                ) &&
                 strstr(
                     mensagem,
                     "slow stream"
                 ) != nullptr
             ) {
-                registrarFluxoLento();
+                sinalizarEventoAudio(EVENTO_STREAM_LENTO);
             } else if (
                 strstr(
                     mensagem,
                     "Stream lost"
                 ) != nullptr
             ) {
-                if (audio != nullptr && audio->isRunning()) {
-                    inicioBufferizacao =
-                        millis();
-
-                    definirEstado(
-                        EstadoAudio::BUFFERIZANDO
-                    );
-                } else {
-                    agendarReconexao(
-                        "Fluxo da radio perdido"
-                    );
-                }
+                sinalizarEventoAudio(EVENTO_STREAM_PERDIDO);
             }
 
             break;
@@ -623,20 +582,7 @@ void tratarEventoAudio(
             break;
 
         case Audio::evt_eof:
-            if (
-                fonteAudioAtiva == FonteAudioAtiva::RADIO ||
-                fonteAudioAtiva == FonteAudioAtiva::ALARME_RADIO
-            ) {
-                agendarReconexao(
-                    "Fim inesperado do fluxo"
-                );
-            } else if (fonteAudioAtiva == FonteAudioAtiva::ALARME) {
-                fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
-                marcarAlarmeInativo();
-                definirEstado(EstadoAudio::PARADO);
-                Serial.println("Alarme: ciclo de audio finalizado.");
-            }
-
+            sinalizarEventoAudio(EVENTO_FIM);
             break;
 
         default:
@@ -699,10 +645,11 @@ void desligarPcm5102aAgora() {
 
     if (audio != nullptr) {
         audio->setMute(true);
-        audio->stopSong();
         delete audio;
         audio = nullptr;
     }
+
+    eventosAudioPendentes.store(0, std::memory_order_release);
 
     manterLinhasI2sEmNivelBaixo();
 
@@ -764,14 +711,53 @@ void atualizarAmostraStatus() {
         codec
     );
 
-    if (tarefaAudioHandle != nullptr) {
-        statusAudio.stackMinimoBytes =
-            uxTaskGetStackHighWaterMark(
-                tarefaAudioHandle
-            );
-    }
+    statusAudio.stackMinimoBytes =
+        audio->getHighWatermark();
 
     liberarStatus();
+}
+
+void processarEventosAudioPendentes() {
+    const uint8_t eventos = eventosAudioPendentes.exchange(
+        0,
+        std::memory_order_acq_rel
+    );
+
+    if ((eventos & EVENTO_STREAM_PRONTO) != 0) {
+        marcarStreamPronto();
+    }
+    if (
+        (eventos & EVENTO_STREAM_LENTO) != 0 &&
+        (
+            fonteAudioAtiva == FonteAudioAtiva::RADIO ||
+            fonteAudioAtiva == FonteAudioAtiva::ALARME_RADIO
+        )
+    ) {
+        registrarFluxoLento();
+    }
+    if ((eventos & EVENTO_STREAM_PERDIDO) != 0) {
+        if (audio != nullptr && audio->isRunning()) {
+            inicioBufferizacao = millis();
+            definirEstado(EstadoAudio::BUFFERIZANDO);
+        } else {
+            agendarReconexao("Fluxo da radio perdido");
+        }
+    }
+    if ((eventos & EVENTO_FIM) == 0) {
+        return;
+    }
+
+    if (
+        fonteAudioAtiva == FonteAudioAtiva::RADIO ||
+        fonteAudioAtiva == FonteAudioAtiva::ALARME_RADIO
+    ) {
+        agendarReconexao("Fim inesperado do fluxo");
+    } else if (fonteAudioAtiva == FonteAudioAtiva::ALARME) {
+        fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
+        marcarAlarmeInativo();
+        definirEstado(EstadoAudio::PARADO);
+        Serial.println("Alarme: ciclo de audio finalizado.");
+    }
 }
 
 void supervisionarAudio() {
@@ -840,395 +826,67 @@ void supervisionarAudio() {
 
 }
 
-void processarComando(
-    const ComandoAudio& comando
+void prepararRadioAgora(
+    const char* nome,
+    const char* url,
+    FonteAudioAtiva fonte,
+    uint8_t volume
 ) {
-    switch (comando.tipo) {
-        case TipoComandoAudio::TOCAR_RADIO:
-        case TipoComandoAudio::TOCAR_ALARME_RADIO:
-        {
-            bool radioDeAlarme =
-                comando.tipo == TipoComandoAudio::TOCAR_ALARME_RADIO;
+    fonteRadioDesejada = fonte;
+    copiarTexto(nomeDesejado, sizeof(nomeDesejado), nome);
+    copiarTexto(urlDesejada, sizeof(urlDesejada), url);
+    falhasConsecutivas = 0;
+    proximaTentativa = 0;
+    eventosAudioPendentes.store(0, std::memory_order_release);
 
-            fonteRadioDesejada =
-                radioDeAlarme
-                    ? FonteAudioAtiva::ALARME_RADIO
-                    : FonteAudioAtiva::RADIO;
-            perfilPlayerAtivo = false;
-            vTaskPrioritySet(
-                nullptr,
-                PRIORIDADE_SERVICO_AUDIO_RADIO
-            );
-
-            copiarTexto(
-                nomeDesejado,
-                sizeof(nomeDesejado),
-                comando.nome
-            );
-            copiarTexto(
-                urlDesejada,
-                sizeof(urlDesejada),
-                comando.url
-            );
-
-            falhasConsecutivas = 0;
-            proximaTentativa = 0;
-            if (radioDeAlarme) {
-                audio->setVolume(comando.volume);
-            } else {
-                limparStatusAlarme();
-            }
-
-            atualizarRadioStatus(nomeDesejado);
-
-            if (radioDeAlarme) {
-                atualizarStatusAlarme(
-                    true,
-                    false,
-                    false,
-                    false,
-                    true
-                );
-            }
-
-            limparErro();
-            conectarAgora(false);
-            break;
-        }
-
-
-
-        case TipoComandoAudio::TOCAR_ALARME:
-            perfilPlayerAtivo = true;
-            vTaskPrioritySet(
-                nullptr,
-                PRIORIDADE_SERVICO_AUDIO_RADIO
-            );
-
-            falhasConsecutivas = 0;
-            proximaTentativa = 0;
-            abrirArquivoAlarmeAgora(
-                comando.caminhoArquivo,
-                comando.volume
-            );
-            break;
-
-        case TipoComandoAudio::PARAR:
-            limparStatusAlarme();
-            nomeDesejado[0] = '\0';
-            urlDesejada[0] = '\0';
-            proximaTentativa = 0;
-            falhasConsecutivas = 0;
-            fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
-
-            audio->stopSong();
-
-            definirEstado(
-                EstadoAudio::PARADO
-            );
-            break;
-
-        case TipoComandoAudio::SUSPENDER:
-            limparStatusAlarme();
-            nomeDesejado[0] = '\0';
-            urlDesejada[0] = '\0';
-            proximaTentativa = 0;
-            falhasConsecutivas = 0;
-            fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
-
-            desligarPcm5102aAgora();
-            atualizarRadioStatus("");
-            definirEstado(EstadoAudio::DESLIGADO);
-            servicoAudioAtivo.store(
-                false,
-                std::memory_order_release
-            );
-            if (semaforoAudioDesligado != nullptr) {
-                xSemaphoreGive(semaforoAudioDesligado);
-            }
-            break;
-
-        case TipoComandoAudio::RETOMAR:
-            // RETOMAR também precisa reativar o laço dentro da própria
-            // tarefa. Em uma alternância rápida, SUSPENDER e RETOMAR podem
-            // estar juntos na fila; o último comando deve determinar o estado.
-            perfilPlayerAtivo = comando.perfilPlayer;
-            vTaskPrioritySet(
-                nullptr,
-                perfilPlayerAtivo
-                    ? PRIORIDADE_SERVICO_AUDIO_RADIO
-                    : PRIORIDADE_SERVICO_AUDIO_RADIO
-            );
-
-            ultimaInicializacaoBemSucedida.store(
-                iniciarPcm5102aAgora(comando.volume),
-                std::memory_order_release
-            );
-
-            if (ultimaInicializacaoBemSucedida.load(
-                std::memory_order_acquire
-            )) {
-                servicoAudioAtivo.store(
-                    true,
-                    std::memory_order_release
-                );
-                definirEstado(EstadoAudio::PARADO);
-            } else {
-                servicoAudioAtivo.store(
-                    false,
-                    std::memory_order_release
-                );
-                definirEstado(EstadoAudio::ERRO);
-                Serial.println(
-                    "Falha ao recriar decoder e I2S."
-                );
-            }
-
-            if (semaforoAudioIniciado != nullptr) {
-                xSemaphoreGive(semaforoAudioIniciado);
-            }
-            break;
-
-        case TipoComandoAudio::DEFINIR_MUTE:
-            audio->setMute(comando.mutado);
-            break;
+    const bool radioDeAlarme = fonte == FonteAudioAtiva::ALARME_RADIO;
+    if (radioDeAlarme) {
+        audio->setVolume(volume);
+        atualizarStatusAlarme(true, false, false, false, true);
+    } else {
+        limparStatusAlarme();
     }
+
+    atualizarRadioStatus(nomeDesejado);
+    limparErro();
+    conectarAgora(false);
 }
 
-void tarefaAudio(
-    void* parametro
-) {
-    (void)parametro;
+void pararAudioAgora() {
+    limparStatusAlarme();
+    nomeDesejado[0] = '\0';
+    urlDesejada[0] = '\0';
+    proximaTentativa = 0;
+    falhasConsecutivas = 0;
+    fonteAudioAtiva = FonteAudioAtiva::NENHUMA;
+    eventosAudioPendentes.store(0, std::memory_order_release);
 
-    ComandoAudio comando;
-
-    // Diagnostico restrito a tarefa proprietaria do objeto Audio.
-    constexpr uint32_t JANELA_DIAGNOSTICO_MS = 5000;
-    uint32_t janelaInicioMs = 0;
-    uint32_t geracaoMedida = UINT32_MAX;
-    uint32_t chamadas = 0;
-    uint64_t somaDuracoesUs = 0;
-    uint32_t maiorDuracaoUs = 0;
-    uint32_t proximaAmostraBufferMs = 0;
-    uint32_t bufferInicial = 0;
-    uint32_t bufferFinal = 0;
-    uint32_t bufferMinimo = UINT32_MAX;
-    uint32_t bufferMaximo = 0;
-    uint32_t amostrasBuffer = 0;
-
-    while (true) {
-        if (!servicoAudioAtivo.load(
-            std::memory_order_acquire
-        )) {
-            ulTaskNotifyTake(
-                pdTRUE,
-                portMAX_DELAY
-            );
-
-            continue;
-        }
-
-        while (
-            xQueueReceive(
-                filaComandos,
-                &comando,
-                0
-            ) == pdTRUE
-        ) {
-            processarComando(comando);
-
-            if (
-                !servicoAudioAtivo.load(std::memory_order_acquire) ||
-                audio == nullptr
-            ) {
-                break;
-            }
-        }
-
-        // SUSPENDER destrói o objeto Audio nesta própria tarefa. Não pode
-        // existir nenhuma chamada ao decoder depois da confirmação enviada ao
-        // coordenador.
-        if (
-            !servicoAudioAtivo.load(std::memory_order_acquire) ||
-            audio == nullptr
-        ) {
-            continue;
-        }
-
-        // O ajuste interativo sempre vence comandos de transição que também
-        // carregam volume (alarme e retomada). Vários detentes são
-        // consolidados no valor mais recente.
-        if (ajusteVolumePendente.exchange(
-            false,
-            std::memory_order_acq_rel
-        )) {
-            audio->setVolume(
-                volumeDesejado.load(std::memory_order_acquire)
-            );
-        }
-
-        // Reinicia a janela ao trocar de stream, reconectar ou parar.
-        const bool radioAtiva =
-            fonteAudioAtiva == FonteAudioAtiva::RADIO ||
-            fonteAudioAtiva == FonteAudioAtiva::ALARME_RADIO;
-
-        if (!radioAtiva || geracaoMedida != geracaoConexaoAudio) {
-            geracaoMedida = geracaoConexaoAudio;
-            janelaInicioMs = 0;
-            chamadas = 0;
-            somaDuracoesUs = 0;
-            maiorDuracaoUs = 0;
-            proximaAmostraBufferMs = 0;
-            bufferMinimo = UINT32_MAX;
-            bufferMaximo = 0;
-            amostrasBuffer = 0;
-        }
-
-        const uint32_t inicioLoopUs = micros();
-        audio->loop();
-        const uint32_t duracaoLoopUs = micros() - inicioLoopUs;
-
-        supervisionarAudio();
-        atualizarAmostraStatus();
-
-        if (radioAtiva && audio->isRunning()) {
-            const uint32_t agoraMs = millis();
-            if (janelaInicioMs == 0) {
-                janelaInicioMs = agoraMs;
-                proximaAmostraBufferMs = agoraMs;
-            }
-
-            ++chamadas;
-            somaDuracoesUs += duracaoLoopUs;
-            if (duracaoLoopUs > maiorDuracaoUs) {
-                maiorDuracaoUs = duracaoLoopUs;
-            }
-
-            // Amostra buffer a cada 250 ms, sem acesso por outra tarefa.
-            if (static_cast<int32_t>(agoraMs - proximaAmostraBufferMs) >= 0) {
-                const uint32_t bytes = audio->inBufferFilled();
-                if (amostrasBuffer == 0) bufferInicial = bytes;
-                bufferFinal = bytes;
-                if (bytes < bufferMinimo) bufferMinimo = bytes;
-                if (bytes > bufferMaximo) bufferMaximo = bytes;
-                ++amostrasBuffer;
-                proximaAmostraBufferMs = agoraMs + INTERVALO_AMOSTRA_STATUS_MS;
-            }
-
-            const uint32_t decorridoMs = agoraMs - janelaInicioMs;
-            if (decorridoMs >= JANELA_DIAGNOSTICO_MS && chamadas > 0) {
-                const float loopsPorSegundo =
-                    static_cast<float>(chamadas) * 1000.0f / decorridoMs;
-                const float tempoMedioMs =
-                    static_cast<float>(somaDuracoesUs) / chamadas / 1000.0f;
-                const int32_t variacaoBytes =
-                    static_cast<int32_t>(bufferFinal) -
-                    static_cast<int32_t>(bufferInicial);
-
-                Serial.printf(
-                    "Audio diag (%lu ms): %.1f loops/s | medio %.3f ms | "
-                    "maximo %.3f ms\n",
-                    (unsigned long)decorridoMs,
-                    loopsPorSegundo,
-                    tempoMedioMs,
-                    maiorDuracaoUs / 1000.0f
-                );
-                if (amostrasBuffer > 0) {
-                    Serial.printf(
-                        "Audio buffer: inicial %lu | final %lu | "
-                        "minimo %lu | maximo %lu | variacao %+ld bytes/janela\n",
-                        (unsigned long)bufferInicial,
-                        (unsigned long)bufferFinal,
-                        (unsigned long)bufferMinimo,
-                        (unsigned long)bufferMaximo,
-                        (long)variacaoBytes
-                    );
-                }
-
-                janelaInicioMs = 0;
-                chamadas = 0;
-                somaDuracoesUs = 0;
-                maiorDuracaoUs = 0;
-                amostrasBuffer = 0;
-                bufferMinimo = UINT32_MAX;
-                bufferMaximo = 0;
-            }
-        } else {
-            janelaInicioMs = 0;
-            chamadas = 0;
-            somaDuracoesUs = 0;
-            maiorDuracaoUs = 0;
-            amostrasBuffer = 0;
-            bufferMinimo = UINT32_MAX;
-            bufferMaximo = 0;
-        }
-
-        vTaskDelay(
-            pdMS_TO_TICKS(
-                perfilPlayerAtivo
-                    ? INTERVALO_SERVICO_AUDIO_PLAYER_MS
-                    : INTERVALO_SERVICO_AUDIO_RADIO_MS
-            )
-        );
+    if (audio != nullptr) {
+        audio->stopSong();
     }
-}
-
-bool enviarComando(
-    const ComandoAudio& comando
-) {
-    if (filaComandos == nullptr) {
-        return false;
-    }
-
-    return
-        xQueueSend(
-            filaComandos,
-            &comando,
-            pdMS_TO_TICKS(20)
-        ) == pdTRUE;
+    eventosAudioPendentes.store(0, std::memory_order_release);
+    definirEstado(EstadoAudio::PARADO);
 }
 
 }
 
 bool iniciarAudio(int volume, bool iniciarDesligado) {
-    if (tarefaAudioHandle != nullptr) {
+    if (mutexStatus != nullptr) {
         return true;
     }
 
-    mutexStatus =
-        xSemaphoreCreateMutex();
-
-    semaforoAudioDesligado =
-        xSemaphoreCreateBinary();
-
-    semaforoAudioIniciado =
-        xSemaphoreCreateBinary();
-
-    filaComandos =
-        xQueueCreate(
-            8,
-            sizeof(ComandoAudio)
-        );
-
-    if (
-        mutexStatus == nullptr ||
-        semaforoAudioDesligado == nullptr ||
-        semaforoAudioIniciado == nullptr ||
-        filaComandos == nullptr
-    ) {
-        Serial.println(
-            "Falha ao criar o servico de audio."
-        );
-
+    mutexStatus = xSemaphoreCreateMutex();
+    if (mutexStatus == nullptr) {
+        Serial.println("Falha ao criar a protecao do estado de audio.");
         return false;
     }
 
-    int volumeLimitado =
-        constrain(
-            volume,
-            VOLUME_MINIMO,
-            VOLUME_MAXIMO
-        );
+    const int volumeLimitado = constrain(
+        volume,
+        VOLUME_MINIMO,
+        VOLUME_MAXIMO
+    );
+    volumeDesejado = static_cast<uint8_t>(volumeLimitado);
 
     if (!iniciarDesligado) {
         definirUsoPcm5102a(true);
@@ -1244,51 +902,14 @@ bool iniciarAudio(int volume, bool iniciarDesligado) {
             "Falha ao inicializar I2S ou PSRAM."
         );
 
+        vSemaphoreDelete(mutexStatus);
+        mutexStatus = nullptr;
+
         return false;
     }
-
-    // A interface e a ESP32-audioI2S usam a mesma escala de 0 a 21.
-    volumeDesejado.store(
-        static_cast<uint8_t>(volumeLimitado),
-        std::memory_order_release
-    );
 
     if (iniciarDesligado) {
         manterLinhasI2sEmNivelBaixo();
-        servicoAudioAtivo.store(false, std::memory_order_release);
-    } else {
-        servicoAudioAtivo.store(true, std::memory_order_release);
-    }
-
-    BaseType_t criada =
-        xTaskCreatePinnedToCore(
-            tarefaAudio,
-            "AudioService",
-            PILHA_SERVICO_AUDIO_BYTES,
-            nullptr,
-            PRIORIDADE_SERVICO_AUDIO_RADIO,
-            &tarefaAudioHandle,
-            NUCLEO_SERVICO_AUDIO
-        );
-
-    if (criada != pdPASS) {
-        tarefaAudioHandle = nullptr;
-        desligarPcm5102aAgora();
-        definirUsoPcm5102a(false);
-
-        definirErro(
-            "Falha ao criar a tarefa de audio"
-        );
-
-        definirEstado(
-            EstadoAudio::ERRO
-        );
-
-        Serial.println(
-            "Falha ao criar a tarefa de audio."
-        );
-
-        return false;
     }
 
     definirEstado(
@@ -1299,17 +920,29 @@ bool iniciarAudio(int volume, bool iniciarDesligado) {
 
     if (audio != nullptr) {
         Serial.printf(
-            "Servico de audio iniciado. Biblioteca %s, volume %d.\n",
+            "Audio cooperativo iniciado. Biblioteca %s, volume %d.\n",
             audio->getVersion(),
             volumeLimitado
         );
     } else {
         Serial.println(
-            "Servico de audio pronto em standby; decoder e I2S desligados."
+            "Audio cooperativo pronto em standby; decoder e I2S desligados."
         );
     }
 
     return true;
+}
+
+void processarAudio() {
+    if (audio == nullptr) {
+        return;
+    }
+
+    audio->loop();
+    processarEventosAudioPendentes();
+    supervisionarAudio();
+    atualizarAmostraStatus();
+    delay(1);
 }
 
 bool tocarRadio(
@@ -1329,24 +962,18 @@ bool tocarRadio(
         return false;
     }
 
-    ComandoAudio comando;
+    if (audio == nullptr) {
+        definirErro("Decoder de audio desligado");
+        return false;
+    }
 
-    comando.tipo =
-        TipoComandoAudio::TOCAR_RADIO;
-
-    copiarTexto(
-        comando.nome,
-        sizeof(comando.nome),
-        nome.c_str()
+    prepararRadioAgora(
+        nome.c_str(),
+        url.c_str(),
+        FonteAudioAtiva::RADIO,
+        volumeDesejado
     );
-
-    copiarTexto(
-        comando.url,
-        sizeof(comando.url),
-        url.c_str()
-    );
-
-    return enviarComando(comando);
+    return true;
 }
 
 bool tocarRadioAlarme(
@@ -1359,27 +986,21 @@ bool tocarRadioAlarme(
         return false;
     }
 
-    ComandoAudio comando;
-    comando.tipo = TipoComandoAudio::TOCAR_ALARME_RADIO;
-    comando.volume = static_cast<uint8_t>(
-        constrain(volume, VOLUME_MINIMO, VOLUME_MAXIMO)
-    );
+    if (audio == nullptr) {
+        definirErro("Decoder de audio desligado");
+        return false;
+    }
 
-    copiarTexto(
-        comando.nome,
-        sizeof(comando.nome),
-        nome.c_str()
+    prepararRadioAgora(
+        nome.c_str(),
+        url.c_str(),
+        FonteAudioAtiva::ALARME_RADIO,
+        static_cast<uint8_t>(
+            constrain(volume, VOLUME_MINIMO, VOLUME_MAXIMO)
+        )
     );
-    copiarTexto(
-        comando.url,
-        sizeof(comando.url),
-        url.c_str()
-    );
-
-    return enviarComando(comando);
+    return true;
 }
-
-
 
 bool tocarArquivoAlarme(
     const String& caminho,
@@ -1390,130 +1011,75 @@ bool tocarArquivoAlarme(
         return false;
     }
 
-    ComandoAudio comando;
-    comando.tipo = TipoComandoAudio::TOCAR_ALARME;
-    comando.volume = static_cast<uint8_t>(
-        constrain(volume, VOLUME_MINIMO, VOLUME_MAXIMO)
-    );
-
-    copiarTexto(
-        comando.caminhoArquivo,
-        sizeof(comando.caminhoArquivo),
-        caminho.c_str()
-    );
-
-    return enviarComando(comando);
-}
-
-bool pararAudio() {
-    ComandoAudio comando;
-
-    comando.tipo =
-        TipoComandoAudio::PARAR;
-
-    return enviarComando(comando);
-}
-
-bool suspenderAudio() {
-    if (
-        tarefaAudioHandle == nullptr ||
-        semaforoAudioDesligado == nullptr
-    ) {
+    if (audio == nullptr) {
+        definirErro("Decoder de audio desligado");
         return false;
     }
 
+    falhasConsecutivas = 0;
+    proximaTentativa = 0;
+    eventosAudioPendentes.store(0, std::memory_order_release);
+    abrirArquivoAlarmeAgora(
+        caminho.c_str(),
+        static_cast<uint8_t>(
+            constrain(volume, VOLUME_MINIMO, VOLUME_MAXIMO)
+        )
+    );
+    return true;
+}
+
+bool pararAudio() {
+    if (audio == nullptr) {
+        return true;
+    }
+    pararAudioAgora();
+    return true;
+}
+
+bool suspenderAudio() {
     if (!pcm5102aAtivo.load(std::memory_order_acquire)) {
         manterLinhasI2sEmNivelBaixo();
         definirUsoPcm5102a(false);
         return true;
     }
 
-    xSemaphoreTake(semaforoAudioDesligado, 0);
-
-    ComandoAudio comando;
-
-    comando.tipo =
-        TipoComandoAudio::SUSPENDER;
-
-    if (!enviarComando(comando)) {
-        return false;
-    }
-
-    const bool desligado = xSemaphoreTake(
-        semaforoAudioDesligado,
-        pdMS_TO_TICKS(TEMPO_LIMITE_DESLIGAMENTO_AUDIO_MS)
-    ) == pdTRUE;
-    if (desligado) {
-        definirUsoPcm5102a(false);
-    }
-    return desligado;
+    pararAudioAgora();
+    desligarPcm5102aAgora();
+    atualizarRadioStatus("");
+    definirEstado(EstadoAudio::DESLIGADO);
+    definirUsoPcm5102a(false);
+    return true;
 }
 
-bool retomarAudio(int volume, bool paraPlayer) {
-    if (
-        tarefaAudioHandle == nullptr ||
-        semaforoAudioIniciado == nullptr
-    ) {
+bool retomarAudio(int volume) {
+    if (mutexStatus == nullptr) {
         return false;
     }
 
+    volumeDesejado = static_cast<uint8_t>(
+        constrain(volume, VOLUME_MINIMO, VOLUME_MAXIMO)
+    );
     definirUsoPcm5102a(true);
-
-    xSemaphoreTake(semaforoAudioIniciado, 0);
-    ultimaInicializacaoBemSucedida.store(
-        false,
-        std::memory_order_release
-    );
-
-    ComandoAudio comando;
-
-    comando.tipo =
-        TipoComandoAudio::RETOMAR;
-    comando.perfilPlayer = paraPlayer;
-    comando.volume =
-        static_cast<uint8_t>(
-            constrain(
-                volume,
-                VOLUME_MINIMO,
-                VOLUME_MAXIMO
-            )
-        );
-
-    if (!enviarComando(comando)) {
-        definirUsoPcm5102a(false);
-        return false;
-    }
-
-    servicoAudioAtivo.store(
-        true,
-        std::memory_order_release
-    );
-    xTaskNotifyGive(tarefaAudioHandle);
-
-    if (xSemaphoreTake(
-        semaforoAudioIniciado,
-        pdMS_TO_TICKS(TEMPO_LIMITE_INICIALIZACAO_AUDIO_MS)
-    ) != pdTRUE) {
-        return false;
-    }
-
-    const bool inicializado = ultimaInicializacaoBemSucedida.load(
-        std::memory_order_acquire
-    );
+    const bool inicializado = iniciarPcm5102aAgora(volumeDesejado);
     if (!inicializado) {
         definirUsoPcm5102a(false);
+        definirEstado(EstadoAudio::ERRO);
+        Serial.println("Falha ao recriar decoder e I2S.");
+        return false;
     }
-    return inicializado;
+
+    eventosAudioPendentes.store(0, std::memory_order_release);
+    definirEstado(EstadoAudio::PARADO);
+    return true;
 }
 
 void alterarVolumeAudio(int volume) {
-    volumeDesejado.store(
-        static_cast<uint8_t>(
-            constrain(volume, VOLUME_MINIMO, VOLUME_MAXIMO)
-        ),
-        std::memory_order_release
+    volumeDesejado = static_cast<uint8_t>(
+        constrain(volume, VOLUME_MINIMO, VOLUME_MAXIMO)
     );
-    ajusteVolumePendente.store(true, std::memory_order_release);
+    if (audio != nullptr) {
+        audio->setVolume(volumeDesejado);
+    }
 }
 
 bool definirMuteAudio(bool mutado) {
@@ -1521,10 +1087,8 @@ bool definirMuteAudio(bool mutado) {
         return false;
     }
 
-    ComandoAudio comando;
-    comando.tipo = TipoComandoAudio::DEFINIR_MUTE;
-    comando.mutado = mutado;
-    return enviarComando(comando);
+    audio->setMute(mutado);
+    return true;
 }
 
 void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb) {
@@ -1533,11 +1097,8 @@ void configurarAtenuacaoRadioWeb(uint8_t atenuacaoDb) {
         std::memory_order_release
     );
 
-    // A tarefa proprietária do objeto Audio reaplica o volume atual usando a
-    // nova atenuação; nenhuma chamada ao decoder parte da interface.
-    if (tarefaAudioHandle != nullptr) {
-        ajusteVolumePendente.store(true, std::memory_order_release);
-        xTaskNotifyGive(tarefaAudioHandle);
+    if (audio != nullptr) {
+        audio->setVolume(volumeDesejado);
     }
 }
 
@@ -1551,10 +1112,8 @@ void configurarAtenuacaoPcm5102a(int8_t atenuacaoDb) {
         std::memory_order_release
     );
 
-    // Reaplica o volume atual com a nova atenuação na tarefa do decoder.
-    if (tarefaAudioHandle != nullptr) {
-        ajusteVolumePendente.store(true, std::memory_order_release);
-        xTaskNotifyGive(tarefaAudioHandle);
+    if (audio != nullptr) {
+        audio->setVolume(volumeDesejado);
     }
 }
 
