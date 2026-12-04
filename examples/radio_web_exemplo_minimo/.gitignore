@@ -1,0 +1,5 @@
+.pio/
+.vscode/
+managed_components/
+sdkconfig.teste_aac
+include/credenciais_wifi.h

@@ -672,6 +672,7 @@ bool iniciarPcm5102aAgora(int volume) {
     }
 
     Audio::audio_info_callback = tratarEventoAudio;
+    audio->setAudioTaskCore(NUCLEO_DECODIFICADOR_AUDIO);
 
     if (!audio->setPinout(
         PCM5102A.pinoBclk,
@@ -685,7 +686,6 @@ bool iniciarPcm5102aAgora(int volume) {
         return false;
     }
 
-    audio->setAudioTaskCore(NUCLEO_DECODIFICADOR_AUDIO);
     audio->setVolumeCurve(curvaVolumeRadioWeb);
     audio->setMute(false);
     audio->setVolume(volume);

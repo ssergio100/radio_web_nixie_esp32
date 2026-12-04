@@ -276,6 +276,12 @@ void finalizarExecucaoAlarme(
 
 void setup() {
     Serial.begin(115200);
+    Serial.printf(
+        "\nFIRMWARE OFICIAL radio_web_tef6686 | build %s %s | CPU %u MHz\n",
+        __DATE__,
+        __TIME__,
+        ESP.getCpuFreqMHz()
+    );
 
     // O TFT e a splash entram primeiro. A propria inicializacao dos demais
     // modulos mantem a imagem visivel, sem acrescentar espera artificial.
