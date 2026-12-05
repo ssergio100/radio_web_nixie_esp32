@@ -18,10 +18,13 @@ HardwareSerial serialDfPlayer(UART_DFPLAYER);
 DFRobotDFPlayerMini driverDfPlayer;
 EstadoDfPlayer estado;
 CatalogoSonsDfPlayer catalogo;
-bool saidaDfPlayerAtiva = false;
 bool nivelBusyConhecido = false;
 bool ultimoBusyAtivo = false;
 uint8_t atenuacaoDfPlayerDb = 0;
+constexpr uint8_t COMANDO_CONSULTAR_VOLUME = 0x43;
+constexpr uint8_t COMANDO_CONTAR_ARQUIVOS_SD = 0x48;
+constexpr uint8_t TENTATIVAS_CONSULTA = 2;
+constexpr uint32_t PRAZO_RESPOSTA_TARDIA_MS = 5000;
 
 void definirUsoDfPlayer(bool ativo) {
     definirFonteAmplificadorTpa2016d2(
@@ -31,7 +34,7 @@ void definirUsoDfPlayer(bool ativo) {
 }
 
 void desativarSaidaDfPlayer() {
-    if (!saidaDfPlayerAtiva) {
+    if (estado.uso == UsoDfPlayer::NENHUM) {
         definirUsoDfPlayer(false);
         return;
     }
@@ -44,12 +47,7 @@ void desativarSaidaDfPlayer() {
         );
     }
 
-    driverDfPlayer.disableDAC();
-    saidaDfPlayerAtiva = false;
     definirUsoDfPlayer(false);
-    if (DEBUG_CHIME) {
-        Serial.println("CHIME DEBUG DAC do DFPlayer desligado.");
-    }
 }
 
 uint8_t limitarVolumeEquipamento(uint8_t volume) {
@@ -80,47 +78,65 @@ uint8_t converterVolumeParaModulo(uint8_t volumeEquipamento) {
     ));
 }
 
-void limparRecepcaoSerial() {
-    while (serialDfPlayer.available() > 0) {
-        serialDfPlayer.read();
+bool consultarDfPlayer(uint8_t comandoEsperado, uint16_t& valor) {
+    for (uint8_t tentativa = 1; tentativa <= TENTATIVAS_CONSULTA; tentativa++) {
+        const uint32_t inicioConsulta = millis();
+        if (comandoEsperado == COMANDO_CONSULTAR_VOLUME) {
+            driverDfPlayer.readVolume();
+        } else {
+            driverDfPlayer.readFileCounts();
+        }
+
+        bool respostaImediata = true;
+        while (
+            respostaImediata ||
+            millis() - inicioConsulta < PRAZO_RESPOSTA_TARDIA_MS
+        ) {
+            if (!respostaImediata && !driverDfPlayer.available()) {
+                delay(1);
+                continue;
+            }
+            respostaImediata = false;
+
+            const uint8_t evento = driverDfPlayer.readType();
+            const uint16_t detalhe = driverDfPlayer.read();
+            const uint8_t comando = driverDfPlayer.readCommand();
+            estado.ultimoEvento = evento;
+            estado.detalheUltimoEvento = detalhe;
+
+            if (evento == TimeOut) {
+                Serial.printf(
+                    "DFPlayer RX: timeout; ultimo comando=0x%02X.\n",
+                    static_cast<unsigned>(comando)
+                );
+            } else {
+                Serial.printf(
+                    "DFPlayer RX: evento=%u comando=0x%02X detalhe=%u.\n",
+                    static_cast<unsigned>(evento),
+                    static_cast<unsigned>(comando),
+                    static_cast<unsigned>(detalhe)
+                );
+            }
+
+            if (evento == DFPlayerError) {
+                estado.avisosComunicacao++;
+            }
+            if (
+                evento == DFPlayerFeedBack &&
+                comando == comandoEsperado
+            ) {
+                valor = detalhe;
+                return true;
+            }
+        }
+        Serial.printf(
+            "DFPlayer: consulta 0x%02X sem resposta valida, tentativa %u/%u.\n",
+            static_cast<unsigned>(comandoEsperado),
+            static_cast<unsigned>(tentativa),
+            static_cast<unsigned>(TENTATIVAS_CONSULTA)
+        );
     }
-}
-
-int prepararCatalogoSons() {
-    // Alguns DFPlayers/clones retornam uma contagem incompleta para o comando
-    // específico da pasta (0x4E). Como /01 concentra os sons deste projeto,
-    // usamos a maior resposta entre a pasta e o total de arquivos do SD.
-    limparRecepcaoSerial();
-    const int quantidadePasta =
-        driverDfPlayer.readFileCountsInFolder(PASTA_SONS_DFPLAYER);
-    limparRecepcaoSerial();
-    const int quantidadeCartao = driverDfPlayer.readFileCounts();
-
-    catalogo.quantidadeInformadaPasta = quantidadePasta;
-    catalogo.quantidadeInformadaCartao = quantidadeCartao;
-    catalogo.contagensDivergentes =
-        quantidadePasta >= 0 &&
-        quantidadeCartao >= 0 &&
-        quantidadePasta != quantidadeCartao;
-
-    Serial.printf(
-        "DFPlayer: contagem /%02u=%d; cartao=%d.\n",
-        static_cast<unsigned>(PASTA_SONS_DFPLAYER),
-        quantidadePasta,
-        quantidadeCartao
-    );
-    int quantidade = quantidadeCartao > quantidadePasta
-        ? quantidadeCartao
-        : quantidadePasta;
-
-    if (quantidade > 255) {
-        quantidade = 255;
-    }
-    if (quantidade > 0) {
-        catalogo.disponivel = true;
-        catalogo.quantidade = static_cast<uint8_t>(quantidade);
-    }
-    return quantidade;
+    return false;
 }
 
 bool erroInterrompeReproducao(uint16_t detalhe) {
@@ -136,7 +152,6 @@ bool erroInterrompeReproducao(uint16_t detalhe) {
 bool iniciarDfPlayer() {
     estado = EstadoDfPlayer{};
     catalogo = CatalogoSonsDfPlayer{};
-    saidaDfPlayerAtiva = false;
     nivelBusyConhecido = false;
     ultimoBusyAtivo = false;
     estado.volumeEquipamento = limitarVolumeEquipamento(VOLUME_PADRAO);
@@ -151,28 +166,50 @@ bool iniciarDfPlayer() {
         PIN_DFPLAYER_RX   // TX do ESP envia ao RX do DFPlayer.
     );
 
-    // O ACK fica desativado: alguns módulos e clones devolvem ACK antes da
-    // resposta das consultas, o que desloca a fila da biblioteca. Os eventos
-    // espontâneos e as respostas das consultas continuam disponíveis.
+    // O ACK permanece ativo enquanto as consultas de inicialização são
+    // serializadas. Respostas tardias são preservadas e filtradas pelo comando.
     driverDfPlayer.setTimeOut(TIMEOUT_DFPLAYER_MS);
-    driverDfPlayer.begin(serialDfPlayer, false, true);
+    const bool midiaOnline = driverDfPlayer.begin(serialDfPlayer, true, true);
+    Serial.printf(
+        "DFPlayer: reset concluido; midia durante begin=%u.\n",
+        midiaOnline ? 1U : 0U
+    );
 
-    // Estes dois comandos também estabilizam módulos que acabaram de sair de
-    // reset antes da primeira consulta ao cartão.
-    driverDfPlayer.outputDevice(DFPLAYER_DEVICE_SD);
-    driverDfPlayer.volume(estado.volumeModulo);
-    delay(100);
-
-    int quantidade = prepararCatalogoSons();
-    driverDfPlayer.disableDAC();
-    if (quantidade < 0) {
+    uint16_t volumeLido = 0;
+    if (!consultarDfPlayer(COMANDO_CONSULTAR_VOLUME, volumeLido)) {
         estado.erro = ErroDfPlayer::MODULO_NAO_RESPONDE;
         estado.fase = FaseDfPlayer::ERRO;
         return false;
     }
-
     estado.moduloRespondendo = true;
-    if (quantidade == 0) {
+    Serial.printf(
+        "DFPlayer: comunicacao bidirecional confirmada; volume=%u/30.\n",
+        static_cast<unsigned>(volumeLido)
+    );
+
+    driverDfPlayer.outputDevice(DFPLAYER_DEVICE_SD);
+    driverDfPlayer.volume(estado.volumeModulo);
+
+    uint16_t quantidadeSons = 0;
+    const bool cartaoRespondeu = consultarDfPlayer(
+        COMANDO_CONTAR_ARQUIVOS_SD,
+        quantidadeSons
+    );
+
+    // O ACK deixa de ser necessário após as consultas confirmadas. A segunda
+    // chamada a begin apenas altera esse modo; não reinicia o módulo.
+    driverDfPlayer.begin(serialDfPlayer, false, false);
+    if (!cartaoRespondeu) {
+        estado.erro = ErroDfPlayer::PASTA_SEM_SONS;
+        estado.fase = FaseDfPlayer::ERRO;
+        return false;
+    }
+
+    catalogo.disponivel = quantidadeSons > 0;
+    catalogo.quantidade = catalogo.disponivel
+        ? static_cast<uint8_t>(quantidadeSons > 255 ? 255 : quantidadeSons)
+        : 0;
+    if (!catalogo.disponivel) {
         estado.erro = ErroDfPlayer::PASTA_SEM_SONS;
         estado.fase = FaseDfPlayer::ERRO;
         return false;
@@ -235,9 +272,19 @@ void processarDfPlayer() {
         estado.ultimoEvento = tipo;
         estado.detalheUltimoEvento = detalhe;
 
-        if (tipo == DFPlayerPlayFinished) {
+        if (
+            tipo == DFPlayerPlayFinished &&
+            detalhe == estado.somAtual
+        ) {
             estado.reproduzindo = false;
             estado.fase = FaseDfPlayer::CONCLUIDO;
+        } else if (tipo == DFPlayerPlayFinished) {
+            estado.avisosComunicacao++;
+            Serial.printf(
+                "DFPlayer: fim duplicado do som %u ignorado; atual=%u.\n",
+                static_cast<unsigned>(detalhe),
+                static_cast<unsigned>(estado.somAtual)
+            );
         } else if (tipo == DFPlayerCardRemoved) {
             estado.pronto = false;
             estado.quantidadeSons = 0;
@@ -246,7 +293,13 @@ void processarDfPlayer() {
             estado.fase = FaseDfPlayer::ERRO;
             desativarSaidaDfPlayer();
         } else if (tipo == DFPlayerError) {
-            if (erroInterrompeReproducao(detalhe)) {
+            if (
+                erroInterrompeReproducao(detalhe) &&
+                (
+                    estado.fase == FaseDfPlayer::INICIANDO ||
+                    estado.fase == FaseDfPlayer::TOCANDO
+                )
+            ) {
                 estado.erro = ErroDfPlayer::ERRO_REPORTADO_PELO_MODULO;
                 estado.fase = FaseDfPlayer::ERRO;
                 estado.reproduzindo = false;
@@ -301,17 +354,15 @@ bool reproduzirSomDfPlayer(
     uint8_t volumeEquipamento,
     UsoDfPlayer uso
 ) {
-    if (!estado.pronto) {
+    if (!estado.pronto && !iniciarDfPlayer()) {
         if (DEBUG_CHIME) {
             Serial.printf(
-                "CHIME DEBUG DFPlayer rejeitou pedido: modulo nao pronto, "
+                "CHIME DEBUG DFPlayer rejeitou pedido apos nova sondagem: "
                 "fase=%u erroAnterior=%u.\n",
                 static_cast<unsigned>(estado.fase),
                 static_cast<unsigned>(estado.erro)
             );
         }
-        estado.erro = ErroDfPlayer::NAO_INICIADO;
-        estado.fase = FaseDfPlayer::ERRO;
         return false;
     }
 
@@ -361,12 +412,7 @@ bool reproduzirSomDfPlayer(
         );
     }
 
-    if (!saidaDfPlayerAtiva) {
-        driverDfPlayer.enableDAC();
-        saidaDfPlayerAtiva = true;
-    }
-
-    driverDfPlayer.playFolder(PASTA_SONS_DFPLAYER, numeroSom);
+    driverDfPlayer.play(numeroSom);
     estado.somAtual = numeroSom;
     estado.reproduzindo = false;
     estado.fase = FaseDfPlayer::INICIANDO;
@@ -374,8 +420,7 @@ bool reproduzirSomDfPlayer(
     estado.erro = ErroDfPlayer::NENHUM;
     if (DEBUG_CHIME) {
         Serial.printf(
-            "CHIME DEBUG comando playFolder enviado: /%02u/%03u.mp3.\n",
-            static_cast<unsigned>(PASTA_SONS_DFPLAYER),
+            "CHIME DEBUG comando play enviado: indice=%03u.\n",
             static_cast<unsigned>(numeroSom)
         );
     }
@@ -387,7 +432,7 @@ void pararDfPlayer() {
         driverDfPlayer.stop();
     }
 
-    // Desliga o DAC interno mesmo se a UART deixou de responder.
+    // O TPA2016D2 silencia a saída mesmo se a UART deixou de responder.
     desativarSaidaDfPlayer();
     estado.reproduzindo = false;
     estado.fase = estado.pronto
@@ -397,14 +442,15 @@ void pararDfPlayer() {
 }
 
 void definirVolumeDfPlayer(uint8_t volumeEquipamento) {
-    estado.volumeEquipamento =
+    const uint8_t volumeLimitado =
         limitarVolumeEquipamento(volumeEquipamento);
-    estado.volumeModulo =
-        converterVolumeParaModulo(estado.volumeEquipamento);
-    if (estado.moduloRespondendo) {
-        driverDfPlayer.volume(estado.volumeModulo);
+    const uint8_t volumeModulo = converterVolumeParaModulo(volumeLimitado);
+    const bool volumeAlterado = volumeModulo != estado.volumeModulo;
+    estado.volumeEquipamento = volumeLimitado;
+    estado.volumeModulo = volumeModulo;
+    if (estado.moduloRespondendo && volumeAlterado) {
+        driverDfPlayer.volume(volumeModulo);
     }
-
 }
 
 void configurarAtenuacaoDfPlayer(uint8_t atenuacaoDb) {

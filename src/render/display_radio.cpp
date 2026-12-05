@@ -1,5 +1,6 @@
 #include "src/render/display_radio.h"
 #include "src/audio/audio_radio.h"
+#include "src/audio/dfplayer.h"
 #include "src/nucleo/alarmes.h"
 #include "src/audio/chime.h"
 #include "src/nucleo/configuracao.h"
@@ -290,6 +291,14 @@ namespace {
                         sizeof(estado.proximoAlarmeFonte),
                         proximoAlarmeRelogio.fonte
                     );
+                    if (strcmp(estado.proximoAlarmeFonte, "DFPlayer") == 0) {
+                        strlcat(
+                            estado.proximoAlarmeFonte,
+                            obterCatalogoSonsDfPlayer().disponivel
+                                ? " ON" : " OFF",
+                            sizeof(estado.proximoAlarmeFonte)
+                        );
+                    }
                 }
                 estado.rtcRespondendo = rtcRelogioRespondendo;
                 estado.sincronizacaoNtpValida =

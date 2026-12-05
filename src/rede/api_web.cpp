@@ -631,15 +631,10 @@ void responderCatalogoSonsDfPlayer(WebServer& servidor) {
     snprintf(
         cabecalho,
         sizeof(cabecalho),
-        "{\"disponivel\":%s,\"pasta\":%u,\"quantidade\":%u,"
-        "\"contagemPasta\":%d,\"contagemCartao\":%d,"
-        "\"contagensDivergentes\":%s,\"sons\":[",
+        "{\"disponivel\":%s,\"pasta\":%u,\"quantidade\":%u,\"sons\":[",
         catalogo.disponivel ? "true" : "false",
         static_cast<unsigned>(PASTA_SONS_DFPLAYER),
-        static_cast<unsigned>(catalogo.quantidade),
-        catalogo.quantidadeInformadaPasta,
-        catalogo.quantidadeInformadaCartao,
-        catalogo.contagensDivergentes ? "true" : "false"
+        static_cast<unsigned>(catalogo.quantidade)
     );
     servidor.sendContent(cabecalho);
 

@@ -24,10 +24,11 @@ registradores e entra em shutdown por software. PCM5102A e DFPlayer registram
 seu uso no driver: a primeira fonte acorda o amplificador e a última a parar
 desabilita os dois canais e restaura o shutdown.
 
-O DFPlayer habilita seu DAC interno somente durante alarmes, chime ou prévias.
-Antes de usá-lo, o serviço do PCM5102A é suspenso; se houver fallback para o
-som padrão, o serviço I2S é retomado. O intervalo de 1,1 s entre parar os
-clocks e iniciar o DFPlayer preserva o power-down automático do PCM5102A.
+Chime e prévias do DFPlayer se sobrepõem à Rádio Web: o PCM5102A, a conexão e
+a estação permanecem ativos, com atenuação temporária máxima da Rádio Web. O
+registro independente das duas fontes mantém o TPA2016D2 ligado até ambas
+terminarem. Alarmes com DFPlayer continuam usando exclusão de fonte e o
+power-down do PCM5102A antes da reprodução.
 
 ## Alarmes e chime
 

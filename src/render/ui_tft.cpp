@@ -1549,8 +1549,8 @@ void desenharProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
             detalhes,
             sizeof(detalhes),
             "%s · %s",
-            estado.proximoAlarmeRecorrencia,
-            estado.proximoAlarmeFonte
+            estado.proximoAlarmeFonte,
+            estado.proximoAlarmeRecorrencia
         );
     } else {
         strlcpy(detalhes, "Nenhum alarme", sizeof(detalhes));

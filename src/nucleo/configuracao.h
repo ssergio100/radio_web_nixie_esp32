@@ -28,7 +28,7 @@ constexpr ConfiguracaoPcm5102a PCM5102A = {
 };
 
 // O PCM5102A entra em power-down cerca de 1 s depois de os clocks pararem.
-// A margem é preservada antes de iniciar o DAC interno do DFPlayer.
+// A margem é preservada antes de iniciar a reprodução pelo DFPlayer.
 constexpr uint32_t TEMPO_POWER_DOWN_PCM5102A_MS = 1100;
 
 // Barramento I2C compartilhado pelo RTC DS3231 e TPA2016D2.
@@ -135,8 +135,9 @@ constexpr int PIN_DFPLAYER_TX = 19;  // GPIO ligado ao TX do DFPlayer (ESP RX).
 constexpr int PIN_DFPLAYER_BUSY = 38;
 
 // O DFPlayer não endereça pastas por nomes livres. A "pasta sons" do cartão
-// deve ser fisicamente /01, com arquivos /01/001.mp3, /01/002.mp3 etc.
-// O comando playFolder suporta pastas 1..99 e até 255 arquivos por pasta.
+// deve ser fisicamente /01, com arquivos /01/001.mp3, /01/002.mp3 etc. O
+// cartão é dedicado a essa pasta, pois clones podem errar a contagem de /01.
+// A reprodução usa o índice numérico do cartão, confirmado pelo diagnóstico.
 constexpr uint8_t PASTA_SONS_DFPLAYER = 1;
 constexpr uint8_t VOLUME_MAXIMO_DFPLAYER = 30;  // Faixa nativa: 0..30.
 // Diagnóstico temporário do agendador, UART/BUSY e chaveamento do chime.

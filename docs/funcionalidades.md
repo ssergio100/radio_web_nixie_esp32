@@ -5,7 +5,7 @@
 | Controle | Tela principal | Menu ou lista | Editor |
 | --- | --- | --- | --- |
 | Encoder A | volume no Rádio Web; brilho Nixie no Relógio; clique abre o menu | gira e clica para entrar | confirma |
-| Encoder B | seleciona estações Web; clique alterna mudo; abre Alarmes/Chime no Relógio | volta ou cancela | gira para alterar e clica para cancelar |
+| Encoder B | seleciona estações Web; clique alterna mudo; sem ação no Relógio | volta ou cancela | gira para alterar e clica para cancelar |
 
 O primeiro clique com o TFT em repouso apenas acorda a tela. Em toda a
 interface, clique A entra ou confirma e clique B volta ou cancela.
@@ -20,6 +20,8 @@ BOOT
 MENU PRINCIPAL (encoder A)
  |- Rádio Web
  |- Relógio
+ |- Alarmes
+ |- Chime
  `- Configurações
      |- Repouso do TFT
      |- Brilho do TFT
@@ -36,11 +38,10 @@ MENU PRINCIPAL (encoder A)
          |- Liberação
          |- Retenção
          `- Restaurar padrão
-
-RELÓGIO (encoder B)
- |- Alarmes
- `- Chime
 ```
+
+Ao abrir o menu, a seleção inicial oferece a outra tela principal: Rádio Web
+quando o equipamento está no Relógio e Relógio quando está no Rádio Web.
 
 ## Rádio Web
 
@@ -55,13 +56,16 @@ RELÓGIO (encoder B)
 ## Relógio
 
 Exibe hora, data, clima, próximo alarme, chime e estado de RTC/NTP. Giro A
-ajusta o brilho das Nixies. Clique B abre Alarmes/Chime.
+ajusta o brilho das Nixies. O encoder B não abre menus nessa tela.
 
 ## Alarmes e chime
 
-Alarmes permitem criação, edição, recorrência, data única, fonte, volume,
+Alarmes e Chime são acessados diretamente pelo menu principal. Alarmes permitem
+criação, edição, recorrência, data única, fonte, volume,
 duração, estado, nome e exclusão. As fontes são Rádio Web, DFPlayer e som
 padrão. O chime permite arquivo, volume, periodicidade e silêncio noturno.
+Durante o chime ou sua prévia, a Rádio Web continua ativa em segundo plano e é
+temporariamente atenuada para que o DFPlayer seja ouvido por cima.
 
 Durante um alarme, parar e soneca têm prioridade sobre a navegação normal.
 

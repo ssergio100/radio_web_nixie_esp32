@@ -37,9 +37,6 @@ struct SomDfPlayer {
 struct CatalogoSonsDfPlayer {
     bool disponivel = false;
     uint8_t quantidade = 0;
-    int quantidadeInformadaPasta = -1;
-    int quantidadeInformadaCartao = -1;
-    bool contagensDivergentes = false;
 };
 
 struct EstadoDfPlayer {
@@ -58,8 +55,8 @@ struct EstadoDfPlayer {
     uint32_t avisosComunicacao = 0;
 };
 
-// A inicialização compara a contagem de /01 com a contagem total do cartão,
-// pois alguns DFPlayers retornam uma contagem incompleta para a pasta.
+// A inicialização confirma a UART com 0x43, preserva respostas tardias e aceita
+// a contagem 0x48 do cartão dedicado. Alguns clones subcontam com 0x4E.
 // Não chame a partir de ISR nem do caminho crítico de leitura dos encoders.
 bool iniciarDfPlayer();
 
@@ -71,15 +68,15 @@ void processarDfPlayer();
 CatalogoSonsDfPlayer obterCatalogoSonsDfPlayer();
 bool obterSomDfPlayer(uint8_t numeroSom, SomDfPlayer& som);
 
-// Habilita o DAC interno do DFPlayer antes de reproduzir. O volume recebido
-// usa a faixa geral do equipamento (0..VOLUME_MAXIMO).
+// Refaz a sondagem quando necessário e ativa o amplificador antes de tocar.
+// O volume recebido usa a faixa geral do equipamento (0..VOLUME_MAXIMO).
 bool reproduzirSomDfPlayer(
     uint8_t numeroSom,
     uint8_t volumeEquipamento,
     UsoDfPlayer uso
 );
 
-// Para a reprodução e desabilita o DAC interno do DFPlayer.
+// Para a reprodução e silencia sua entrada no amplificador.
 void pararDfPlayer();
 void definirVolumeDfPlayer(uint8_t volumeEquipamento);
 void configurarAtenuacaoDfPlayer(uint8_t atenuacaoDb);

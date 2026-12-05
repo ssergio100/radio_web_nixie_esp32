@@ -38,7 +38,7 @@ enum class EstadoEquipamento {
 enum class ModoInterface {
     PRINCIPAL,
     SELECAO_RADIO,
-    SELECAO_FONTE,
+    MENU_PRINCIPAL,
     LISTA_ALARMES,
     EDITOR_ALARME,
     EDITOR_CAMPO_ALARME,
@@ -56,13 +56,14 @@ enum class ModoInterface {
     CONFIGURAR_CORES_TFT,
     CONFIGURAR_INVERSAO_TFT,
     LISTA_AUDIO,
-    CONFIGURAR_AUDIO,
-    MENU_CONTEXTUAL_RELOGIO
+    CONFIGURAR_AUDIO
 };
 
 enum class ItemMenuPrincipal : uint8_t {
     RELOGIO,
     RADIO_WEB,
+    ALARMES,
+    CHIME,
     CONFIGURACOES
 };
 
@@ -115,7 +116,6 @@ EstadoEquipamento estadoEquipamento =
     EstadoEquipamento::RELOGIO;
 ItemMenuPrincipal itemMenuPrincipalEmSelecao =
     ItemMenuPrincipal::RELOGIO;
-uint8_t indiceItemContextoRelogio = 0;
 
 ConfiguracaoAlarme configuracoesAlarmes[QUANTIDADE_MAXIMA_ALARMES];
 size_t quantidadeConfiguracoesAlarmes = 0;
@@ -205,15 +205,11 @@ bool sincronizarRadioAtualComCatalogo();
 
 void entrarModoSelecaoRadio();
 void encerrarSelecaoRadio();
-void entrarModoSelecaoFonte(long deslocamentoInicial = 0);
-void processarNavegacaoFontes(long deslocamento);
-void confirmarSelecaoFonte();
-void cancelarSelecaoFonte();
-void cancelarSelecaoFontePorInatividade();
-void entrarMenuContextoRelogio(uint8_t indiceInicial = 0);
-void apresentarMenuContextoRelogio();
-void processarControlesMenuContextoRelogio(const LeituraControles& leitura);
-void cancelarMenuContextoPorInatividade();
+void entrarMenuPrincipal(long deslocamentoInicial = 0);
+void processarNavegacaoMenuPrincipal(long deslocamento);
+void confirmarItemMenuPrincipal();
+void cancelarMenuPrincipal();
+void cancelarMenuPrincipalPorInatividade();
 void entrarListaAlarmes();
 void apresentarListaAlarmes();
 void apresentarEditorAlarme();
@@ -254,8 +250,9 @@ void atualizarDisplayEstadoAudio(
 void processarAgendamentoAlarmes();
 void processarChimeHorario();
 void finalizarChimeHorario();
-void processarPreviaChime();
-void finalizarPreviaChime();
+void solicitarPreviaDfPlayer(uint8_t som, uint8_t volume);
+void processarPreviaDfPlayer();
+void encerrarPreviaDfPlayer();
 void iniciarExecucaoAlarme(const DisparoAlarme& disparo);
 void prepararFonteAlarme();
 bool alarmeAtualUsaRadioWeb();
@@ -316,8 +313,8 @@ void setup() {
         Serial.println("TPA2016D2 indisponivel; inicializacao continua.");
     }
 
-    // O DFPlayer prepara a UART e o catálogo numérico. Seu DAC interno só é
-    // habilitado durante alarmes, chime ou prévias.
+    // O DFPlayer prepara a UART e o catálogo numérico. O amplificador só ativa
+    // sua entrada durante alarmes, chime ou prévias.
     const bool dfPlayerPronto = iniciarDfPlayer();
     if (!dfPlayerPronto) {
         Serial.println(
@@ -411,7 +408,7 @@ void loop() {
     processarNixies();
     processarAgendamentoAlarmes();
     processarChimeHorario();
-    processarPreviaChime();
+    processarPreviaDfPlayer();
 
     // Contingência: retorna imediatamente quando DisplayService está ativo.
     processarDisplay();
@@ -432,8 +429,7 @@ void loop() {
     }
 
     processarLeituraControles(leituraControles);
-    cancelarSelecaoFontePorInatividade();
-    cancelarMenuContextoPorInatividade();
+    cancelarMenuPrincipalPorInatividade();
 
     restaurarBarraAposTempoVolume();
 
@@ -531,13 +527,15 @@ void processarChimeHorario() {
         return;
     }
 
-    finalizarPreviaChime();
+    encerrarPreviaDfPlayer();
 
+    configurarAtenuacaoRadioWeb(ATENUACAO_MAXIMA_DB);
     if (!reproduzirSomDfPlayer(
         configuracao.som,
         configuracao.volume,
         UsoDfPlayer::CHIME
     )) {
+        configurarAtenuacaoRadioWeb(0);
         EstadoDfPlayer estado = obterEstadoDfPlayer();
         Serial.printf(
             "CHIME DEBUG coordenador: falha ao iniciar DFPlayer; "
@@ -576,11 +574,51 @@ void finalizarChimeHorario() {
         );
     }
     pararDfPlayer();
+    configurarAtenuacaoRadioWeb(0);
     chimeEmExecucao = false;
     Serial.println("CHIME DEBUG coordenador: chime finalizado.");
 }
 
-void processarPreviaChime() {
+void solicitarPreviaDfPlayer(uint8_t som, uint8_t volume) {
+    EstadoDfPlayer estado = obterEstadoDfPlayer();
+    if (
+        estado.uso != UsoDfPlayer::NENHUM &&
+        estado.uso != UsoDfPlayer::PREVIA
+    ) {
+        Serial.printf(
+            "Previa DFPlayer ignorada; modulo ocupado, uso=%u.\n",
+            static_cast<unsigned>(estado.uso)
+        );
+        return;
+    }
+
+    if (
+        estado.uso == UsoDfPlayer::PREVIA &&
+        estado.somAtual == som &&
+        (
+            estado.fase == FaseDfPlayer::INICIANDO ||
+            estado.fase == FaseDfPlayer::TOCANDO
+        )
+    ) {
+        definirVolumeDfPlayer(volume);
+        return;
+    }
+
+    Serial.printf(
+        "Previa DFPlayer sobrepondo fonte atual: som=%03u volume=%u "
+        "atenuacaoRadio=%u dB.\n",
+        static_cast<unsigned>(som),
+        static_cast<unsigned>(volume),
+        static_cast<unsigned>(ATENUACAO_MAXIMA_DB)
+    );
+    configurarAtenuacaoRadioWeb(ATENUACAO_MAXIMA_DB);
+    if (!reproduzirSomDfPlayer(som, volume, UsoDfPlayer::PREVIA)) {
+        configurarAtenuacaoRadioWeb(0);
+        Serial.println("Previa DFPlayer: comando rejeitado.");
+    }
+}
+
+void processarPreviaDfPlayer() {
     EstadoDfPlayer estado = obterEstadoDfPlayer();
     if (
         estado.uso == UsoDfPlayer::PREVIA &&
@@ -589,28 +627,24 @@ void processarPreviaChime() {
             estado.fase == FaseDfPlayer::ERRO
         )
     ) {
-        finalizarPreviaChime();
+        encerrarPreviaDfPlayer();
     }
 }
 
-void finalizarPreviaChime() {
-    EstadoDfPlayer estado = obterEstadoDfPlayer();
-    if (estado.uso != UsoDfPlayer::PREVIA) {
+void encerrarPreviaDfPlayer() {
+    if (obterEstadoDfPlayer().uso != UsoDfPlayer::PREVIA) {
         return;
     }
-
     pararDfPlayer();
-    Serial.println("Previa do chime finalizada.");
+    configurarAtenuacaoRadioWeb(0);
+    Serial.println("Previa DFPlayer finalizada; demais fontes preservadas.");
 }
 
 void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
     if (chimeEmExecucao) {
         finalizarChimeHorario();
     }
-    finalizarPreviaChime();
-    if (obterEstadoDfPlayer().uso == UsoDfPlayer::PREVIA) {
-        pararDfPlayer();
-    }
+    encerrarPreviaDfPlayer();
 
     bool iniciandoCadeia = !alarmeEmExecucao;
 
@@ -1119,9 +1153,6 @@ void processarLeituraControles(
     const LeituraControles& leitura
 ) {
     switch (modoInterface) {
-        case ModoInterface::MENU_CONTEXTUAL_RELOGIO:
-            processarControlesMenuContextoRelogio(leitura);
-            return;
         case ModoInterface::LISTA_CHIME:
         case ModoInterface::CONFIGURAR_CHIME:
             processarControlesChime(leitura);
@@ -1153,8 +1184,8 @@ void processarLeituraControles(
     }
 
     if (leitura.deslocamentoEncoderVolume != 0) {
-        if (modoInterface == ModoInterface::SELECAO_FONTE) {
-            processarNavegacaoFontes(
+        if (modoInterface == ModoInterface::MENU_PRINCIPAL) {
+            processarNavegacaoMenuPrincipal(
                 leitura.deslocamentoEncoderVolume
             );
         } else if (
@@ -1172,29 +1203,25 @@ void processarLeituraControles(
     }
 
     if (leitura.cliqueVolumeDetectado) {
-        if (modoInterface == ModoInterface::SELECAO_FONTE) {
-            confirmarSelecaoFonte();
+        if (modoInterface == ModoInterface::MENU_PRINCIPAL) {
+            confirmarItemMenuPrincipal();
         } else if (modoInterface == ModoInterface::SELECAO_RADIO) {
             encerrarSelecaoRadio();
         } else {
-            entrarModoSelecaoFonte();
+            entrarMenuPrincipal();
         }
 
         return;
     }
 
-    if (modoInterface == ModoInterface::SELECAO_FONTE) {
+    if (modoInterface == ModoInterface::MENU_PRINCIPAL) {
         if (leitura.cliqueNavegacaoDetectado) {
-            cancelarSelecaoFonte();
+            cancelarMenuPrincipal();
         }
         return;
     }
 
     if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
-        if (leitura.cliqueNavegacaoDetectado) {
-            entrarMenuContextoRelogio();
-            return;
-        }
         return;
     }
 
@@ -1280,6 +1307,10 @@ const char* obterNomeItemMenuPrincipal(ItemMenuPrincipal item) {
             return "Relógio";
         case ItemMenuPrincipal::RADIO_WEB:
             return "Rádio Web";
+        case ItemMenuPrincipal::ALARMES:
+            return "Alarmes";
+        case ItemMenuPrincipal::CHIME:
+            return "Chime";
         case ItemMenuPrincipal::CONFIGURACOES:
             return "Configurações";
     }
@@ -1300,6 +1331,8 @@ ItemMenuPrincipal obterItemMenuDoEstadoAtual() {
 constexpr ItemMenuPrincipal ORDEM_MENU_PRINCIPAL[] = {
     ItemMenuPrincipal::RADIO_WEB,
     ItemMenuPrincipal::RELOGIO,
+    ItemMenuPrincipal::ALARMES,
+    ItemMenuPrincipal::CHIME,
     ItemMenuPrincipal::CONFIGURACOES
 };
 
@@ -1354,26 +1387,25 @@ void apresentarMenuPrincipal() {
     mostrarConfiguracoes(dados);
 }
 
-void apresentarFonteEmSelecao() {
-    apresentarMenuPrincipal();
-}
-
-void entrarModoSelecaoFonte(long deslocamentoInicial) {
-    modoInterface = ModoInterface::SELECAO_FONTE;
-    itemMenuPrincipalEmSelecao = ItemMenuPrincipal::RADIO_WEB;
+void entrarMenuPrincipal(long deslocamentoInicial) {
+    modoInterface = ModoInterface::MENU_PRINCIPAL;
+    itemMenuPrincipalEmSelecao =
+        estadoEquipamento == EstadoEquipamento::RADIO_WEB
+            ? ItemMenuPrincipal::RELOGIO
+            : ItemMenuPrincipal::RADIO_WEB;
     barraVolumeVisivel = false;
     momentoUltimaAtividadeSelecaoMs = millis();
 
     if (deslocamentoInicial != 0) {
-        processarNavegacaoFontes(deslocamentoInicial);
+        processarNavegacaoMenuPrincipal(deslocamentoInicial);
     } else {
         apresentarMenuPrincipal();
     }
 
-    Serial.println("Modo: selecao de fonte.");
+    Serial.println("Modo: menu principal.");
 }
 
-void processarNavegacaoFontes(long deslocamento) {
+void processarNavegacaoMenuPrincipal(long deslocamento) {
     if (deslocamento == 0) {
         return;
     }
@@ -1390,13 +1422,13 @@ void processarNavegacaoFontes(long deslocamento) {
     momentoUltimaAtividadeSelecaoMs = millis();
     apresentarMenuPrincipal();
 
-    Serial.print("Fonte selecionada: ");
+    Serial.print("Item selecionado: ");
     Serial.println(
         obterNomeItemMenuPrincipal(itemMenuPrincipalEmSelecao)
     );
 }
 
-void confirmarSelecaoFonte() {
+void confirmarItemMenuPrincipal() {
     modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
     if (
@@ -1404,6 +1436,14 @@ void confirmarSelecaoFonte() {
         ItemMenuPrincipal::CONFIGURACOES
     ) {
         entrarListaConfiguracoes();
+        return;
+    }
+    if (itemMenuPrincipalEmSelecao == ItemMenuPrincipal::ALARMES) {
+        entrarListaAlarmes();
+        return;
+    }
+    if (itemMenuPrincipalEmSelecao == ItemMenuPrincipal::CHIME) {
+        entrarConfiguracaoChime();
         return;
     }
 
@@ -1430,6 +1470,8 @@ void confirmarSelecaoFonte() {
         case ItemMenuPrincipal::RADIO_WEB:
             entrarEstadoRadioWeb();
             break;
+        case ItemMenuPrincipal::ALARMES:
+        case ItemMenuPrincipal::CHIME:
         case ItemMenuPrincipal::CONFIGURACOES:
             break;
     }
@@ -1450,99 +1492,23 @@ void mostrarTelaPrincipalEstadoAtual() {
     }
 }
 
-void cancelarSelecaoFonte() {
+void cancelarMenuPrincipal() {
     mostrarTelaPrincipalEstadoAtual();
 
-    Serial.println("Selecao de fonte cancelada.");
+    Serial.println("Menu principal fechado.");
 }
 
-void cancelarSelecaoFontePorInatividade() {
+void cancelarMenuPrincipalPorInatividade() {
     if (
-        modoInterface != ModoInterface::SELECAO_FONTE ||
+        modoInterface != ModoInterface::MENU_PRINCIPAL ||
         millis() - momentoUltimaAtividadeSelecaoMs <
             TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS
     ) {
         return;
     }
 
-    cancelarSelecaoFonte();
-    Serial.println("Selecao de fonte cancelada por inatividade.");
-}
-
-// =====================================================
-// Alarmes e chime acessíveis pelo encoder B no Relógio
-// =====================================================
-
-void apresentarMenuContextoRelogio() {
-    DadosDisplayConfiguracoes dados;
-    dados.vista = VistaConfiguracoes::LISTA;
-    strlcpy(dados.titulo, "Relógio", sizeof(dados.titulo));
-    strlcpy(
-        dados.indicadorTopoDireito,
-        "A: entra · B: volta",
-        sizeof(dados.indicadorTopoDireito)
-    );
-    dados.quantidadeItens = 2;
-    dados.itemSelecionado = indiceItemContextoRelogio;
-    strlcpy(dados.itens[0].titulo, "Alarmes", sizeof(dados.itens[0].titulo));
-    strlcpy(
-        dados.itens[0].subtitulo,
-        "Programar",
-        sizeof(dados.itens[0].subtitulo)
-    );
-    strlcpy(dados.itens[1].titulo, "Chime", sizeof(dados.itens[1].titulo));
-    strlcpy(
-        dados.itens[1].subtitulo,
-        "Aviso periódico",
-        sizeof(dados.itens[1].subtitulo)
-    );
-    mostrarConfiguracoes(dados);
-}
-
-void entrarMenuContextoRelogio(uint8_t indiceInicial) {
-    modoInterface = ModoInterface::MENU_CONTEXTUAL_RELOGIO;
-    indiceItemContextoRelogio = min(indiceInicial, static_cast<uint8_t>(1));
-    momentoUltimaAtividadeSelecaoMs = millis();
-    apresentarMenuContextoRelogio();
-}
-
-void processarControlesMenuContextoRelogio(
-    const LeituraControles& leitura
-) {
-    if (leitura.cliqueNavegacaoDetectado) {
-        mostrarTelaPrincipalEstadoAtual();
-        return;
-    }
-    if (leitura.deslocamentoEncoderNavegacao != 0) {
-        indiceItemContextoRelogio = static_cast<uint8_t>(
-            deslocarIndiceLimitado(
-                indiceItemContextoRelogio,
-                leitura.deslocamentoEncoderNavegacao,
-                2
-            )
-        );
-        momentoUltimaAtividadeSelecaoMs = millis();
-        apresentarMenuContextoRelogio();
-    }
-    if (!leitura.cliqueVolumeDetectado) {
-        return;
-    }
-    if (indiceItemContextoRelogio == 0) {
-        entrarListaAlarmes();
-    } else {
-        entrarConfiguracaoChime();
-    }
-}
-
-void cancelarMenuContextoPorInatividade() {
-    if (
-        modoInterface != ModoInterface::MENU_CONTEXTUAL_RELOGIO ||
-        millis() - momentoUltimaAtividadeSelecaoMs <
-            TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS
-    ) {
-        return;
-    }
-    mostrarTelaPrincipalEstadoAtual();
+    cancelarMenuPrincipal();
+    Serial.println("Menu principal fechado por inatividade.");
 }
 
 // =====================================================
@@ -2282,12 +2248,6 @@ constexpr CampoConfiguracaoChime CAMPOS_CHIME[] = {
 constexpr uint8_t QUANTIDADE_CAMPOS_CHIME =
     sizeof(CAMPOS_CHIME) / sizeof(CAMPOS_CHIME[0]);
 
-void encerrarPreviaConfiguracaoChime() {
-    if (obterEstadoDfPlayer().uso == UsoDfPlayer::PREVIA) {
-        pararDfPlayer();
-    }
-}
-
 void iniciarPreviaConfiguracaoChime() {
     CatalogoSonsDfPlayer catalogo = obterCatalogoSonsDfPlayer();
     if (
@@ -2299,36 +2259,14 @@ void iniciarPreviaConfiguracaoChime() {
         return;
     }
 
-    EstadoDfPlayer estado = obterEstadoDfPlayer();
-    if (
-        estado.uso != UsoDfPlayer::NENHUM &&
-        estado.uso != UsoDfPlayer::PREVIA
-    ) {
-        return;
-    }
-    if (
-        estado.uso == UsoDfPlayer::PREVIA &&
-        estado.somAtual == configuracaoChimeEmEdicao.som &&
-        (
-            estado.fase == FaseDfPlayer::INICIANDO ||
-            estado.fase == FaseDfPlayer::TOCANDO
-        )
-    ) {
-        definirVolumeDfPlayer(configuracaoChimeEmEdicao.volume);
-        return;
-    }
-    if (estado.uso == UsoDfPlayer::PREVIA) {
-        pararDfPlayer();
-    }
-    reproduzirSomDfPlayer(
+    solicitarPreviaDfPlayer(
         configuracaoChimeEmEdicao.som,
-        configuracaoChimeEmEdicao.volume,
-        UsoDfPlayer::PREVIA
+        configuracaoChimeEmEdicao.volume
     );
 }
 
 void encerrarInterfaceChime() {
-    encerrarPreviaConfiguracaoChime();
+    encerrarPreviaDfPlayer();
     erroPersistenciaChime = false;
     mostrarTelaPrincipalEstadoAtual();
 }
@@ -2435,8 +2373,22 @@ void preencherItemChime(
 }
 
 void entrarConfiguracaoChime() {
-    encerrarPreviaConfiguracaoChime();
+    encerrarPreviaDfPlayer();
     configuracaoChimeEmEdicao = obterConfiguracaoChime();
+    CatalogoSonsDfPlayer catalogo = obterCatalogoSonsDfPlayer();
+    if (!catalogo.disponivel) {
+        iniciarDfPlayer();
+        catalogo = obterCatalogoSonsDfPlayer();
+    }
+    if (
+        catalogo.disponivel &&
+        (
+            configuracaoChimeEmEdicao.som == 0 ||
+            configuracaoChimeEmEdicao.som > catalogo.quantidade
+        )
+    ) {
+        configuracaoChimeEmEdicao.som = 1;
+    }
     indiceChimeSelecionado = 0;
     erroPersistenciaChime = false;
     modoInterface = ModoInterface::LISTA_CHIME;
@@ -2577,7 +2529,7 @@ void processarControlesChime(const LeituraControles& leitura) {
             encerrarInterfaceChime();
         } else {
             configuracaoChimeEmEdicao = configuracaoChimeAntesEdicao;
-            encerrarPreviaConfiguracaoChime();
+            encerrarPreviaDfPlayer();
             erroPersistenciaChime = false;
             modoInterface = ModoInterface::LISTA_CHIME;
             apresentarConfiguracaoChime();
@@ -2601,7 +2553,7 @@ void processarControlesChime(const LeituraControles& leitura) {
                 CAMPOS_CHIME[indiceChimeSelecionado] ==
                     CampoConfiguracaoChime::VOLUME;
             if (!transicaoArquivoParaVolume) {
-                encerrarPreviaConfiguracaoChime();
+                encerrarPreviaDfPlayer();
             }
             apresentarConfiguracaoChime();
         }
@@ -2616,19 +2568,6 @@ void processarControlesChime(const LeituraControles& leitura) {
                 campoChimeEmEdicao ==
                     CampoConfiguracaoChime::ARQUIVO_DFPLAYER
             ) {
-                CatalogoSonsDfPlayer catalogo =
-                    obterCatalogoSonsDfPlayer();
-                if (
-                    catalogo.disponivel &&
-                    catalogo.quantidade > 0 &&
-                    (
-                        configuracaoChimeEmEdicao.som == 0 ||
-                        configuracaoChimeEmEdicao.som >
-                            catalogo.quantidade
-                    )
-                ) {
-                    configuracaoChimeEmEdicao.som = 1;
-                }
                 iniciarPreviaConfiguracaoChime();
             } else if (
                 campoChimeEmEdicao ==
@@ -2636,7 +2575,7 @@ void processarControlesChime(const LeituraControles& leitura) {
             ) {
                 iniciarPreviaConfiguracaoChime();
             } else {
-                encerrarPreviaConfiguracaoChime();
+                encerrarPreviaDfPlayer();
             }
             apresentarConfiguracaoChime();
         }
@@ -2697,7 +2636,8 @@ void processarControlesChime(const LeituraControles& leitura) {
                         static_cast<long>(VOLUME_MAXIMO)
                     ));
                 if (obterEstadoDfPlayer().uso == UsoDfPlayer::PREVIA) {
-                    definirVolumeDfPlayer(
+                    solicitarPreviaDfPlayer(
+                        configuracaoChimeEmEdicao.som,
                         configuracaoChimeEmEdicao.volume
                     );
                 }
@@ -2758,7 +2698,7 @@ void processarControlesChime(const LeituraControles& leitura) {
         campoChimeEmEdicao !=
             CampoConfiguracaoChime::ARQUIVO_DFPLAYER
     ) {
-        encerrarPreviaConfiguracaoChime();
+        encerrarPreviaDfPlayer();
     }
     erroPersistenciaChime = false;
     modoInterface = ModoInterface::LISTA_CHIME;
@@ -2791,8 +2731,6 @@ void processarRepousoTft() {
 // =====================================================
 
 namespace {
-
-void encerrarPreviaAlarme();
 
 const char* nomeFonteAlarme(FonteAlarmeConfiguravel fonte) {
     switch (fonte) {
@@ -3036,7 +2974,7 @@ void confirmarRascunhoCampoAlarme() {
         alarmeEmEdicao.fonte != FonteAlarmeConfiguravel::DFPLAYER ||
         !campoMantemPreviaDfPlayerAlarme(campoConfirmado)
     ) {
-        encerrarPreviaAlarme();
+        encerrarPreviaDfPlayer();
     }
     modoInterface = ModoInterface::EDITOR_ALARME;
     apresentarEditorAlarme();
@@ -3101,13 +3039,6 @@ void preencherResumoEditor(
     );
 }
 
-void encerrarPreviaAlarme() {
-    EstadoDfPlayer estado = obterEstadoDfPlayer();
-    if (estado.uso == UsoDfPlayer::PREVIA) {
-        pararDfPlayer();
-    }
-}
-
 void reproduzirPreviaArquivoAlarme() {
     const bool usandoRascunhoCampo =
         modoInterface == ModoInterface::EDITOR_CAMPO_ALARME ||
@@ -3119,6 +3050,7 @@ void reproduzirPreviaArquivoAlarme() {
         : alarmeEmEdicao;
     CatalogoSonsDfPlayer catalogo = obterCatalogoSonsDfPlayer();
     if (
+        configuracao.fonte != FonteAlarmeConfiguravel::DFPLAYER ||
         !catalogo.disponivel ||
         catalogo.quantidade == 0 ||
         configuracao.somDfPlayer == 0 ||
@@ -3127,20 +3059,9 @@ void reproduzirPreviaArquivoAlarme() {
         return;
     }
 
-    EstadoDfPlayer estado = obterEstadoDfPlayer();
-    if (
-        estado.uso != UsoDfPlayer::NENHUM &&
-        estado.uso != UsoDfPlayer::PREVIA
-    ) {
-        return;
-    }
-    if (estado.uso == UsoDfPlayer::PREVIA) {
-        pararDfPlayer();
-    }
-    reproduzirSomDfPlayer(
+    solicitarPreviaDfPlayer(
         configuracao.somDfPlayer,
-        configuracao.volume,
-        UsoDfPlayer::PREVIA
+        configuracao.volume
     );
 }
 
@@ -3205,12 +3126,7 @@ void iniciarEditorCampoAlarme(CampoEditorAlarme campo) {
             FonteAlarmeConfiguravel::DFPLAYER &&
         campoMantemPreviaDfPlayerAlarme(campo)
     ) {
-        EstadoDfPlayer estado = obterEstadoDfPlayer();
-        if (estado.uso == UsoDfPlayer::PREVIA) {
-            definirVolumeDfPlayer(alarmeCampoEmEdicao.volume);
-        } else {
-            reproduzirPreviaArquivoAlarme();
-        }
+        reproduzirPreviaArquivoAlarme();
     }
     apresentarEditorAlarme();
 }
@@ -3246,7 +3162,7 @@ void voltarListaAposEdicaoAlarme() {
 }
 
 void entrarListaAlarmes() {
-    encerrarPreviaAlarme();
+    encerrarPreviaDfPlayer();
     quantidadeConfiguracoesAlarmes = listarConfiguracoesAlarmes(
         configuracoesAlarmes,
         QUANTIDADE_MAXIMA_ALARMES
@@ -3647,7 +3563,7 @@ void apresentarEditorAlarme() {
 }
 
 void encerrarInterfaceAlarmes() {
-    encerrarPreviaAlarme();
+    encerrarPreviaDfPlayer();
     erroPersistenciaAlarme = false;
     mostrarTelaPrincipalEstadoAtual();
 }
@@ -3853,7 +3769,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
 
     if (modoInterface == ModoInterface::CONFIRMAR_SAIDA_ALARME) {
         if (leitura.cliqueNavegacaoDetectado) {
-            encerrarPreviaAlarme();
+            encerrarPreviaDfPlayer();
             erroPersistenciaAlarme = false;
             alarmeNovoEmEdicao = false;
             alarmeAlterado = false;
@@ -3879,7 +3795,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
             apresentarEditorAlarme();
             return;
         }
-        encerrarPreviaAlarme();
+        encerrarPreviaDfPlayer();
         if (opcaoSaidaAlarme == 0) {
             if (!salvarEdicaoAlarme()) {
                 apresentarEditorAlarme();
@@ -3918,7 +3834,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
                 apresentarEditorAlarme();
                 return;
             }
-            encerrarPreviaAlarme();
+            encerrarPreviaDfPlayer();
             if (
                 !alarmeNovoEmEdicao &&
                 !excluirConfiguracaoAlarme(alarmeEmEdicao.id)
@@ -3938,7 +3854,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
     if (modoInterface == ModoInterface::EDITOR_CAMPO_ALARME) {
         const CampoEditorAlarme campo = campoEditorAlarmeAtual();
         if (leitura.cliqueNavegacaoDetectado) {
-            encerrarPreviaAlarme();
+            encerrarPreviaDfPlayer();
             erroPersistenciaAlarme = false;
             modoInterface = ModoInterface::EDITOR_ALARME;
             apresentarEditorAlarme();
@@ -4040,7 +3956,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
                     nova += 3;
                 }
                 if (nova != 1) {
-                    encerrarPreviaAlarme();
+                    encerrarPreviaDfPlayer();
                 }
                 alarmeCampoEmEdicao.fonte = nova == 0
                     ? FonteAlarmeConfiguravel::RADIO_WEB
@@ -4091,7 +4007,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
                     static_cast<long>(VOLUME_MAXIMO)
                 ));
                 if (obterEstadoDfPlayer().uso == UsoDfPlayer::PREVIA) {
-                    definirVolumeDfPlayer(alarmeCampoEmEdicao.volume);
+                    reproduzirPreviaArquivoAlarme();
                 }
                 break;
             case CampoEditorAlarme::DURACAO:
@@ -4126,7 +4042,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
     }
 
     if (leitura.cliqueNavegacaoDetectado) {
-        encerrarPreviaAlarme();
+        encerrarPreviaDfPlayer();
         if (!alarmeAlterado) {
             if (alarmeNovoEmEdicao) {
                 alarmeNovoEmEdicao = false;
@@ -4161,7 +4077,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
             campoMantemPreviaDfPlayerAlarme(campoAnterior) &&
             !campoMantemPreviaDfPlayerAlarme(campoNovo)
         ) {
-            encerrarPreviaAlarme();
+            encerrarPreviaDfPlayer();
         }
         apresentarEditorAlarme();
         return;
@@ -4203,7 +4119,7 @@ void entrarEstadoRelogio() {
     if (chimeEmExecucao) {
         finalizarChimeHorario();
     }
-    finalizarPreviaChime();
+    encerrarPreviaDfPlayer();
 
     modoInterface = ModoInterface::PRINCIPAL;
     barraVolumeVisivel = false;
@@ -4221,7 +4137,7 @@ void entrarEstadoRadioWeb() {
     if (chimeEmExecucao) {
         finalizarChimeHorario();
     }
-    finalizarPreviaChime();
+    encerrarPreviaDfPlayer();
 
     if (!sincronizarRadioAtualComCatalogo()) {
         mostrarMensagem(
