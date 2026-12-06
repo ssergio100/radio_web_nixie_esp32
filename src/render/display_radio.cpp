@@ -127,6 +127,7 @@ namespace {
     bool rtcRelogioRespondendo = false;
     bool sincronizacaoNtpRelogioValida = false;
     bool chimeAtivoRelogio = false;
+    uint8_t intervaloChimeRelogio = 60;
     bool climaRelogioValido = false;
     int16_t temperaturaRelogioDecimosC = 0;
     uint8_t umidadeRelogioPercentual = 0;
@@ -196,6 +197,7 @@ namespace {
             );
         }
         estado.chimeAtivo = chimeAtivoRelogio;
+        estado.intervaloChimeMinutos = intervaloChimeRelogio;
         estado.climaValido = climaRelogioValido;
         estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
         estado.umidadePercentual = umidadeRelogioPercentual;
@@ -548,9 +550,12 @@ namespace {
         const bool ntpMudou = ntpAgora != sincronizacaoNtpRelogioValida;
         sincronizacaoNtpRelogioValida = ntpAgora;
 
-        const bool chimeAgora = obterConfiguracaoChime().ativo;
-        const bool chimeMudou = chimeAgora != chimeAtivoRelogio;
-        chimeAtivoRelogio = chimeAgora;
+        const ConfiguracaoChime chimeAgora = obterConfiguracaoChime();
+        const bool chimeMudou =
+            chimeAgora.ativo != chimeAtivoRelogio ||
+            chimeAgora.intervaloMinutos != intervaloChimeRelogio;
+        chimeAtivoRelogio = chimeAgora.ativo;
+        intervaloChimeRelogio = chimeAgora.intervaloMinutos;
 
         // O sensor e consultado pelo servico cooperativo no loop principal.
         // A tarefa do display apenas copia a ultima amostra ja pronta.
@@ -898,7 +903,9 @@ void mostrarTelaRelogio() {
     // adicional durante a transição da interface.
     bool rtcRespondendo = relogioRtcDisponivel();
     bool ntpValido = ultimaSincronizacaoNtpValida();
-    bool chimeAtivo = obterConfiguracaoChime().ativo;
+    const ConfiguracaoChime configuracaoChime = obterConfiguracaoChime();
+    const bool chimeAtivo = configuracaoChime.ativo;
+    const uint8_t intervaloChime = configuracaoChime.intervaloMinutos;
     const LeituraSensorClima leituraClima = obterLeituraSensorClima();
     const bool climaValido = leituraClima.disponivel && leituraClima.valida;
     const int16_t temperaturaDecimosC = climaValido
@@ -929,6 +936,7 @@ void mostrarTelaRelogio() {
     rtcRelogioRespondendo = rtcRespondendo;
     sincronizacaoNtpRelogioValida = ntpValido;
     chimeAtivoRelogio = chimeAtivo;
+    intervaloChimeRelogio = intervaloChime;
     climaRelogioValido = climaValido;
     temperaturaRelogioDecimosC = temperaturaDecimosC;
     umidadeRelogioPercentual = umidadePercentual;

@@ -17,6 +17,21 @@ constexpr int ALTURA_RODAPE = TFT_ALTURA - TOPO_RODAPE;
 constexpr int ALTURA_CONTEUDO = TOPO_RODAPE - ALTURA_CABECALHO;
 constexpr size_t MAXIMO_GLIFOS = 96;
 
+constexpr int CABECALHO_DATA_X = 10;
+constexpr int CABECALHO_DATA_LARGURA = 170;
+constexpr int CABECALHO_CLIMA_X = 183;
+constexpr int CABECALHO_TEMP_ICONE_X = 185;
+constexpr int CABECALHO_TEMP_TEXTO_X = 212;
+constexpr int CABECALHO_TEMP_TEXTO_LARGURA = 61;
+constexpr int CABECALHO_SEPARADOR_TEMP_X = 280;
+constexpr int CABECALHO_UMIDADE_ICONE_X = 288;
+constexpr int CABECALHO_UMIDADE_TEXTO_X = 315;
+constexpr int CABECALHO_UMIDADE_TEXTO_LARGURA = 36;
+constexpr int CABECALHO_SEPARADOR_INTERVALO_X = 358;
+constexpr int CABECALHO_INTERVALO_X = 366;
+constexpr int CABECALHO_INTERVALO_LARGURA = 38;
+constexpr int CABECALHO_BELL_X = 410;
+
 constexpr int VOLUME_X = 105;
 constexpr int VOLUME_Y = 32;
 constexpr int VOLUME_LARGURA = 218;
@@ -618,7 +633,7 @@ void desenharIconeAlpha4(
 
 void desenharAvaliacaoEstrelas(const EstadoUiTftPoc& estado) {
     constexpr int INICIO_X = 99;
-    constexpr int Y = 86;
+    constexpr int Y = 91;
     for (uint8_t indice = 0; indice < 5; ++indice) {
         const bool preenchida = indice < min(
             estado.estrelasWeb,
@@ -1007,7 +1022,7 @@ void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
             : FONTE_AA_PEQUENA;
     desenharTextoVisivel(
         estacao,
-        10, 31, 266, 29,
+        10, 36, 266, 29,
         fonte,
         paletaAtual.destaque,
         paletaAtual.fundo,
@@ -1021,7 +1036,7 @@ void desenharFaixaRadioWeb(const EstadoUiTftPoc& estado) {
         : estado.faixa[0] ? estado.faixa : estado.estadoWeb;
     desenharTextoVisivel(
         faixa[0] ? faixa : "-",
-        10, 62, 266, 19,
+        10, 67, 266, 19,
         FONTE_AA_PEQUENA,
         paletaAtual.secundaria,
         paletaAtual.fundo,
@@ -1030,7 +1045,7 @@ void desenharFaixaRadioWeb(const EstadoUiTftPoc& estado) {
 }
 
 void desenharEstrelasRadioWeb(const EstadoUiTftPoc& estado) {
-    tft.fillRect(10, 84, 266, 20, paletaAtual.fundo);
+    tft.fillRect(10, 89, 266, 20, paletaAtual.fundo);
     desenharAvaliacaoEstrelas(estado);
 }
 
@@ -1254,7 +1269,8 @@ uint32_t atualizarRadioWebParcial(
         estado.climaValido != anterior.climaValido ||
         estado.temperaturaDecimosC != anterior.temperaturaDecimosC ||
         estado.umidadePercentual != anterior.umidadePercentual ||
-        estado.chimeAtivo != anterior.chimeAtivo
+        estado.chimeAtivo != anterior.chimeAtivo ||
+        estado.intervaloChimeMinutos != anterior.intervaloChimeMinutos
     ) {
         desenharCabecalhoPrincipal(estado);
         ++campos;
@@ -1322,24 +1338,36 @@ void desenharDataCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
     } else {
         strlcpy(data, estado.titulo, sizeof(data));
     }
-    tft.fillRect(10, 3, 190, 25, paletaAtual.fundo);
-    const FonteAa& fonte = maiorFonteVisivel(data, 190, 20);
+    tft.fillRect(
+        CABECALHO_DATA_X,
+        3,
+        CABECALHO_DATA_LARGURA,
+        25,
+        paletaAtual.fundo
+    );
     desenharTextoVisivel(
         data,
-        10, 4, 190, 20,
-        fonte,
+        CABECALHO_DATA_X, 4, CABECALHO_DATA_LARGURA, 20,
+        FONTE_AA_NORMAL,
         paletaAtual.secundaria,
-        paletaAtual.fundo
+        paletaAtual.fundo,
+        true
     );
 }
 
 void desenharClimaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
-    tft.fillRect(238, 2, 190, 27, paletaAtual.fundo);
+    tft.fillRect(
+        CABECALHO_CLIMA_X,
+        2,
+        TFT_LARGURA - CABECALHO_CLIMA_X,
+        27,
+        paletaAtual.fundo
+    );
     desenharIconeAlpha4(
         ICON_TEMPERATURA_24_A4,
         ICON_CLIMA_W,
         ICON_CLIMA_H,
-        240, 3,
+        CABECALHO_TEMP_ICONE_X, 3,
         paletaAtual.primaria,
         paletaAtual.fundo
     );
@@ -1347,13 +1375,14 @@ void desenharClimaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
         ICON_UMIDADE_24_A4,
         ICON_CLIMA_W,
         ICON_CLIMA_H,
-        343, 3,
+        CABECALHO_UMIDADE_ICONE_X, 3,
         paletaAtual.secundaria,
         paletaAtual.fundo
     );
 
     char temperatura[12];
     char umidade[8];
+    char intervalo[8];
     if (estado.climaValido) {
         const int32_t temperaturaDecimos = estado.temperaturaDecimosC;
         const uint32_t absoluto = static_cast<uint32_t>(
@@ -1379,26 +1408,52 @@ void desenharClimaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
         strlcpy(temperatura, "--°C", sizeof(temperatura));
         strlcpy(umidade, "--%", sizeof(umidade));
     }
+    snprintf(
+        intervalo,
+        sizeof(intervalo),
+        "%u",
+        static_cast<unsigned>(estado.intervaloChimeMinutos)
+    );
 
     textoAuto(
         temperatura,
-        267, 3, 61, 24,
+        CABECALHO_TEMP_TEXTO_X, 3, CABECALHO_TEMP_TEXTO_LARGURA, 24,
         paletaAtual.secundaria,
         paletaAtual.fundo
     );
-    tft.drawFastVLine(335, 5, 20, paletaAtual.atenuada);
+    tft.drawFastVLine(
+        CABECALHO_SEPARADOR_TEMP_X,
+        5,
+        20,
+        paletaAtual.atenuada
+    );
     textoAuto(
         umidade,
-        370, 3, 36, 24,
+        CABECALHO_UMIDADE_TEXTO_X, 3, CABECALHO_UMIDADE_TEXTO_LARGURA, 24,
         paletaAtual.secundaria,
         paletaAtual.fundo
+    );
+    tft.drawFastVLine(
+        CABECALHO_SEPARADOR_INTERVALO_X,
+        5,
+        20,
+        paletaAtual.atenuada
+    );
+    desenharTextoVisivel(
+        intervalo,
+        CABECALHO_INTERVALO_X, 3,
+        CABECALHO_INTERVALO_LARGURA, 24,
+        FONTE_AA_NORMAL,
+        paletaAtual.secundaria,
+        paletaAtual.fundo,
+        true
     );
     if (estado.chimeAtivo) {
         desenharIconeAlpha4(
             ICON_BELL_A4,
             ICON_BELL_W,
             ICON_BELL_H,
-            410, 6,
+            CABECALHO_BELL_X, 6,
             paletaAtual.primaria,
             paletaAtual.fundo
         );
@@ -1535,7 +1590,7 @@ void desenharProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
         estado.proximoAlarmeDisponivel
             ? estado.proximoAlarmeHorario
             : "--:--",
-        45, 104, 80, 31,
+        45, 102, 80, 33,
         FONTE_AA_DESTAQUE,
         estado.proximoAlarmeDisponivel
             ? paletaAtual.destaque
@@ -1608,7 +1663,8 @@ uint32_t atualizarRelogioParcial(
         estado.climaValido != anterior.climaValido ||
         estado.temperaturaDecimosC != anterior.temperaturaDecimosC ||
         estado.umidadePercentual != anterior.umidadePercentual ||
-        estado.chimeAtivo != anterior.chimeAtivo
+        estado.chimeAtivo != anterior.chimeAtivo ||
+        estado.intervaloChimeMinutos != anterior.intervaloChimeMinutos
     ) {
         desenharClimaCabecalhoPrincipal(estado);
         ++campos;

@@ -228,6 +228,7 @@ struct EstadoUiTftPoc {
     bool sincronizacaoNtpValida = false;
     uint8_t quantidadeAlarmes = 0;
     bool chimeAtivo = false;
+    uint8_t intervaloChimeMinutos = 60;
     bool climaValido = false;
     int16_t temperaturaDecimosC = 0;
     uint8_t umidadePercentual = 0;
