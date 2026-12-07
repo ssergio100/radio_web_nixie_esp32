@@ -309,7 +309,10 @@ constexpr uint32_t TEMPO_LIMITE_CONEXAO_RADIO_ALARME_MS = 20000;
 
 // Tempo durante o qual a janela de volume permanece visível após um ajuste.
 constexpr unsigned long TEMPO_BARRA_VOLUME_MS = 1000;
-constexpr unsigned long TEMPO_INATIVIDADE_SELECAO_MS = 10000;
+
+// Espera o usuário parar de girar antes de efetivar a troca de estação.
+constexpr unsigned long TEMPO_DEBOUNCE_TROCA_RADIO_MS = 700;
+
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS = 15000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS = 20000;
 
