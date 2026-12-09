@@ -51,6 +51,7 @@ enum class ModoInterface {
     LISTA_CHIME,
     CONFIGURAR_CHIME,
     LISTA_CONFIGURACOES,
+    LISTA_NIXIES,
     CONFIGURAR_REPOUSO_TFT,
     CONFIGURAR_BRILHO_TFT,
     CONFIGURAR_CORES_TFT,
@@ -164,11 +165,10 @@ uint32_t idRadioAtual = 0;
 bool trocaRadioPendente = false;
 unsigned long momentoSelecaoRadioMs = 0;
 
-unsigned long momentoUltimaAlteracaoVolumeMs = 0;
 unsigned long momentoUltimaAtividadeSelecaoMs = 0;
 
-bool barraVolumeVisivel = false;
 bool ativacaoRadioPendente = false;
+bool telaConectandoRadioWebAtiva = false;
 
 bool alarmeEmExecucao = false;
 bool alarmeObservouAudioAtivo = false;
@@ -229,6 +229,8 @@ void processarControlesAudio(const LeituraControles& leitura);
 void processarRepousoTft();
 void colocarFontesSistemaEmStandby();
 void entrarEstadoRelogio();
+void alternarServicosWebRelogio();
+void ajustarBrilhoTftRelogio(long deslocamento);
 void entrarEstadoRadioWeb();
 void processarAtivacaoRadioWeb();
 
@@ -245,8 +247,6 @@ void processarNavegacaoRadios(
 );
 
 void processarTrocaRadioPendente();
-
-void restaurarBarraAposTempoVolume();
 
 void atualizarDisplayEstadoAudio(
     bool forcarAtualizacao = false
@@ -331,8 +331,8 @@ void setup() {
     iniciarSensorClima();
     configurarSincronizacaoAutomaticaRelogio(true);
     configurarProtecaoCatodosNixie(
-        NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN,
-        NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS
+        configuracoesUsuario.intervaloProtecaoNixieMin,
+        configuracoesUsuario.duracaoProtecaoNixieMs
     );
     iniciarNixies();
 
@@ -436,8 +436,6 @@ void loop() {
     processarTrocaRadioPendente();
     cancelarMenuPrincipalPorInatividade();
 
-    restaurarBarraAposTempoVolume();
-
     if (ativacaoRadioPendente) {
         supervisionarWifi();
         processarAtivacaoRadioWeb();
@@ -447,6 +445,13 @@ void loop() {
     }
 
     if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
+        if (wifiLigado()) {
+            supervisionarWifi();
+            if (wifiConectado()) {
+                reativarServidorWeb();
+            }
+            processarServidorWeb();
+        }
         registrarTelemetriaPeriodica();
         return;
     }
@@ -670,10 +675,7 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
         );
     }
 
-    if (
-        disparo.somDfPlayer == 0 &&
-        !pcm5102aEstaAtivo()
-    ) {
+    if (disparo.somDfPlayer == 0) {
         if (!retomarAudio(disparo.volume)) {
             Serial.println(
                 "Alarme: falha ao retomar o servico de audio."
@@ -681,9 +683,20 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
         }
     }
     alarmeAtual = disparo;
-    if (alarmeAtual.radioWebUltimaEstacao) {
+    if (alarmeAtual.usarUltimaEstacaoWeb) {
         alarmeAtual.radioId = idRadioAtual;
     }
+    Serial.printf(
+        "Alarme fonte: %s, radio ID %lu, volume %u/%u.\n",
+        alarmeAtual.somDfPlayer != 0
+            ? "DFPlayer"
+            : alarmeAtual.radioId != 0
+                ? "Rádio Web"
+                : "Som padrão do relógio",
+        static_cast<unsigned long>(alarmeAtual.radioId),
+        static_cast<unsigned>(alarmeAtual.volume),
+        static_cast<unsigned>(VOLUME_MAXIMO)
+    );
     alarmeEmExecucao = true;
     alarmeObservouAudioAtivo = false;
     inicioAlarmeAtualMs = millis();
@@ -693,7 +706,6 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
 
     modoInterface = ModoInterface::PRINCIPAL;
     trocaRadioPendente = false;
-    barraVolumeVisivel = false;
     // O alarme sempre assume o primeiro plano. Reinicia o temporizador para
     // que uma tela que estava em repouso nao seja apagada novamente no mesmo
     // ciclo do loop antes de apresentar o nome do alarme.
@@ -822,6 +834,17 @@ void prepararFonteAlarme() {
 
 void iniciarCicloAudioAlarme() {
     alarmeObservouAudioAtivo = false;
+
+    if (
+        !pcm5102aEstaAtivo() &&
+        !retomarAudio(alarmeAtual.volume)
+    ) {
+        proximaTentativaAudioAlarmeMs = millis() + 2000;
+        Serial.println(
+            "Alarme: decoder de audio indisponivel; nova tentativa agendada."
+        );
+        return;
+    }
 
     const Radio* radio =
         obterRadioPorId(alarmeAtual.radioId);
@@ -1033,11 +1056,13 @@ void cancelarCadeiaSonecaAlarme() {
 }
 
 void processarControlesAlarmeAtivo(const LeituraControles& leitura) {
-    if (leitura.cliqueNavegacaoDetectado) {
+    if (leitura.cliqueVolumeDetectado) {
+        Serial.println("Alarme: clique no encoder A; agendando soneca.");
+        agendarSonecaAlarme();
+    } else if (leitura.cliqueNavegacaoDetectado) {
+        Serial.println("Alarme: clique no encoder B; cancelando.");
         cancelarCadeiaSonecaAlarme();
         finalizarExecucaoAlarme(true, true);
-    } else if (leitura.cliqueVolumeDetectado) {
-        agendarSonecaAlarme();
     } else {
         if (leitura.deslocamentoEncoderVolume != 0) {
             processarAjusteVolume(leitura.deslocamentoEncoderVolume);
@@ -1115,7 +1140,6 @@ void finalizarExecucaoAlarme(
     }
 
     modoInterface = ModoInterface::PRINCIPAL;
-    barraVolumeVisivel = false;
 
     if (voltarAoRelogio) {
         estadoEquipamento = EstadoEquipamento::RELOGIO;
@@ -1164,6 +1188,7 @@ void processarLeituraControles(
             processarControlesChime(leitura);
             return;
         case ModoInterface::LISTA_CONFIGURACOES:
+        case ModoInterface::LISTA_NIXIES:
         case ModoInterface::CONFIGURAR_REPOUSO_TFT:
         case ModoInterface::CONFIGURAR_BRILHO_TFT:
         case ModoInterface::CONFIGURAR_CORES_TFT:
@@ -1228,6 +1253,14 @@ void processarLeituraControles(
     }
 
     if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
+        if (leitura.deslocamentoEncoderNavegacao != 0) {
+            ajustarBrilhoTftRelogio(
+                leitura.deslocamentoEncoderNavegacao
+            );
+        }
+        if (leitura.cliqueNavegacaoDetectado) {
+            alternarServicosWebRelogio();
+        }
         return;
     }
 
@@ -1391,7 +1424,6 @@ void entrarMenuPrincipal(long deslocamentoInicial) {
         estadoEquipamento == EstadoEquipamento::RADIO_WEB
             ? ItemMenuPrincipal::RELOGIO
             : ItemMenuPrincipal::RADIO_WEB;
-    barraVolumeVisivel = false;
     momentoUltimaAtividadeSelecaoMs = millis();
 
     if (deslocamentoInicial != 0) {
@@ -1428,7 +1460,6 @@ void processarNavegacaoMenuPrincipal(long deslocamento) {
 
 void confirmarItemMenuPrincipal() {
     modoInterface = ModoInterface::PRINCIPAL;
-    barraVolumeVisivel = false;
     if (
         itemMenuPrincipalEmSelecao ==
         ItemMenuPrincipal::CONFIGURACOES
@@ -1478,7 +1509,6 @@ void confirmarItemMenuPrincipal() {
 void mostrarTelaPrincipalEstadoAtual() {
     modoInterface = ModoInterface::PRINCIPAL;
     itemMenuPrincipalEmSelecao = obterItemMenuDoEstadoAtual();
-    barraVolumeVisivel = false;
 
     switch (estadoEquipamento) {
         case EstadoEquipamento::RELOGIO:
@@ -1552,6 +1582,79 @@ uint8_t indiceOpcaoRepouso(uint16_t minutos) {
     return 6;
 }
 
+void formatarTempoNixie(
+    uint32_t microssegundos,
+    char* destino,
+    size_t tamanho
+) {
+    if (microssegundos == 1000000) {
+        strlcpy(destino, "1 s", tamanho);
+    } else if (
+        microssegundos >= 1000 &&
+        microssegundos % 1000 == 0
+    ) {
+        snprintf(
+            destino,
+            tamanho,
+            "%lu ms",
+            static_cast<unsigned long>(microssegundos / 1000)
+        );
+    } else {
+        snprintf(
+            destino,
+            tamanho,
+            "%lu µs",
+            static_cast<unsigned long>(microssegundos)
+        );
+    }
+}
+
+void formatarIntervaloProtecaoNixie(
+    uint16_t minutos,
+    char* destino,
+    size_t tamanho
+) {
+    if (minutos == 0) {
+        strlcpy(destino, "Desligada", tamanho);
+    } else {
+        snprintf(destino, tamanho, "%u min", minutos);
+    }
+}
+
+void formatarDuracaoProtecaoNixie(
+    uint16_t milissegundos,
+    char* destino,
+    size_t tamanho
+) {
+    snprintf(
+        destino,
+        tamanho,
+        "%u s",
+        static_cast<unsigned>(milissegundos / 1000U)
+    );
+}
+
+uint16_t deslocarOpcaoCircular(
+    uint16_t valorAtual,
+    long deslocamento,
+    const uint16_t* opcoes,
+    size_t quantidade,
+    size_t indicePadrao
+) {
+    size_t indiceAtual = indicePadrao;
+    for (size_t indice = 0; indice < quantidade; ++indice) {
+        if (opcoes[indice] == valorAtual) {
+            indiceAtual = indice;
+            break;
+        }
+    }
+    return opcoes[deslocarIndiceCircular(
+        indiceAtual,
+        deslocamento,
+        quantidade
+    )];
+}
+
 void preencherItemConfiguracao(
     ItemListaAlarmesDisplay& item,
     const char* titulo,
@@ -1563,6 +1666,75 @@ void preencherItemConfiguracao(
     strlcpy(item.valor, valor, sizeof(item.valor));
 }
 
+void preencherItemNixie(
+    DadosDisplayConfiguracoes& dados,
+    uint8_t indice
+) {
+    char valor[24];
+    const char* titulo = "";
+    const char* subtitulo = "";
+
+    switch (indice) {
+        case 0:
+            formatarIntervaloProtecaoNixie(
+                configuracoesUsuario.intervaloProtecaoNixieMin,
+                valor,
+                sizeof(valor)
+            );
+            titulo = "Intervalo";
+            subtitulo = "Entre efeitos de proteção";
+            break;
+        case 1:
+            formatarDuracaoProtecaoNixie(
+                configuracoesUsuario.duracaoProtecaoNixieMs,
+                valor,
+                sizeof(valor)
+            );
+            titulo = "Duração";
+            subtitulo = "Percorrendo os algarismos";
+            break;
+        case 2:
+            formatarTempoNixie(
+                obterTempoAcesoNixieUs(),
+                valor,
+                sizeof(valor)
+            );
+            titulo = "Acesa";
+            subtitulo = "Tempo ligado da válvula";
+            break;
+        case 3:
+            formatarTempoNixie(
+                obterTempoApagadoNixieUs(),
+                valor,
+                sizeof(valor)
+            );
+            titulo = "Apagadas";
+            subtitulo = "Tempo com todas desligadas";
+            break;
+        case 4:
+            formatarTempoNixie(
+                obterIntervaloBcdNixieUs(),
+                valor,
+                sizeof(valor)
+            );
+            titulo = "BCD";
+            subtitulo = "Estabilização após o BCD";
+            break;
+        default:
+            strlcpy(valor, "Padrão", sizeof(valor));
+            titulo = "Restaurar";
+            subtitulo = "Redefinir todos os tempos";
+            break;
+    }
+
+    preencherItemConfiguracao(
+        dados.itens[indice],
+        titulo,
+        subtitulo,
+        valor
+    );
+}
+
 bool salvarPreferenciasInterface() {
     const bool salva = salvarConfiguracoesUsuario(configuracoesUsuario);
     if (!salva) {
@@ -1571,6 +1743,97 @@ bool salvarPreferenciasInterface() {
     return salva;
 }
 
+bool ajustarOpcaoNixieSelecionada(long deslocamento) {
+    if (deslocamento == 0) {
+        return false;
+    }
+
+    switch (indiceConfiguracaoSelecionada) {
+        case 0:
+            configuracoesUsuario.intervaloProtecaoNixieMin =
+                deslocarOpcaoCircular(
+                    configuracoesUsuario.intervaloProtecaoNixieMin,
+                    deslocamento,
+                    OPCOES_INTERVALO_PROTECAO_NIXIE_MIN,
+                    sizeof(OPCOES_INTERVALO_PROTECAO_NIXIE_MIN) /
+                        sizeof(OPCOES_INTERVALO_PROTECAO_NIXIE_MIN[0]),
+                    3
+                );
+            configurarProtecaoCatodosNixie(
+                configuracoesUsuario.intervaloProtecaoNixieMin,
+                configuracoesUsuario.duracaoProtecaoNixieMs
+            );
+            salvarPreferenciasInterface();
+            break;
+        case 1:
+            configuracoesUsuario.duracaoProtecaoNixieMs =
+                deslocarOpcaoCircular(
+                    configuracoesUsuario.duracaoProtecaoNixieMs,
+                    deslocamento,
+                    OPCOES_DURACAO_PROTECAO_NIXIE_MS,
+                    sizeof(OPCOES_DURACAO_PROTECAO_NIXIE_MS) /
+                        sizeof(OPCOES_DURACAO_PROTECAO_NIXIE_MS[0]),
+                    1
+                );
+            configurarProtecaoCatodosNixie(
+                configuracoesUsuario.intervaloProtecaoNixieMin,
+                configuracoesUsuario.duracaoProtecaoNixieMs
+            );
+            salvarPreferenciasInterface();
+            break;
+        case 2:
+            ajustarTempoAcesoNixie(deslocamento);
+            break;
+        case 3:
+            ajustarTempoApagadoNixie(deslocamento);
+            break;
+        case 4:
+            ajustarIntervaloBcdNixie(deslocamento);
+            break;
+        default:
+            return false;
+    }
+
+    return true;
+}
+
+void restaurarParametrosNixie() {
+    configuracoesUsuario.intervaloProtecaoNixieMin =
+        NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN;
+    configuracoesUsuario.duracaoProtecaoNixieMs =
+        NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS;
+    configurarProtecaoCatodosNixie(
+        configuracoesUsuario.intervaloProtecaoNixieMin,
+        configuracoesUsuario.duracaoProtecaoNixieMs
+    );
+    restaurarTemposNixiePadrao();
+    salvarPreferenciasInterface();
+}
+
+}
+
+void ajustarBrilhoTftRelogio(long deslocamento) {
+    if (deslocamento == 0) {
+        return;
+    }
+
+    const int novoBrilho = constrain(
+        static_cast<int>(configuracoesUsuario.brilhoTftPercentual) +
+            static_cast<int>(deslocamento),
+        static_cast<int>(BRILHO_TFT_MINIMO_PERCENTUAL),
+        static_cast<int>(BRILHO_TFT_MAXIMO_PERCENTUAL)
+    );
+    if (
+        novoBrilho ==
+        static_cast<int>(configuracoesUsuario.brilhoTftPercentual)
+    ) {
+        return;
+    }
+
+    configuracoesUsuario.brilhoTftPercentual =
+        static_cast<uint8_t>(novoBrilho);
+    configurarBrilhoTft(configuracoesUsuario.brilhoTftPercentual);
+    salvarPreferenciasInterface();
 }
 
 void entrarListaConfiguracoes() {
@@ -1590,7 +1853,7 @@ void apresentarConfiguracoes() {
             "A: entra · B: volta",
             sizeof(dados.indicadorTopoDireito)
         );
-        dados.quantidadeItens = 5;
+        dados.quantidadeItens = 6;
         dados.itemSelecionado = indiceConfiguracaoSelecionada;
 
         char repouso[12];
@@ -1633,10 +1896,31 @@ void apresentarConfiguracoes() {
         );
         preencherItemConfiguracao(
             dados.itens[4],
+            "Nixies",
+            "",
+            "Ajustar"
+        );
+        preencherItemConfiguracao(
+            dados.itens[5],
             "Áudio",
             "Amplificador TPA2016D2",
             "Ajustar"
         );
+    } else if (modoInterface == ModoInterface::LISTA_NIXIES) {
+        dados.vista = VistaConfiguracoes::LISTA;
+        strlcpy(dados.titulo, "Nixies", sizeof(dados.titulo));
+        strlcpy(
+            dados.indicadorTopoDireito,
+            indiceConfiguracaoSelecionada == 5
+                ? "A: volta · B: restaura"
+                : "A: gira · B: ajusta",
+            sizeof(dados.indicadorTopoDireito)
+        );
+        dados.quantidadeItens = 6;
+        dados.itemSelecionado = indiceConfiguracaoSelecionada;
+        for (uint8_t indice = 0; indice < dados.quantidadeItens; ++indice) {
+            preencherItemNixie(dados, indice);
+        }
     } else {
         dados.vista = VistaConfiguracoes::VALOR;
         strlcpy(
@@ -1709,6 +1993,14 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
     if (leitura.cliqueNavegacaoDetectado) {
         if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
             mostrarTelaPrincipalEstadoAtual();
+        } else if (modoInterface == ModoInterface::LISTA_NIXIES) {
+            if (indiceConfiguracaoSelecionada == 5) {
+                restaurarParametrosNixie();
+            } else {
+                modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+                indiceConfiguracaoSelecionada = 4;
+            }
+            apresentarConfiguracoes();
         } else {
             if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
                 corBaseVerde6EmAjuste = corBaseVerde6AntesDaPrevia;
@@ -1741,7 +2033,19 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             deslocarIndiceLimitado(
                 indiceConfiguracaoSelecionada,
                 leitura.deslocamentoEncoderVolume,
-                5
+                6
+            )
+        );
+        apresentarConfiguracoes();
+    } else if (
+        modoInterface == ModoInterface::LISTA_NIXIES &&
+        leitura.deslocamentoEncoderVolume != 0
+    ) {
+        indiceConfiguracaoSelecionada = static_cast<uint8_t>(
+            deslocarIndiceCircular(
+                indiceConfiguracaoSelecionada,
+                leitura.deslocamentoEncoderVolume,
+                6
             )
         );
         apresentarConfiguracoes();
@@ -1767,7 +2071,11 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
 
     if (leitura.deslocamentoEncoderNavegacao != 0) {
         bool alterou = false;
-        if (modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT) {
+        if (modoInterface == ModoInterface::LISTA_NIXIES) {
+            alterou = ajustarOpcaoNixieSelecionada(
+                leitura.deslocamentoEncoderNavegacao
+            );
+        } else if (modoInterface == ModoInterface::CONFIGURAR_REPOUSO_TFT) {
             constexpr long quantidade =
                 sizeof(OPCOES_REPOUSO_TFT) /
                 sizeof(OPCOES_REPOUSO_TFT[0]);
@@ -1828,7 +2136,10 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
         return;
     }
 
-    if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
+    if (modoInterface == ModoInterface::LISTA_NIXIES) {
+        modoInterface = ModoInterface::LISTA_CONFIGURACOES;
+        indiceConfiguracaoSelecionada = 4;
+    } else if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
         if (indiceConfiguracaoSelecionada == 0) {
             repousoTftEmAjuste = configuracoesUsuario.repousoTftMinutos;
             modoInterface = ModoInterface::CONFIGURAR_REPOUSO_TFT;
@@ -1849,6 +2160,9 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             coresInvertidasTftAntesDaPrevia =
                 configuracoesUsuario.coresInvertidasTft;
             modoInterface = ModoInterface::CONFIGURAR_INVERSAO_TFT;
+        } else if (indiceConfiguracaoSelecionada == 4) {
+            modoInterface = ModoInterface::LISTA_NIXIES;
+            indiceConfiguracaoSelecionada = 0;
         } else {
             entrarConfiguracaoAudio();
             return;
@@ -2737,7 +3051,7 @@ const char* nomeFonteAlarme(FonteAlarmeConfiguravel fonte) {
         case FonteAlarmeConfiguravel::DFPLAYER:
             return "DFPlayer";
         case FonteAlarmeConfiguravel::SOM_PADRAO:
-            return "Som padrão";
+            return "Som padrão do relógio";
     }
     return "-";
 }
@@ -3072,6 +3386,28 @@ bool salvarEdicaoAlarme() {
     if (!erroPersistenciaAlarme) {
         alarmeAlterado = false;
         alarmeNovoEmEdicao = false;
+        sincronizarRelogioTftComAlarmes();
+
+        ProximoAlarme proximo;
+        const bool possuiProximo = obterProximoAlarme(proximo);
+        Serial.printf(
+            "Alarme salvo: ID %lu, horário %02u:%02u, duração %u min; "
+            "próximo %s.\n",
+            static_cast<unsigned long>(alarmeEmEdicao.id),
+            static_cast<unsigned>(alarmeEmEdicao.hora),
+            static_cast<unsigned>(alarmeEmEdicao.minuto),
+            static_cast<unsigned>(alarmeEmEdicao.duracaoMinutos),
+            possuiProximo
+                ? "calculado"
+                : "indisponível"
+        );
+        if (possuiProximo) {
+            Serial.printf(
+                "Próximo alarme: %02u:%02u.\n",
+                static_cast<unsigned>(proximo.hora),
+                static_cast<unsigned>(proximo.minuto)
+            );
+        }
     }
     return !erroPersistenciaAlarme;
 }
@@ -3457,7 +3793,9 @@ void apresentarEditorAlarme() {
                 modoInterface == ModoInterface::EDITOR_CAMPO_ALARME
                     ? "B gira: fonte · A confirma · B clique cancela"
                     : alarmeExibido.fonte == FonteAlarmeConfiguravel::RADIO_WEB
-                        ? "Usará a última estação Web"
+                        ? alarmeExibido.usarUltimaEstacaoWeb
+                            ? "Usará a última estação Web"
+                            : "Estação Web configurada"
                         : "A pressiona para editar",
                 sizeof(dados.ajudaCampo)
             );
@@ -4050,7 +4388,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
             }
             return;
         }
-        opcaoSaidaAlarme = 1;
+        opcaoSaidaAlarme = 0;
         modoInterface = ModoInterface::CONFIRMAR_SAIDA_ALARME;
         apresentarEditorAlarme();
         return;
@@ -4101,6 +4439,7 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
 
 void colocarFontesSistemaEmStandby() {
     ativacaoRadioPendente = false;
+    telaConectandoRadioWebAtiva = false;
 
     if (!suspenderAudio()) {
         Serial.println(
@@ -4121,15 +4460,29 @@ void entrarEstadoRelogio() {
 
     modoInterface = ModoInterface::PRINCIPAL;
     trocaRadioPendente = false;
-    barraVolumeVisivel = false;
 
     // A troca visual acontece antes do desligamento dos serviços para que o
     // clique tenha resposta imediata no TFT.
     mostrarTelaRelogio();
     colocarFontesSistemaEmStandby();
+    mostrarTelaRelogio();
     estadoEquipamento = EstadoEquipamento::RELOGIO;
 
     Serial.println("Estado do equipamento: Relogio.");
+}
+
+void alternarServicosWebRelogio() {
+    if (wifiLigado()) {
+        desativarServidorWeb();
+        desligarWifi();
+    } else if (!iniciarReconexaoWifiSalvo()) {
+        Serial.println(
+            "Wi-Fi do Relogio: nenhuma credencial salva."
+        );
+        return;
+    }
+
+    mostrarTelaRelogio();
 }
 
 void entrarEstadoRadioWeb() {
@@ -4138,6 +4491,7 @@ void entrarEstadoRadioWeb() {
     }
     encerrarPreviaDfPlayer();
 
+    telaConectandoRadioWebAtiva = false;
     if (!sincronizarRadioAtualComCatalogo()) {
         mostrarMensagem(
             "Nenhuma rádio cadastrada · use a interface Web"
@@ -4145,12 +4499,12 @@ void entrarEstadoRadioWeb() {
         return;
     }
 
-    mostrarMensagem("Iniciando Rádio Web...");
+    telaConectandoRadioWebAtiva = true;
+    mostrarTelaConectandoRadioWeb();
     ativacaoRadioPendente = true;
     estadoEquipamento = EstadoEquipamento::RELOGIO;
     modoInterface = ModoInterface::PRINCIPAL;
     trocaRadioPendente = false;
-    barraVolumeVisivel = false;
 
     if (!wifiConectado()) {
         if (!iniciarReconexaoWifiSalvo()) {
@@ -4161,14 +4515,11 @@ void entrarEstadoRadioWeb() {
         }
     }
 
-    mostrarMensagem(
-        "Preparando áudio e conectando Wi-Fi..."
-    );
-
     // A associação Wi-Fi continua em segundo plano enquanto decoder e I2S são
     // recriados. O tempo percebido passa a ser o maior dos dois, não a soma.
     if (!retomarAudio(volumeAtual)) {
         Serial.println("Falha ao preparar decoder para Radio Web.");
+        telaConectandoRadioWebAtiva = false;
         ativacaoRadioPendente = false;
         estadoEquipamento = EstadoEquipamento::RELOGIO;
         desligarWifi();
@@ -4176,12 +4527,6 @@ void entrarEstadoRadioWeb() {
         return;
     }
     definirMuteAudio(radioMutada);
-
-    if (!wifiConectado()) {
-        mostrarMensagem(
-            "Conectando ao Wi-Fi..."
-        );
-    }
 
     processarAtivacaoRadioWeb();
 }
@@ -4196,7 +4541,6 @@ void processarAtivacaoRadioWeb() {
     estadoEquipamento = EstadoEquipamento::RADIO_WEB;
     ativacaoRadioPendente = false;
     modoInterface = ModoInterface::PRINCIPAL;
-    barraVolumeVisivel = false;
     solicitarReproducaoRadio(indiceRadioAtual);
 
     Serial.println("Estado do equipamento: Radio Web.");
@@ -4211,7 +4555,6 @@ void entrarModoSelecaoRadio() {
     }
 
     modoInterface = ModoInterface::SELECAO_RADIO;
-    barraVolumeVisivel = false;
     momentoUltimaAtividadeSelecaoMs = millis();
     trocaRadioPendente = false;
 
@@ -4228,7 +4571,6 @@ void encerrarSelecaoRadio() {
 
     modoInterface = ModoInterface::PRINCIPAL;
     indiceRadioEmSelecao = indiceRadioAtual;
-    barraVolumeVisivel = false;
     atualizarDisplayEstadoAudio(true);
     Serial.println("Selecao de radio encerrada; modo: principal.");
 }
@@ -4259,13 +4601,11 @@ void processarAjusteVolume(
     );
 
     if (novoVolume == volumeAnterior) {
-        const bool manterJanelaVolume =
+        if (
             !alarmeEmExecucao &&
-            estadoEquipamento == EstadoEquipamento::RADIO_WEB;
-        if (manterJanelaVolume) {
+            estadoEquipamento == EstadoEquipamento::RADIO_WEB
+        ) {
             mostrarVolume(volumeAnterior);
-            barraVolumeVisivel = true;
-            momentoUltimaAlteracaoVolumeMs = millis();
         }
         return;
     }
@@ -4300,17 +4640,9 @@ void processarAjusteVolume(
         alterarVolumeAudio(volumeAjustado);
     }
 
-    const bool exibirJanelaVolume =
-        estadoEquipamento == EstadoEquipamento::RADIO_WEB;
-
-    // Mantém o modelo do display sincronizado mesmo no relógio, mas a janela
-    // em primeiro plano existe somente na tela de Rádio Web.
+    // Mantém o modelo sincronizado mesmo quando o volume vale para a próxima
+    // entrada no Rádio Web.
     mostrarVolume(volumeAjustado);
-
-    if (exibirJanelaVolume) {
-        barraVolumeVisivel = true;
-        momentoUltimaAlteracaoVolumeMs = millis();
-    }
 
     if (estadoEquipamento == EstadoEquipamento::RELOGIO) {
         Serial.printf(
@@ -4359,7 +4691,6 @@ void processarNavegacaoRadios(
     momentoUltimaAtividadeSelecaoMs = millis();
     momentoSelecaoRadioMs = millis();
     trocaRadioPendente = true;
-    barraVolumeVisivel = false;
 
     // O giro só atualiza a seleção. A conexão de áudio é feita depois do
     // debounce, para não abrir uma conexão a cada detente do encoder.
@@ -4394,29 +4725,6 @@ void processarTrocaRadioPendente() {
     }
 
     solicitarReproducaoRadio(indiceRadioEmSelecao);
-}
-
-// =====================================================
-// Retorno automático da navegação para a tela principal
-// =====================================================
-
-void restaurarBarraAposTempoVolume() {
-    if (!barraVolumeVisivel) {
-        return;
-    }
-
-    if (
-        millis() - momentoUltimaAlteracaoVolumeMs <
-        TEMPO_BARRA_VOLUME_MS
-    ) {
-        return;
-    }
-
-    barraVolumeVisivel = false;
-
-    if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
-        atualizarDisplayEstadoAudio(true);
-    }
 }
 
 // =====================================================
@@ -4469,13 +4777,17 @@ void solicitarReproducaoRadio(int indiceRadio) {
         );
 
     if (!comandoAceito) {
+        const bool eraTelaConectando = telaConectandoRadioWebAtiva;
+        telaConectandoRadioWebAtiva = false;
         mostrarMensagem(
             "Comando rejeitado"
         );
 
-        mostrarRadioNoDisplay(
-            indiceRadioAtual
-        );
+        if (!eraTelaConectando) {
+            mostrarRadioNoDisplay(
+                indiceRadioAtual
+            );
+        }
 
         return;
     }
@@ -4491,6 +4803,10 @@ void mostrarRadioNoDisplay(
     int indiceRadio,
     const char* estado
 ) {
+    if (telaConectandoRadioWebAtiva) {
+        return;
+    }
+
     const Radio* radio =
         obterRadio(indiceRadio);
 
@@ -4542,9 +4858,16 @@ void atualizarDisplayEstadoAudio(
     StatusAudio statusAudio =
         obterStatusAudio();
 
+    const bool concluirOuAbortarTransicao =
+        telaConectandoRadioWebAtiva &&
+        (
+            statusAudio.estado == EstadoAudio::TOCANDO ||
+            statusAudio.estado == EstadoAudio::ERRO
+        );
     if (
         !forcarAtualizacao &&
-        statusAudio.estado == ultimoEstadoApresentado
+        statusAudio.estado == ultimoEstadoApresentado &&
+        !concluirOuAbortarTransicao
     ) {
         return;
     }
@@ -4559,11 +4882,8 @@ void atualizarDisplayEstadoAudio(
     );
 
     if (
-        (
-            modoInterface != ModoInterface::PRINCIPAL &&
-            modoInterface != ModoInterface::SELECAO_RADIO
-        ) ||
-        barraVolumeVisivel
+        modoInterface != ModoInterface::PRINCIPAL &&
+        modoInterface != ModoInterface::SELECAO_RADIO
     ) {
         return;
     }
@@ -4578,14 +4898,17 @@ void atualizarDisplayEstadoAudio(
             break;
 
         case EstadoAudio::TOCANDO:
+            telaConectandoRadioWebAtiva = false;
             mostrarRadioNoDisplay(indiceRadioAtual);
             break;
 
         case EstadoAudio::RECONECTANDO:
+            telaConectandoRadioWebAtiva = false;
             mostrarRadioNoDisplay(indiceRadioAtual, "Reconectando...");
             break;
 
         case EstadoAudio::ERRO:
+            telaConectandoRadioWebAtiva = false;
             mostrarMensagem("Falha ao abrir a estação");
             break;
 

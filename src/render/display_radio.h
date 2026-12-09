@@ -127,6 +127,12 @@ void configurarInversaoCoresTft(bool invertidas);
 // Troca o TFT para a tela permanente do estado Relógio.
 void mostrarTelaRelogio();
 
+// Invalida o próximo alarme em cache depois de uma alteração persistida.
+void sincronizarRelogioTftComAlarmes();
+
+// Ilustração de transição usada enquanto o Rádio Web conecta o stream.
+void mostrarTelaConectandoRadioWeb();
+
 // Sobrepõe temporariamente a interface enquanto um alarme está tocando.
 void mostrarAlarme(
     const String& nome,
@@ -147,6 +153,7 @@ void processarDisplay();
 enum class TelaUiTftPoc : uint8_t {
     MENSAGEM,
     CONFIGURACAO_WIFI,
+    CONECTANDO_RADIO_WEB,
     RADIO_WEB,
     RELOGIO,
     ALARME,
@@ -183,7 +190,6 @@ struct EstadoUiTftPoc {
     char mensagem[96] = {};
     uint8_t minutosSonecaAlarme = 0;
     char estacao[64] = {};
-    char faixa[128] = {};
     char codec[16] = {};
     char estadoWeb[48] = {};
     bool radioWebMutada = false;
@@ -211,6 +217,7 @@ struct EstadoUiTftPoc {
     uint32_t momentoEventoEncoderAlarmeUs = 0;
     uint32_t bitrate = 0;
     uint32_t bufferMs = 0;
+    bool wifiLigado = false;
     bool wifiConectado = false;
     bool dadosWebValidos = false;
     int16_t wifiRssi = 0;
@@ -228,12 +235,10 @@ struct EstadoUiTftPoc {
     bool sincronizacaoNtpValida = false;
     uint8_t quantidadeAlarmes = 0;
     bool chimeAtivo = false;
-    uint8_t intervaloChimeMinutos = 60;
     bool climaValido = false;
     int16_t temperaturaDecimosC = 0;
     uint8_t umidadePercentual = 0;
     int16_t volume = 0;
-    bool volumeSobreposto = false;
     uint8_t corBaseVerde6 = COR_TFT_BASE_VERDE_PADRAO;
     uint8_t corDestaqueVerde6 = COR_TFT_DESTAQUE_VERDE_PADRAO;
     uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;

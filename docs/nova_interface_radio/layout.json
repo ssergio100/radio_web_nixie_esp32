@@ -1,0 +1,298 @@
+{
+  "canvas": {
+    "width": 428,
+    "height": 142,
+    "origin": "top-left",
+    "rectangles": "x,y,w,h; half-open",
+    "background": "#000000"
+  },
+  "regions": {
+    "header": [
+      0,
+      0,
+      428,
+      28
+    ],
+    "body": [
+      0,
+      28,
+      428,
+      92
+    ],
+    "footer": [
+      0,
+      120,
+      428,
+      22
+    ]
+  },
+  "colors": {
+    "text": "#D9CFB7",
+    "muted": "#A9A18E",
+    "line": "#605C51",
+    "amber": "#E8B104",
+    "accent": "#F37736"
+  },
+  "rules": {
+    "horizontal_lines": [
+      [
+        10,
+        27,
+        418,
+        27
+      ],
+      [
+        10,
+        119,
+        418,
+        119
+      ]
+    ],
+    "vertical_lines": [
+      [
+        200,
+        36,
+        200,
+        111
+      ],
+      [
+        275,
+        36,
+        275,
+        111
+      ],
+      [
+        352,
+        36,
+        352,
+        111
+      ],
+      [
+        83,
+        125,
+        83,
+        137
+      ]
+    ],
+    "line_width": 1,
+    "note": "Canvas traça em x+0.5,y+0.5; em firmware usar linha 1 px. Manter margem nominal 10."
+  },
+  "header": {
+    "date": {
+      "anchor": [
+        10,
+        13
+      ],
+      "align": "left",
+      "baseline": "middle",
+      "font_px": 14,
+      "weight": 400,
+      "rect": [
+        10,
+        0,
+        385,
+        27
+      ]
+    },
+    "chime": {
+      "rect": [
+        403,
+        6,
+        14,
+        16
+      ]
+    }
+  },
+  "clock": {
+    "rect": [
+      10,
+      35,
+      190,
+      78
+    ],
+    "main": {
+      "visible_left": 10,
+      "baseline_y": 91,
+      "font_px": 54,
+      "weight": 500,
+      "text": "HH:MM"
+    },
+    "seconds": {
+      "x_formula": "10 + advance_width(\"00:00\",54px,weight500) + 6",
+      "baseline_y": 91,
+      "font_px": 25,
+      "weight": 400,
+      "color": "muted",
+      "text": "SS"
+    }
+  },
+  "columns": [
+    {
+      "index": 0,
+      "rect": [
+        201,
+        35,
+        74,
+        78
+      ],
+      "center_x": 237,
+      "label": {
+        "anchor": [
+          237,
+          43
+        ],
+        "font_px": 13,
+        "font_tomorrow_px": 12,
+        "color": "muted",
+        "align": "center",
+        "baseline": "middle"
+      },
+      "icon_rect": [
+        213,
+        54,
+        48,
+        42
+      ],
+      "temperature": {
+        "anchor": [
+          237,
+          106
+        ],
+        "font_px": 15,
+        "align": "center",
+        "baseline": "middle"
+      }
+    },
+    {
+      "index": 1,
+      "rect": [
+        276,
+        35,
+        76,
+        78
+      ],
+      "center_x": 314,
+      "label": {
+        "anchor": [
+          314,
+          43
+        ],
+        "font_px": 13,
+        "font_tomorrow_px": 12,
+        "color": "muted",
+        "align": "center",
+        "baseline": "middle"
+      },
+      "icon_rect": [
+        290,
+        54,
+        48,
+        42
+      ],
+      "temperature": {
+        "anchor": [
+          314,
+          106
+        ],
+        "font_px": 15,
+        "align": "center",
+        "baseline": "middle"
+      }
+    },
+    {
+      "index": 2,
+      "rect": [
+        353,
+        35,
+        66,
+        78
+      ],
+      "center_x": 390,
+      "label": {
+        "anchor": [
+          390,
+          43
+        ],
+        "font_px": 13,
+        "font_tomorrow_px": 12,
+        "color": "muted",
+        "align": "center",
+        "baseline": "middle"
+      },
+      "icon_rect": [
+        366,
+        54,
+        48,
+        42
+      ],
+      "temperature": {
+        "anchor": [
+          390,
+          106
+        ],
+        "font_px": 15,
+        "align": "center",
+        "baseline": "middle"
+      }
+    }
+  ],
+  "footer": {
+    "alarm_icon": [
+      10,
+      122,
+      18,
+      18
+    ],
+    "alarm_time": {
+      "anchor": [
+        33,
+        131
+      ],
+      "font_px": 14,
+      "align": "left",
+      "baseline": "middle"
+    },
+    "source": {
+      "anchor": [
+        92,
+        131
+      ],
+      "font_px": 12,
+      "align": "left",
+      "baseline": "middle",
+      "color": "muted",
+      "values": [
+        "Rádio Web",
+        "DFPlayer",
+        "Som padrão"
+      ]
+    },
+    "wifi_text": {
+      "anchor": [
+        392,
+        131
+      ],
+      "font_px": 12,
+      "align": "right",
+      "baseline": "middle",
+      "color": "muted",
+      "values": [
+        "On",
+        "Off"
+      ]
+    },
+    "wifi_icon": {
+      "center": [
+        408,
+        130
+      ],
+      "rect": [
+        398,
+        120,
+        20,
+        21
+      ]
+    }
+  },
+  "font": "Noto Sans (HTML fallback Arial); use existing firmware AA fonts, match visible bounds; no font included"
+}

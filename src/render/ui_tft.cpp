@@ -5,46 +5,196 @@
 #include <Arduino_GFX_Library.h>
 #include <cstring>
 
+#include "docs/wifi_icons_18x18.h"
 #include "src/render/icones_bitmap.h"
 #include "src/render/minecraft_428x142.h"
 #include "src/render/ui_tft_fontes_aa.h"
+#include "docs/nova_interface/conectando/tela_conectando_428x142.h"
 
 namespace {
 
 constexpr int ALTURA_CABECALHO = 22;
 constexpr int TOPO_RODAPE = 122;
 constexpr int ALTURA_RODAPE = TFT_ALTURA - TOPO_RODAPE;
-constexpr int ALTURA_CONTEUDO = TOPO_RODAPE - ALTURA_CABECALHO;
 constexpr size_t MAXIMO_GLIFOS = 96;
 
-constexpr int CABECALHO_DATA_X = 10;
-constexpr int CABECALHO_DATA_LARGURA = 170;
-constexpr int CABECALHO_CLIMA_X = 183;
-constexpr int CABECALHO_TEMP_ICONE_X = 185;
-constexpr int CABECALHO_TEMP_TEXTO_X = 212;
-constexpr int CABECALHO_TEMP_TEXTO_LARGURA = 61;
-constexpr int CABECALHO_SEPARADOR_TEMP_X = 280;
-constexpr int CABECALHO_UMIDADE_ICONE_X = 288;
-constexpr int CABECALHO_UMIDADE_TEXTO_X = 315;
-constexpr int CABECALHO_UMIDADE_TEXTO_LARGURA = 36;
-constexpr int CABECALHO_SEPARADOR_INTERVALO_X = 358;
-constexpr int CABECALHO_INTERVALO_X = 366;
-constexpr int CABECALHO_INTERVALO_LARGURA = 38;
-constexpr int CABECALHO_BELL_X = 410;
+constexpr int CABECALHO_X = 9;
+constexpr int CABECALHO_LINHA_Y = 31;
+constexpr int CABECALHO_LINHA_LARGURA = 411;
 
-constexpr int VOLUME_X = 105;
-constexpr int VOLUME_Y = 32;
-constexpr int VOLUME_LARGURA = 218;
-constexpr int VOLUME_ALTURA = 86;
-constexpr int CARTAO_RADIO_WEB_Y = 35;
-constexpr int LARGURA_INTERNA_BUFFER_WEB = 108;
-constexpr uint32_t ESCALA_BUFFER_WEB_MS = 20000;
+constexpr int CABECALHO_DATA_X = 27;
+constexpr int CABECALHO_DATA_Y = 7;
+constexpr int CABECALHO_DATA_LARGURA = 150;
+constexpr int CABECALHO_DATA_ALTURA = 20;
+constexpr int CABECALHO_DATA_BASELINE = 21;
+
+constexpr int CABECALHO_DIVISOR_1_X = 184;
+constexpr int CABECALHO_DIVISOR_2_X = 292;
+constexpr int CABECALHO_DIVISOR_3_X = 379;
+constexpr int CABECALHO_DIVISOR_Y = 8;
+constexpr int CABECALHO_DIVISOR_ALTURA = 15;
+
+constexpr int CABECALHO_TEMP_ICONE_X = 199;
+constexpr int CABECALHO_TEMP_ICONE_Y = 5;
+constexpr int CABECALHO_TEMP_X = 224;
+constexpr int CABECALHO_TEMP_Y = 7;
+constexpr int CABECALHO_TEMP_LARGURA = 60;
+constexpr int CABECALHO_TEMP_ALTURA = 20;
+constexpr int CABECALHO_TEMP_BASELINE = 21;
+
+constexpr int CABECALHO_UMIDADE_ICONE_X = 307;
+constexpr int CABECALHO_UMIDADE_ICONE_Y = 5;
+constexpr int CABECALHO_UMIDADE_X = 332;
+constexpr int CABECALHO_UMIDADE_Y = 7;
+constexpr int CABECALHO_UMIDADE_LARGURA = 39;
+constexpr int CABECALHO_UMIDADE_ALTURA = 20;
+constexpr int CABECALHO_UMIDADE_BASELINE = 21;
+
+constexpr int CABECALHO_CHIME_X = 395;
+constexpr int CABECALHO_CHIME_Y = 7;
+constexpr int CABECALHO_CHIME_LARGURA = 18;
+constexpr int CABECALHO_CHIME_ALTURA = 19;
+constexpr int CABECALHO_CHIME_ICONE_X = 397;
+constexpr int CABECALHO_CHIME_ICONE_Y = 7;
+
+constexpr int CONTEUDO_X = 10;
+constexpr int CONTEUDO_Y = 34;
+constexpr int CONTEUDO_LARGURA = 408;
+constexpr int CONTEUDO_ALTURA = 64;
+
+constexpr int RODAPE_X = 10;
+constexpr int RODAPE_Y = 101;
+constexpr int RODAPE_LARGURA = 408;
+constexpr int RODAPE_ALTURA = 29;
+constexpr int RODAPE_RAIO = 6;
+constexpr int RODAPE_DIVISOR_Y = 108;
+constexpr int RODAPE_DIVISOR_ALTURA = 15;
+
+constexpr int REL_HORARIO_X = 46;
+constexpr int REL_HORARIO_Y = 43;
+constexpr int REL_HORARIO_LARGURA = 166;
+constexpr int REL_HORARIO_ALTURA = 48;
+
+constexpr int REL_DIVISOR_HORARIO_X = 247;
+constexpr int REL_DIVISOR_SEGUNDOS_X = 314;
+constexpr int REL_DIVISOR_Y = 46;
+constexpr int REL_DIVISOR_ALTURA = 41;
+
+constexpr int REL_SEGUNDOS_X = 265;
+constexpr int REL_SEGUNDOS_Y = 50;
+constexpr int REL_SEGUNDOS_LARGURA = 34;
+constexpr int REL_SEGUNDOS_ALTURA = 21;
+constexpr int REL_SEG_ROTULO_X = 269;
+constexpr int REL_SEG_ROTULO_Y = 74;
+constexpr int REL_SEG_ROTULO_LARGURA = 28;
+constexpr int REL_SEG_ROTULO_ALTURA = 13;
+
+constexpr int REL_STATUS_X = 341;
+constexpr int REL_STATUS_Y = 42;
+constexpr int REL_STATUS_LARGURA = 68;
+constexpr int REL_STATUS_ALTURA = 48;
+constexpr int REL_STATUS_LABEL_X = 342;
+constexpr int REL_STATUS_VALUE_X = 373;
+constexpr int REL_STATUS_VALUE_LARGURA = 32;
+constexpr int REL_STATUS_RTC_Y = 42;
+constexpr int REL_STATUS_RTC_BASELINE = 51;
+constexpr int REL_STATUS_NTP_Y = 58;
+constexpr int REL_STATUS_NTP_BASELINE = 67;
+constexpr int REL_STATUS_ALARMES_Y = 74;
+constexpr int REL_STATUS_ALARMES_BASELINE = 84;
+constexpr int REL_STATUS_ALARMES_LABEL_LARGURA = 50;
+constexpr int REL_STATUS_ALARMES_VALUE_X = 392;
+constexpr int REL_STATUS_ALARMES_VALUE_LARGURA = 13;
+constexpr int REL_STATUS_LINHA_ALTURA = 16;
+
+constexpr int REL_RODAPE_ICONE_X = 24;
+constexpr int REL_RODAPE_ICONE_Y = 107;
+constexpr int REL_RODAPE_HORARIO_X = 54;
+constexpr int REL_RODAPE_HORARIO_Y = 106;
+constexpr int REL_RODAPE_HORARIO_LARGURA = 62;
+constexpr int REL_RODAPE_HORARIO_ALTURA = 19;
+constexpr int REL_RODAPE_DIVISOR_X = 130;
+constexpr int REL_RODAPE_INFO_X = 144;
+constexpr int REL_RODAPE_INFO_Y = 108;
+constexpr int REL_RODAPE_INFO_LARGURA = 120;
+constexpr int REL_RODAPE_INFO_ALTURA = 16;
+constexpr int REL_RODAPE_INFO_BASELINE = 119;
+constexpr int REL_RODAPE_MODO_X = 345;
+constexpr int REL_RODAPE_MODO_Y = 107;
+constexpr int REL_RODAPE_MODO_LARGURA = 61;
+constexpr int REL_RODAPE_MODO_ALTURA = 18;
+constexpr int REL_RODAPE_WIFI_ESPACO = 4;
+constexpr int REL_RODAPE_WIFI_TEXTO_LARGURA =
+    REL_RODAPE_MODO_LARGURA - WIFI_ICON_WIDTH - REL_RODAPE_WIFI_ESPACO;
+constexpr int REL_RODAPE_WIFI_ICONE_X =
+    REL_RODAPE_MODO_X + REL_RODAPE_MODO_LARGURA - WIFI_ICON_WIDTH;
+
+constexpr int WEB_NOME_X = 10;
+constexpr int WEB_NOME_Y = 38;
+constexpr int WEB_NOME_LARGURA = 270;
+constexpr int WEB_NOME_ALTURA = 31;
+constexpr int WEB_NOME_BASELINE = 64;
+constexpr int WEB_ESTADO_X = 10;
+constexpr int WEB_ESTADO_Y = 68;
+constexpr int WEB_ESTADO_LARGURA = 270;
+constexpr int WEB_ESTADO_ALTURA = 14;
+constexpr int WEB_ESTADO_BASELINE = 78;
+constexpr int WEB_ESTRELAS_X = 105;
+constexpr int WEB_ESTRELAS_Y = 83;
+constexpr int WEB_DIVISOR_X = 282;
+constexpr int WEB_DIVISOR_Y = 46;
+constexpr int WEB_DIVISOR_ALTURA = 41;
+constexpr int WEB_META_LABEL_X = 300;
+constexpr int WEB_META_VALOR_X = 350;
+constexpr int WEB_META_VALOR_LARGURA = 58;
+constexpr int WEB_META_ALTURA = 15;
+constexpr int WEB_CODEC_Y = 41;
+constexpr int WEB_CODEC_BASELINE = 51;
+constexpr int WEB_BITRATE_Y = 58;
+constexpr int WEB_BITRATE_BASELINE = 68;
+constexpr int WEB_BUFFER_Y = 75;
+constexpr int WEB_BUFFER_BASELINE = 85;
+
+constexpr int WEB_RODAPE_VOL_X = 22;
+constexpr int WEB_RODAPE_VOL_Y = 107;
+constexpr int WEB_RODAPE_VOL_LARGURA = 30;
+constexpr int WEB_RODAPE_VOL_ALTURA = 15;
+constexpr int WEB_RODAPE_VOL_BASELINE = 119;
+constexpr int WEB_RODAPE_VOLUME_X = 54;
+constexpr int WEB_RODAPE_VOLUME_Y = 104;
+constexpr int WEB_RODAPE_VOLUME_LARGURA = 55;
+constexpr int WEB_RODAPE_VOLUME_ALTURA = 22;
+constexpr int WEB_RODAPE_VOLUME_BASELINE = 121;
+constexpr int WEB_RODAPE_DIVISOR_1_X = 115;
+constexpr int WEB_RODAPE_BARRA_X = 127;
+constexpr int WEB_RODAPE_BARRA_Y = 112;
+constexpr int WEB_RODAPE_BARRA_SEGMENTOS = 21;
+constexpr int WEB_RODAPE_BARRA_LARGURA = 2;
+constexpr int WEB_RODAPE_BARRA_ALTURA = 7;
+constexpr int WEB_RODAPE_DIVISOR_2_X = 270;
+constexpr int WEB_RODAPE_POSICAO_X = 209;
+constexpr int WEB_RODAPE_POSICAO_Y = 107;
+constexpr int WEB_RODAPE_POSICAO_LARGURA = 60;
+constexpr int WEB_RODAPE_POSICAO_ALTURA = 15;
+constexpr int WEB_RODAPE_POSICAO_BASELINE = 120;
+constexpr int WEB_RODAPE_WIFI_X = 286;
+constexpr int WEB_RODAPE_WIFI_Y = 107;
+constexpr int WEB_RODAPE_WIFI_LARGURA = 120;
+constexpr int WEB_RODAPE_WIFI_ALTURA = 15;
+constexpr int WEB_RODAPE_WIFI_BASELINE = 120;
 constexpr size_t QUANTIDADE_AMOSTRAS_LATENCIA = 64;
 static_assert(
     MINECRAFT_WIDTH == TFT_LARGURA && MINECRAFT_HEIGHT == TFT_ALTURA &&
     sizeof(minecraft_pixels) / sizeof(minecraft_pixels[0]) ==
         TFT_LARGURA * TFT_ALTURA,
     "Splash Minecraft incompativel com o NV3007"
+);
+static_assert(
+    TELA_CONECTANDO_LARGURA == TFT_LARGURA &&
+    TELA_CONECTANDO_ALTURA == TFT_ALTURA &&
+    sizeof(TELA_CONECTANDO_RGB565) / sizeof(TELA_CONECTANDO_RGB565[0]) ==
+        TFT_LARGURA * TFT_ALTURA,
+    "Tela Conectando incompativel com o NV3007"
 );
 uint8_t escalarCanalCor(uint8_t valor, uint8_t percentual) {
     return static_cast<uint8_t>(
@@ -600,16 +750,49 @@ void desenharTextoVisivel(
     );
 }
 
-void desenharIconeAlpha4(
+void desenharTextoBaseline(
+    const char* texto,
+    int x,
+    int y,
+    int largura,
+    int altura,
+    int baseline,
+    const FonteAa& fonte,
+    uint16_t cor,
+    uint16_t fundo,
+    bool centralizar = false,
+    bool alinharDireita = false
+) {
+    const int alturaLinha = fonte.ascendente + fonte.descendente;
+    const int basePadrao =
+        max(0, (altura - alturaLinha) / 2) + fonte.ascendente;
+    desenharTexto(
+        texto,
+        x,
+        y,
+        largura,
+        altura,
+        fonte,
+        cor,
+        fundo,
+        centralizar,
+        alinharDireita,
+        0,
+        baseline - y - basePadrao
+    );
+}
+
+void desenharIconeAlpha(
     const uint8_t* bitmap,
     int largura,
     int altura,
     int x,
     int y,
     uint16_t cor,
-    uint16_t fundo
+    uint16_t fundo,
+    bool alfa8 = false
 ) {
-    const int bytesPorLinha = (largura + 1) / 2;
+    const int bytesPorLinha = alfa8 ? largura : (largura + 1) / 2;
     uint16_t paletaAlfa[16];
     for (uint8_t alfa = 0; alfa < 16; ++alfa) {
         paletaAlfa[alfa] = misturarCor(fundo, cor, alfa);
@@ -621,9 +804,9 @@ void desenharIconeAlpha4(
         for (int coluna = 0; coluna < largura; ++coluna) {
             const int indice = linha * bytesPorLinha + coluna / 2;
             const uint8_t empacotado = pgm_read_byte(bitmap + indice);
-            const uint8_t alfa = (coluna & 1)
-                ? empacotado & 0x0F
-                : empacotado >> 4;
+            const uint8_t alfa = alfa8
+                ? pgm_read_byte(bitmap + linha * largura + coluna) >> 4
+                : ((coluna & 1) ? empacotado & 0x0F : empacotado >> 4);
             linhaCampo[coluna] = paletaAlfa[alfa];
         }
         tft.writePixels(linhaCampo, largura);
@@ -632,20 +815,18 @@ void desenharIconeAlpha4(
 }
 
 void desenharAvaliacaoEstrelas(const EstadoUiTftPoc& estado) {
-    constexpr int INICIO_X = 99;
-    constexpr int Y = 91;
     for (uint8_t indice = 0; indice < 5; ++indice) {
         const bool preenchida = indice < min(
             estado.estrelasWeb,
             static_cast<uint8_t>(5)
         );
-        desenharIconeAlpha4(
+        desenharIconeAlpha(
             preenchida ? ICON_STAR_FILLED_A4 : ICON_STAR_OUTLINE_A4,
             ICON_STAR_W,
             ICON_STAR_H,
-            INICIO_X + indice * (ICON_STAR_W + ICON_STAR_GAP),
-            Y,
-            preenchida ? paletaAtual.primaria : paletaAtual.atenuada,
+            WEB_ESTRELAS_X + indice * ICON_STAR_W,
+            WEB_ESTRELAS_Y,
+            preenchida ? paletaAtual.destaque : paletaAtual.atenuada,
             paletaAtual.fundo
         );
     }
@@ -924,145 +1105,109 @@ void desenharWifi(const EstadoUiTftPoc& estado) {
     desenharRodape("Aguardando configuração", "");
 }
 
-void desenharValorVolume(const EstadoUiTftPoc& estado) {
-    char valor[8];
-    snprintf(valor, sizeof(valor), "%d", constrain(estado.volume, 0, 21));
-    desenharTextoVisivel(
-        valor,
-        VOLUME_X + 8,
-        VOLUME_Y + 17,
-        VOLUME_LARGURA - 16,
-        35,
-        FONTE_AA_VALOR,
-        paletaAtual.destaque,
-        paletaAtual.fundo,
-        true
-    );
-    const int volume = constrain(estado.volume, 0, 21);
-    for (int segmento = 0; segmento < 11; ++segmento) {
-        const int segmentoX = VOLUME_X + 13 + segmento * 18;
-        const bool ativo = volume * 11 >= (segmento + 1) * 21;
-        tft.fillRoundRect(
-            segmentoX,
-            VOLUME_Y + 69,
-            13,
-            8,
-            2,
-            ativo ? paletaAtual.primaria : paletaAtual.superficie
-        );
-    }
-}
+void desenharCabecalhoPrincipal(const EstadoUiTftPoc& estado);
 
-void desenharVolume(const EstadoUiTftPoc& estado) {
+void desenharDataCabecalhoPrincipal(const EstadoUiTftPoc& estado);
+void desenharTemperaturaCabecalhoPrincipal(const EstadoUiTftPoc& estado);
+void desenharUmidadeCabecalhoPrincipal(const EstadoUiTftPoc& estado);
+void desenharChimeCabecalhoPrincipal(const EstadoUiTftPoc& estado);
+
+void desenharBaseRodapeCompartilhado() {
     tft.fillRoundRect(
-        VOLUME_X,
-        VOLUME_Y,
-        VOLUME_LARGURA,
-        VOLUME_ALTURA,
-        8,
-        paletaAtual.fundo
+        RODAPE_X,
+        RODAPE_Y,
+        RODAPE_LARGURA,
+        RODAPE_ALTURA,
+        RODAPE_RAIO,
+        paletaAtual.superficie
     );
     tft.drawRoundRect(
-        VOLUME_X,
-        VOLUME_Y,
-        VOLUME_LARGURA,
-        VOLUME_ALTURA,
-        8,
-        paletaAtual.primaria
+        RODAPE_X,
+        RODAPE_Y,
+        RODAPE_LARGURA,
+        RODAPE_ALTURA,
+        RODAPE_RAIO,
+        paletaAtual.atenuada
     );
-    desenharTexto(
-        "Volume",
-        VOLUME_X + 8,
-        VOLUME_Y + 3,
-        VOLUME_LARGURA - 16,
-        14,
-        FONTE_AA_PEQUENA,
-        paletaAtual.primaria,
-        paletaAtual.fundo,
-        true
-    );
-    desenharTexto(
-        "Mudo 0",
-        VOLUME_X + 13,
-        VOLUME_Y + 52,
-        75,
-        12,
-        FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.fundo
-    );
-    desenharTexto(
-        "Máx. 21",
-        VOLUME_X + VOLUME_LARGURA - 88,
-        VOLUME_Y + 52,
-        75,
-        12,
-        FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.fundo,
-        false,
-        true
-    );
-    desenharValorVolume(estado);
 }
 
-void desenharCabecalhoPrincipal(const EstadoUiTftPoc& estado);
+void desenharDivisorRodape(int x) {
+    tft.fillRect(
+        x,
+        RODAPE_DIVISOR_Y,
+        1,
+        RODAPE_DIVISOR_ALTURA,
+        paletaAtual.destaque
+    );
+}
 
 void desenharEstacaoRadioWeb(const EstadoUiTftPoc& estado) {
     const char* estacao = estado.estacao[0] ? estado.estacao : "-";
-    const FonteAa& fonte = textoVisivelCabe(
+    desenharTextoBaseline(
         estacao,
+        WEB_NOME_X,
+        WEB_NOME_Y,
+        WEB_NOME_LARGURA,
+        WEB_NOME_ALTURA,
+        WEB_NOME_BASELINE,
         FONTE_AA_DESTAQUE,
-        266,
-        29
-    )
-        ? FONTE_AA_DESTAQUE
-        : textoVisivelCabe(estacao, FONTE_AA_NORMAL, 266, 29)
-            ? FONTE_AA_NORMAL
-            : FONTE_AA_PEQUENA;
-    desenharTextoVisivel(
-        estacao,
-        10, 36, 266, 29,
-        fonte,
         paletaAtual.destaque,
         paletaAtual.fundo,
         true
     );
 }
 
-void desenharFaixaRadioWeb(const EstadoUiTftPoc& estado) {
-    const char* faixa = estado.radioWebMutada && estado.dadosWebValidos
+void desenharEstadoRadioWeb(const EstadoUiTftPoc& estado) {
+    const char* texto = estado.radioWebMutada && estado.dadosWebValidos
         ? "Mudo"
-        : estado.faixa[0] ? estado.faixa : estado.estadoWeb;
-    desenharTextoVisivel(
-        faixa[0] ? faixa : "-",
-        10, 67, 266, 19,
+        : estado.estadoWeb[0] ? estado.estadoWeb : "-";
+    desenharTextoBaseline(
+        texto,
+        WEB_ESTADO_X,
+        WEB_ESTADO_Y,
+        WEB_ESTADO_LARGURA,
+        WEB_ESTADO_ALTURA,
+        WEB_ESTADO_BASELINE,
         FONTE_AA_PEQUENA,
-        paletaAtual.secundaria,
+        paletaAtual.atenuada,
         paletaAtual.fundo,
         true
     );
 }
 
 void desenharEstrelasRadioWeb(const EstadoUiTftPoc& estado) {
-    tft.fillRect(10, 89, 266, 20, paletaAtual.fundo);
+    tft.fillRect(
+        WEB_NOME_X,
+        WEB_ESTRELAS_Y,
+        WEB_NOME_LARGURA,
+        ICON_STAR_H,
+        paletaAtual.fundo
+    );
     desenharAvaliacaoEstrelas(estado);
 }
 
 void desenharCodecRadioWeb(const EstadoUiTftPoc& estado) {
-    desenharTexto(
+    desenharTextoBaseline(
         "Codec",
-        298, CARTAO_RADIO_WEB_Y + 5, 48, 15,
+        WEB_META_LABEL_X,
+        WEB_CODEC_Y,
+        WEB_META_VALOR_X - WEB_META_LABEL_X,
+        WEB_META_ALTURA,
+        WEB_CODEC_BASELINE,
         FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.superficie
+        paletaAtual.secundaria,
+        paletaAtual.fundo
     );
-    desenharTextoVisivel(
+    desenharTextoBaseline(
         estado.dadosWebValidos && estado.codec[0] ? estado.codec : "-",
-        350, CARTAO_RADIO_WEB_Y + 3, 58, 19,
-        FONTE_AA_NORMAL,
-        paletaAtual.primaria,
-        paletaAtual.superficie,
+        WEB_META_VALOR_X,
+        WEB_CODEC_Y,
+        WEB_META_VALOR_LARGURA,
+        WEB_META_ALTURA,
+        WEB_CODEC_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.destaque,
+        paletaAtual.fundo,
         false,
         true
     );
@@ -1083,19 +1228,27 @@ void desenharBitrateRadioWeb(const EstadoUiTftPoc& estado) {
     } else {
         strlcpy(valor, "-", sizeof(valor));
     }
-    desenharTexto(
+    desenharTextoBaseline(
         "Bitrate",
-        298, CARTAO_RADIO_WEB_Y + 27, 48, 15,
+        WEB_META_LABEL_X,
+        WEB_BITRATE_Y,
+        WEB_META_VALOR_X - WEB_META_LABEL_X,
+        WEB_META_ALTURA,
+        WEB_BITRATE_BASELINE,
         FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.superficie
+        paletaAtual.secundaria,
+        paletaAtual.fundo
     );
-    desenharTextoVisivel(
+    desenharTextoBaseline(
         valor,
-        348, CARTAO_RADIO_WEB_Y + 25, 60, 19,
+        WEB_META_VALOR_X,
+        WEB_BITRATE_Y,
+        WEB_META_VALOR_LARGURA,
+        WEB_META_ALTURA,
+        WEB_BITRATE_BASELINE,
         FONTE_AA_PEQUENA,
-        paletaAtual.primaria,
-        paletaAtual.superficie,
+        paletaAtual.destaque,
+        paletaAtual.fundo,
         false,
         true
     );
@@ -1107,182 +1260,204 @@ void desenharBufferRadioWeb(const EstadoUiTftPoc& estado) {
         snprintf(
             valor,
             sizeof(valor),
-            "%lu.%lu s",
+            "%lu,%lu s",
             static_cast<unsigned long>(estado.bufferMs / 1000),
             static_cast<unsigned long>((estado.bufferMs % 1000) / 100)
         );
     } else {
         strlcpy(valor, "-", sizeof(valor));
     }
-    desenharTexto(
+    desenharTextoBaseline(
         "Buffer",
-        298, CARTAO_RADIO_WEB_Y + 49, 48, 15,
+        WEB_META_LABEL_X,
+        WEB_BUFFER_Y,
+        WEB_META_VALOR_X - WEB_META_LABEL_X,
+        WEB_META_ALTURA,
+        WEB_BUFFER_BASELINE,
         FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.superficie
+        paletaAtual.secundaria,
+        paletaAtual.fundo
     );
-    desenharTextoVisivel(
+    desenharTextoBaseline(
         valor,
-        348, CARTAO_RADIO_WEB_Y + 47, 60, 19,
-        FONTE_AA_NORMAL,
-        paletaAtual.primaria,
-        paletaAtual.superficie,
+        WEB_META_VALOR_X,
+        WEB_BUFFER_Y,
+        WEB_META_VALOR_LARGURA,
+        WEB_META_ALTURA,
+        WEB_BUFFER_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.destaque,
+        paletaAtual.fundo,
         false,
         true
     );
-
-    tft.fillRoundRect(298, CARTAO_RADIO_WEB_Y + 71, 110, 6, 3, paletaAtual.fundo);
-    tft.drawRoundRect(298, CARTAO_RADIO_WEB_Y + 71, 110, 6, 3, paletaAtual.atenuada);
-    if (estado.dadosWebValidos && estado.bufferMs > 0) {
-        const uint32_t largura = min(
-            static_cast<uint32_t>(LARGURA_INTERNA_BUFFER_WEB),
-            static_cast<uint32_t>(
-                static_cast<uint64_t>(estado.bufferMs) *
-                LARGURA_INTERNA_BUFFER_WEB / ESCALA_BUFFER_WEB_MS
-            )
-        );
-        if (largura > 0) {
-            tft.fillRoundRect(
-                299,
-                CARTAO_RADIO_WEB_Y + 72,
-                max(2, static_cast<int>(largura)),
-                4,
-                2,
-                paletaAtual.primaria
-            );
-        }
-    }
 }
 
-void desenharConteudoRadioWeb(const EstadoUiTftPoc& estado) {
-    desenharEstacaoRadioWeb(estado);
-    desenharFaixaRadioWeb(estado);
-    desenharEstrelasRadioWeb(estado);
-    tft.fillRoundRect(288, CARTAO_RADIO_WEB_Y, 130, 83, 6, paletaAtual.superficie);
-    tft.drawRoundRect(288, CARTAO_RADIO_WEB_Y, 130, 83, 6, paletaAtual.atenuada);
-    desenharCodecRadioWeb(estado);
-    desenharBitrateRadioWeb(estado);
-    desenharBufferRadioWeb(estado);
-}
-
-void desenharRodapeRadioWeb(const EstadoUiTftPoc& estado) {
-    constexpr int QUANTIDADE_PONTOS = 11;
-    constexpr int PASSO_PONTOS = 7;
-    constexpr int PRIMEIRO_PONTO_X = 88;
-    constexpr int PONTO_Y = TOPO_RODAPE + ALTURA_RODAPE / 2;
-    char wifi[24];
-    char volumeTexto[12];
-    char posicaoTexto[8];
-    if (estado.wifiConectado) {
-        snprintf(wifi, sizeof(wifi), "Wi-Fi  %d dBm", estado.wifiRssi);
-    } else {
-        strlcpy(wifi, "Wi-Fi  --", sizeof(wifi));
-    }
-    const int volume = constrain(estado.volume, VOLUME_MINIMO, VOLUME_MAXIMO);
-    snprintf(volumeTexto, sizeof(volumeTexto), "VOL %d/%d", volume, VOLUME_MAXIMO);
+void desenharVolumeRodapeRadioWeb(const EstadoUiTftPoc& estado) {
+    char valor[8];
     snprintf(
-        posicaoTexto,
-        sizeof(posicaoTexto),
+        valor,
+        sizeof(valor),
+        "%d/%d",
+        constrain(estado.volume, VOLUME_MINIMO, VOLUME_MAXIMO),
+        VOLUME_MAXIMO
+    );
+    desenharTextoBaseline(
+        valor,
+        WEB_RODAPE_VOLUME_X,
+        WEB_RODAPE_VOLUME_Y,
+        WEB_RODAPE_VOLUME_LARGURA,
+        WEB_RODAPE_VOLUME_ALTURA,
+        WEB_RODAPE_VOLUME_BASELINE,
+        FONTE_AA_NORMAL,
+        paletaAtual.destaque,
+        paletaAtual.superficie
+    );
+}
+
+void desenharBarraVolumeRodapeRadioWeb(const EstadoUiTftPoc& estado) {
+    const int volume = constrain(
+        estado.volume,
+        VOLUME_MINIMO,
+        VOLUME_MAXIMO
+    );
+    const uint16_t corInativa = misturarCor(
+        paletaAtual.superficie,
+        paletaAtual.destaque,
+        3
+    );
+    for (int segmento = 0; segmento < WEB_RODAPE_BARRA_SEGMENTOS; ++segmento) {
+        const int x = WEB_RODAPE_BARRA_X + segmento * 7 / 2;
+        tft.fillRect(
+            x,
+            WEB_RODAPE_BARRA_Y,
+            WEB_RODAPE_BARRA_LARGURA,
+            WEB_RODAPE_BARRA_ALTURA,
+            segmento < volume ? paletaAtual.destaque : corInativa
+        );
+    }
+}
+
+void desenharPosicaoRodapeRadioWeb(const EstadoUiTftPoc& estado) {
+    char posicao[8];
+    snprintf(
+        posicao,
+        sizeof(posicao),
         "%u/%u",
         estado.posicaoRadioWeb,
         estado.quantidadeRadiosWeb
     );
-    prepararFaixaComposta(ALTURA_RODAPE, paletaAtual.superficie);
-    comporTextoFaixa(
-        volumeTexto,
-        8, 72, ALTURA_RODAPE,
+    desenharTextoBaseline(
+        posicao,
+        WEB_RODAPE_POSICAO_X,
+        WEB_RODAPE_POSICAO_Y,
+        WEB_RODAPE_POSICAO_LARGURA,
+        WEB_RODAPE_POSICAO_ALTURA,
+        WEB_RODAPE_POSICAO_BASELINE,
         FONTE_AA_PEQUENA,
-        paletaAtual.primaria,
-        paletaAtual.superficie
-    );
-    comporTextoFaixa(
-        posicaoTexto,
-        180, 68, ALTURA_RODAPE,
-        FONTE_AA_PEQUENA,
-        paletaAtual.primaria,
+        paletaAtual.destaque,
         paletaAtual.superficie,
         true
     );
-    comporTextoFaixa(
+}
+
+void desenharWifiRodapeRadioWeb(const EstadoUiTftPoc& estado) {
+    char wifi[24];
+    if (estado.wifiConectado) {
+        snprintf(wifi, sizeof(wifi), "Wi-Fi %d dBm", estado.wifiRssi);
+    } else {
+        strlcpy(wifi, "Wi-Fi --", sizeof(wifi));
+    }
+    desenharTextoBaseline(
         wifi,
-        282, 138, ALTURA_RODAPE,
+        WEB_RODAPE_WIFI_X,
+        WEB_RODAPE_WIFI_Y,
+        WEB_RODAPE_WIFI_LARGURA,
+        WEB_RODAPE_WIFI_ALTURA,
+        WEB_RODAPE_WIFI_BASELINE,
         FONTE_AA_PEQUENA,
-        paletaAtual.primaria,
+        paletaAtual.secundaria,
         paletaAtual.superficie,
         false,
         true
     );
-    enviarFaixaComposta(TOPO_RODAPE, ALTURA_RODAPE);
-    const int pontosAtivos =
-        (volume * QUANTIDADE_PONTOS + VOLUME_MAXIMO - 1) / VOLUME_MAXIMO;
-    for (int ponto = 0; ponto < QUANTIDADE_PONTOS; ++ponto) {
-        tft.fillCircle(
-            PRIMEIRO_PONTO_X + ponto * PASSO_PONTOS,
-            PONTO_Y,
-            1,
-            ponto < pontosAtivos ? paletaAtual.primaria : paletaAtual.atenuada
-        );
-    }
+}
+
+void desenharRodapeRadioWeb(const EstadoUiTftPoc& estado) {
+    desenharBaseRodapeCompartilhado();
+    desenharTextoBaseline(
+        "VOL",
+        WEB_RODAPE_VOL_X,
+        WEB_RODAPE_VOL_Y,
+        WEB_RODAPE_VOL_LARGURA,
+        WEB_RODAPE_VOL_ALTURA,
+        WEB_RODAPE_VOL_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.secundaria,
+        paletaAtual.superficie
+    );
+    desenharDivisorRodape(WEB_RODAPE_DIVISOR_1_X);
+    desenharDivisorRodape(WEB_RODAPE_DIVISOR_2_X);
+    desenharVolumeRodapeRadioWeb(estado);
+    desenharBarraVolumeRodapeRadioWeb(estado);
+    desenharPosicaoRodapeRadioWeb(estado);
+    desenharWifiRodapeRadioWeb(estado);
 }
 
 void desenharRadioWeb(const EstadoUiTftPoc& estado) {
     desenharCabecalhoPrincipal(estado);
-    desenharConteudoRadioWeb(estado);
+    tft.fillRect(
+        CONTEUDO_X,
+        CONTEUDO_Y,
+        CONTEUDO_LARGURA,
+        CONTEUDO_ALTURA,
+        paletaAtual.fundo
+    );
+    tft.fillRect(
+        WEB_DIVISOR_X,
+        WEB_DIVISOR_Y,
+        1,
+        WEB_DIVISOR_ALTURA,
+        paletaAtual.destaque
+    );
+    desenharEstacaoRadioWeb(estado);
+    desenharEstadoRadioWeb(estado);
+    desenharEstrelasRadioWeb(estado);
+    desenharCodecRadioWeb(estado);
+    desenharBitrateRadioWeb(estado);
+    desenharBufferRadioWeb(estado);
     desenharRodapeRadioWeb(estado);
-    if (estado.volumeSobreposto) {
-        desenharVolume(estado);
-    }
 }
 
 uint32_t atualizarRadioWebParcial(
     const EstadoUiTftPoc& estado,
     const EstadoUiTftPoc& anterior
 ) {
-    if (estado.volumeSobreposto != anterior.volumeSobreposto) {
-        if (estado.volumeSobreposto) {
-            desenharVolume(estado);
-            return 1;
-        }
-        tft.fillRect(
-            VOLUME_X,
-            VOLUME_Y,
-            VOLUME_LARGURA,
-            VOLUME_ALTURA,
-            paletaAtual.fundo
-        );
-        desenharConteudoRadioWeb(estado);
-        return 7;
-    }
-    if (estado.volumeSobreposto) {
-        if (estado.volume != anterior.volume) {
-            desenharValorVolume(estado);
-            return 1;
-        }
-        return 0;
-    }
-
     uint32_t campos = 0;
     if (
         estado.horarioDisponivel != anterior.horarioDisponivel ||
         strcmp(estado.titulo, anterior.titulo) != 0 ||
-        strcmp(estado.data, anterior.data) != 0 ||
-        estado.climaValido != anterior.climaValido ||
-        estado.temperaturaDecimosC != anterior.temperaturaDecimosC ||
-        estado.umidadePercentual != anterior.umidadePercentual ||
-        estado.chimeAtivo != anterior.chimeAtivo ||
-        estado.intervaloChimeMinutos != anterior.intervaloChimeMinutos
+        strcmp(estado.data, anterior.data) != 0
     ) {
-        desenharCabecalhoPrincipal(estado);
+        desenharDataCabecalhoPrincipal(estado);
         ++campos;
     }
     if (
-        estado.wifiRssi != anterior.wifiRssi ||
-        estado.wifiConectado != anterior.wifiConectado ||
-        estado.volume != anterior.volume ||
-        estado.posicaoRadioWeb != anterior.posicaoRadioWeb ||
-        estado.quantidadeRadiosWeb != anterior.quantidadeRadiosWeb
+        estado.climaValido != anterior.climaValido ||
+        estado.temperaturaDecimosC != anterior.temperaturaDecimosC
     ) {
-        desenharRodapeRadioWeb(estado);
+        desenharTemperaturaCabecalhoPrincipal(estado);
+        ++campos;
+    }
+    if (
+        estado.climaValido != anterior.climaValido ||
+        estado.umidadePercentual != anterior.umidadePercentual
+    ) {
+        desenharUmidadeCabecalhoPrincipal(estado);
+        ++campos;
+    }
+    if (estado.chimeAtivo != anterior.chimeAtivo) {
+        desenharChimeCabecalhoPrincipal(estado);
         ++campos;
     }
     if (strcmp(estado.estacao, anterior.estacao) != 0) {
@@ -1290,11 +1465,10 @@ uint32_t atualizarRadioWebParcial(
         ++campos;
     }
     if (
-        strcmp(estado.faixa, anterior.faixa) != 0 ||
         strcmp(estado.estadoWeb, anterior.estadoWeb) != 0 ||
         estado.radioWebMutada != anterior.radioWebMutada
     ) {
-        desenharFaixaRadioWeb(estado);
+        desenharEstadoRadioWeb(estado);
         ++campos;
     }
     if (estado.estrelasWeb != anterior.estrelasWeb) {
@@ -1322,6 +1496,25 @@ uint32_t atualizarRadioWebParcial(
         desenharBufferRadioWeb(estado);
         ++campos;
     }
+    if (estado.volume != anterior.volume) {
+        desenharVolumeRodapeRadioWeb(estado);
+        desenharBarraVolumeRodapeRadioWeb(estado);
+        campos += 2;
+    }
+    if (
+        estado.posicaoRadioWeb != anterior.posicaoRadioWeb ||
+        estado.quantidadeRadiosWeb != anterior.quantidadeRadiosWeb
+    ) {
+        desenharPosicaoRodapeRadioWeb(estado);
+        ++campos;
+    }
+    if (
+        estado.wifiConectado != anterior.wifiConectado ||
+        estado.wifiRssi != anterior.wifiRssi
+    ) {
+        desenharWifiRodapeRadioWeb(estado);
+        ++campos;
+    }
     return campos;
 }
 
@@ -1331,73 +1524,72 @@ void desenharDataCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
         snprintf(
             data,
             sizeof(data),
-            "%s · %s",
+            "%s, %s",
             estado.titulo,
             estado.data
         );
     } else {
         strlcpy(data, estado.titulo, sizeof(data));
     }
-    tft.fillRect(
-        CABECALHO_DATA_X,
-        3,
-        CABECALHO_DATA_LARGURA,
-        25,
-        paletaAtual.fundo
-    );
-    desenharTextoVisivel(
+    const FonteAa& fonte = textoVisivelCabe(
         data,
-        CABECALHO_DATA_X, 4, CABECALHO_DATA_LARGURA, 20,
         FONTE_AA_NORMAL,
+        CABECALHO_DATA_LARGURA,
+        CABECALHO_DATA_ALTURA
+    ) ? FONTE_AA_NORMAL : FONTE_AA_PEQUENA;
+    desenharTextoBaseline(
+        data,
+        CABECALHO_DATA_X,
+        CABECALHO_DATA_Y,
+        CABECALHO_DATA_LARGURA,
+        CABECALHO_DATA_ALTURA,
+        CABECALHO_DATA_BASELINE,
+        fonte,
         paletaAtual.secundaria,
-        paletaAtual.fundo,
-        true
+        paletaAtual.fundo
     );
 }
 
-void desenharClimaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
-    tft.fillRect(
-        CABECALHO_CLIMA_X,
-        2,
-        TFT_LARGURA - CABECALHO_CLIMA_X,
-        27,
-        paletaAtual.fundo
-    );
-    desenharIconeAlpha4(
-        ICON_TEMPERATURA_24_A4,
-        ICON_CLIMA_W,
-        ICON_CLIMA_H,
-        CABECALHO_TEMP_ICONE_X, 3,
-        paletaAtual.primaria,
-        paletaAtual.fundo
-    );
-    desenharIconeAlpha4(
-        ICON_UMIDADE_24_A4,
-        ICON_CLIMA_W,
-        ICON_CLIMA_H,
-        CABECALHO_UMIDADE_ICONE_X, 3,
-        paletaAtual.secundaria,
-        paletaAtual.fundo
-    );
-
-    char temperatura[12];
-    char umidade[8];
-    char intervalo[8];
+void desenharTemperaturaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
+    char temperatura[24];
     if (estado.climaValido) {
-        const int32_t temperaturaDecimos = estado.temperaturaDecimosC;
+        const int32_t decimos = estado.temperaturaDecimosC;
         const uint32_t absoluto = static_cast<uint32_t>(
-            temperaturaDecimos < 0
-                ? -temperaturaDecimos
-                : temperaturaDecimos
+            decimos < 0 ? -decimos : decimos
         );
         snprintf(
             temperatura,
             sizeof(temperatura),
-            "%s%lu.%lu°C",
-            temperaturaDecimos < 0 ? "-" : "",
+            "%s%lu,%lu°C",
+            decimos < 0 ? "-" : "",
             static_cast<unsigned long>(absoluto / 10),
             static_cast<unsigned long>(absoluto % 10)
         );
+    } else {
+        strlcpy(temperatura, "--°C", sizeof(temperatura));
+    }
+    const FonteAa& fonte = textoVisivelCabe(
+        temperatura,
+        FONTE_AA_NORMAL,
+        CABECALHO_TEMP_LARGURA,
+        CABECALHO_TEMP_ALTURA
+    ) ? FONTE_AA_NORMAL : FONTE_AA_PEQUENA;
+    desenharTextoBaseline(
+        temperatura,
+        CABECALHO_TEMP_X,
+        CABECALHO_TEMP_Y,
+        CABECALHO_TEMP_LARGURA,
+        CABECALHO_TEMP_ALTURA,
+        CABECALHO_TEMP_BASELINE,
+        fonte,
+        paletaAtual.destaque,
+        paletaAtual.fundo
+    );
+}
+
+void desenharUmidadeCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
+    char umidade[8];
+    if (estado.climaValido) {
         snprintf(
             umidade,
             sizeof(umidade),
@@ -1405,65 +1597,93 @@ void desenharClimaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
             static_cast<unsigned>(estado.umidadePercentual)
         );
     } else {
-        strlcpy(temperatura, "--°C", sizeof(temperatura));
         strlcpy(umidade, "--%", sizeof(umidade));
     }
-    snprintf(
-        intervalo,
-        sizeof(intervalo),
-        "%u",
-        static_cast<unsigned>(estado.intervaloChimeMinutos)
-    );
-
-    textoAuto(
-        temperatura,
-        CABECALHO_TEMP_TEXTO_X, 3, CABECALHO_TEMP_TEXTO_LARGURA, 24,
-        paletaAtual.secundaria,
-        paletaAtual.fundo
-    );
-    tft.drawFastVLine(
-        CABECALHO_SEPARADOR_TEMP_X,
-        5,
-        20,
-        paletaAtual.atenuada
-    );
-    textoAuto(
+    desenharTextoBaseline(
         umidade,
-        CABECALHO_UMIDADE_TEXTO_X, 3, CABECALHO_UMIDADE_TEXTO_LARGURA, 24,
-        paletaAtual.secundaria,
+        CABECALHO_UMIDADE_X,
+        CABECALHO_UMIDADE_Y,
+        CABECALHO_UMIDADE_LARGURA,
+        CABECALHO_UMIDADE_ALTURA,
+        CABECALHO_UMIDADE_BASELINE,
+        FONTE_AA_NORMAL,
+        paletaAtual.destaque,
         paletaAtual.fundo
     );
-    tft.drawFastVLine(
-        CABECALHO_SEPARADOR_INTERVALO_X,
-        5,
-        20,
-        paletaAtual.atenuada
-    );
-    desenharTextoVisivel(
-        intervalo,
-        CABECALHO_INTERVALO_X, 3,
-        CABECALHO_INTERVALO_LARGURA, 24,
-        FONTE_AA_NORMAL,
-        paletaAtual.secundaria,
-        paletaAtual.fundo,
-        true
+}
+
+void desenharChimeCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
+    tft.fillRect(
+        CABECALHO_CHIME_X,
+        CABECALHO_CHIME_Y,
+        CABECALHO_CHIME_LARGURA,
+        CABECALHO_CHIME_ALTURA,
+        paletaAtual.fundo
     );
     if (estado.chimeAtivo) {
-        desenharIconeAlpha4(
+        desenharIconeAlpha(
             ICON_BELL_A4,
             ICON_BELL_W,
             ICON_BELL_H,
-            CABECALHO_BELL_X, 6,
-            paletaAtual.primaria,
+            CABECALHO_CHIME_ICONE_X,
+            CABECALHO_CHIME_ICONE_Y,
+            paletaAtual.destaque,
             paletaAtual.fundo
         );
     }
 }
 
 void desenharCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
+    desenharIconeAlpha(
+        ICON_TEMPERATURA_24_A4,
+        ICON_CLIMA_W,
+        ICON_CLIMA_H,
+        CABECALHO_TEMP_ICONE_X,
+        CABECALHO_TEMP_ICONE_Y,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+    desenharIconeAlpha(
+        ICON_UMIDADE_24_A4,
+        ICON_CLIMA_W,
+        ICON_CLIMA_H,
+        CABECALHO_UMIDADE_ICONE_X,
+        CABECALHO_UMIDADE_ICONE_Y,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
     desenharDataCabecalhoPrincipal(estado);
-    desenharClimaCabecalhoPrincipal(estado);
-    tft.drawFastHLine(10, 30, 408, paletaAtual.atenuada);
+    desenharTemperaturaCabecalhoPrincipal(estado);
+    desenharUmidadeCabecalhoPrincipal(estado);
+    desenharChimeCabecalhoPrincipal(estado);
+    tft.fillRect(
+        CABECALHO_DIVISOR_1_X,
+        CABECALHO_DIVISOR_Y,
+        1,
+        CABECALHO_DIVISOR_ALTURA,
+        paletaAtual.destaque
+    );
+    tft.fillRect(
+        CABECALHO_DIVISOR_2_X,
+        CABECALHO_DIVISOR_Y,
+        1,
+        CABECALHO_DIVISOR_ALTURA,
+        paletaAtual.destaque
+    );
+    tft.fillRect(
+        CABECALHO_DIVISOR_3_X,
+        CABECALHO_DIVISOR_Y,
+        1,
+        CABECALHO_DIVISOR_ALTURA,
+        paletaAtual.destaque
+    );
+    tft.fillRect(
+        CABECALHO_X,
+        CABECALHO_LINHA_Y,
+        CABECALHO_LINHA_LARGURA,
+        1,
+        paletaAtual.destaque
+    );
 }
 
 void desenharHorarioRelogio(const EstadoUiTftPoc& estado) {
@@ -1481,7 +1701,10 @@ void desenharHorarioRelogio(const EstadoUiTftPoc& estado) {
     }
     desenharTextoVisivel(
         horario,
-        10, 35, 246, 59,
+        REL_HORARIO_X,
+        REL_HORARIO_Y,
+        REL_HORARIO_LARGURA,
+        REL_HORARIO_ALTURA,
         FONTE_AA_FREQUENCIA,
         paletaAtual.destaque,
         paletaAtual.fundo,
@@ -1503,131 +1726,246 @@ void desenharValorSegundosRelogio(const EstadoUiTftPoc& estado) {
     }
     desenharTextoVisivel(
         segundos,
-        275, 44, 48, 30,
+        REL_SEGUNDOS_X,
+        REL_SEGUNDOS_Y,
+        REL_SEGUNDOS_LARGURA,
+        REL_SEGUNDOS_ALTURA,
         FONTE_AA_DESTAQUE,
-        paletaAtual.secundaria,
+        paletaAtual.destaque,
         paletaAtual.fundo,
         true
     );
 }
 
-void desenharSegundosRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRect(266, 38, 62, 53, paletaAtual.fundo);
-    tft.drawFastVLine(264, 41, 47, paletaAtual.atenuada);
-    desenharValorSegundosRelogio(estado);
-    desenharTextoVisivel(
+void desenharRotuloSegundosRelogio() {
+    desenharTextoBaseline(
         "seg",
-        275, 75, 48, 13,
+        REL_SEG_ROTULO_X,
+        REL_SEG_ROTULO_Y,
+        REL_SEG_ROTULO_LARGURA,
+        REL_SEG_ROTULO_ALTURA,
+        REL_SEG_ROTULO_Y + REL_SEG_ROTULO_ALTURA - 4,
         FONTE_AA_PEQUENA,
         paletaAtual.atenuada,
         paletaAtual.fundo,
         true
+    );
+}
+
+void desenharRtcRelogio(const EstadoUiTftPoc& estado) {
+    desenharTextoBaseline(
+        estado.rtcRespondendo ? "OK" : "--",
+        REL_STATUS_VALUE_X,
+        REL_STATUS_RTC_Y,
+        REL_STATUS_VALUE_LARGURA,
+        REL_STATUS_LINHA_ALTURA,
+        REL_STATUS_RTC_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.destaque,
+        paletaAtual.fundo,
+        false,
+        true
+    );
+    desenharTextoBaseline(
+        "RTC",
+        REL_STATUS_LABEL_X,
+        REL_STATUS_RTC_Y,
+        REL_STATUS_VALUE_X - REL_STATUS_LABEL_X,
+        REL_STATUS_LINHA_ALTURA,
+        REL_STATUS_RTC_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+}
+
+void desenharNtpRelogio(const EstadoUiTftPoc& estado) {
+    desenharTextoBaseline(
+        estado.sincronizacaoNtpValida ? "OK" : "--",
+        REL_STATUS_VALUE_X,
+        REL_STATUS_NTP_Y,
+        REL_STATUS_VALUE_LARGURA,
+        REL_STATUS_LINHA_ALTURA,
+        REL_STATUS_NTP_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.destaque,
+        paletaAtual.fundo,
+        false,
+        true
+    );
+    desenharTextoBaseline(
+        "NTP",
+        REL_STATUS_LABEL_X,
+        REL_STATUS_NTP_Y,
+        REL_STATUS_VALUE_X - REL_STATUS_LABEL_X,
+        REL_STATUS_LINHA_ALTURA,
+        REL_STATUS_NTP_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
+    );
+}
+
+void desenharAlarmesRelogio(const EstadoUiTftPoc& estado) {
+    char valor[8];
+    snprintf(
+        valor,
+        sizeof(valor),
+        "%u",
+        static_cast<unsigned>(estado.quantidadeAlarmes)
+    );
+    desenharTextoBaseline(
+        valor,
+        REL_STATUS_ALARMES_VALUE_X,
+        REL_STATUS_ALARMES_Y,
+        REL_STATUS_ALARMES_VALUE_LARGURA,
+        REL_STATUS_LINHA_ALTURA,
+        REL_STATUS_ALARMES_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.destaque,
+        paletaAtual.fundo,
+        false,
+        true
+    );
+    desenharTextoBaseline(
+        "Alarmes:",
+        REL_STATUS_LABEL_X,
+        REL_STATUS_ALARMES_Y,
+        REL_STATUS_ALARMES_LABEL_LARGURA,
+        REL_STATUS_LINHA_ALTURA,
+        REL_STATUS_ALARMES_BASELINE,
+        FONTE_AA_PEQUENA,
+        paletaAtual.secundaria,
+        paletaAtual.fundo
     );
 }
 
 void desenharStatusRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRect(332, 38, 86, 49, paletaAtual.fundo);
-    char linha[20];
-    snprintf(
-        linha,
-        sizeof(linha),
-        "RTC  %s",
-        estado.rtcRespondendo ? "OK" : "--"
+    tft.fillRect(
+        REL_STATUS_X,
+        REL_STATUS_Y,
+        REL_STATUS_LARGURA,
+        REL_STATUS_ALTURA,
+        paletaAtual.fundo
+    );
+    desenharRtcRelogio(estado);
+    desenharNtpRelogio(estado);
+    desenharAlarmesRelogio(estado);
+}
+
+void desenharConteudoProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
+    desenharTextoBaseline(
+        estado.proximoAlarmeDisponivel
+            ? estado.proximoAlarmeHorario
+            : "--:--",
+        REL_RODAPE_HORARIO_X,
+        REL_RODAPE_HORARIO_Y,
+        REL_RODAPE_HORARIO_LARGURA,
+        REL_RODAPE_HORARIO_ALTURA,
+        REL_RODAPE_HORARIO_Y + REL_RODAPE_HORARIO_ALTURA - 2,
+        FONTE_AA_NORMAL,
+        estado.proximoAlarmeDisponivel
+            ? paletaAtual.destaque
+            : paletaAtual.atenuada,
+        paletaAtual.superficie,
+        true
+    );
+    desenharTextoBaseline(
+        estado.proximoAlarmeDisponivel
+            ? "Próximo alarme"
+            : "Nenhum alarme",
+        REL_RODAPE_INFO_X,
+        REL_RODAPE_INFO_Y,
+        REL_RODAPE_INFO_LARGURA,
+        REL_RODAPE_INFO_ALTURA,
+        REL_RODAPE_INFO_BASELINE,
+        FONTE_AA_PEQUENA,
+        estado.proximoAlarmeDisponivel
+            ? paletaAtual.secundaria
+            : paletaAtual.atenuada,
+        paletaAtual.superficie
+    );
+}
+
+void desenharIndicadorWifiRelogio(const EstadoUiTftPoc& estado) {
+    const char* texto = estado.wifiLigado ? "On" : "Off";
+
+    tft.fillRect(
+        REL_RODAPE_MODO_X,
+        REL_RODAPE_MODO_Y,
+        REL_RODAPE_MODO_LARGURA,
+        REL_RODAPE_MODO_ALTURA,
+        paletaAtual.superficie
     );
     desenharTextoVisivel(
-        linha,
-        332, 38, 86, 14,
-        FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.fundo,
+        texto,
+        REL_RODAPE_MODO_X,
+        REL_RODAPE_MODO_Y,
+        REL_RODAPE_WIFI_TEXTO_LARGURA,
+        REL_RODAPE_MODO_ALTURA,
+        FONTE_AA_NORMAL,
+        paletaAtual.secundaria,
+        paletaAtual.superficie,
         false,
         true
     );
-    snprintf(
-        linha,
-        sizeof(linha),
-        "NTP  %s",
-        estado.sincronizacaoNtpValida ? "OK" : "--"
-    );
-    desenharTextoVisivel(
-        linha,
-        332, 55, 86, 14,
-        FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.fundo,
-        false,
-        true
-    );
-    snprintf(
-        linha,
-        sizeof(linha),
-        "%u ALARMES",
-        static_cast<unsigned>(estado.quantidadeAlarmes)
-    );
-    desenharTextoVisivel(
-        linha,
-        332, 72, 86, 14,
-        FONTE_AA_PEQUENA,
-        paletaAtual.atenuada,
-        paletaAtual.fundo,
-        false,
+    desenharIconeAlpha(
+        estado.wifiLigado ? ICON_WIFI_ON_ALPHA : ICON_WIFI_OFF_ALPHA,
+        WIFI_ICON_WIDTH,
+        WIFI_ICON_HEIGHT,
+        REL_RODAPE_WIFI_ICONE_X,
+        REL_RODAPE_MODO_Y +
+            (REL_RODAPE_MODO_ALTURA - WIFI_ICON_HEIGHT) / 2,
+        estado.wifiLigado
+            ? paletaAtual.destaque
+            : paletaAtual.atenuada,
+        paletaAtual.superficie,
         true
     );
 }
 
 void desenharProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRoundRect(9, 100, 410, 37, 5, paletaAtual.superficie);
-    tft.drawRoundRect(9, 100, 410, 37, 5, paletaAtual.atenuada);
-    desenharIconeAlpha4(
+    desenharBaseRodapeCompartilhado();
+    desenharIconeAlpha(
         ICON_ALARM_CLOCK_A4,
         ICON_ALARM_CLOCK_W,
         ICON_ALARM_CLOCK_H,
-        18, 110,
-        paletaAtual.primaria,
+        REL_RODAPE_ICONE_X,
+        REL_RODAPE_ICONE_Y,
+        paletaAtual.destaque,
         paletaAtual.superficie
     );
-    desenharTextoVisivel(
-        estado.proximoAlarmeDisponivel
-            ? estado.proximoAlarmeHorario
-            : "--:--",
-        45, 102, 80, 33,
-        FONTE_AA_DESTAQUE,
-        estado.proximoAlarmeDisponivel
-            ? paletaAtual.destaque
-            : paletaAtual.atenuada,
-        paletaAtual.superficie
-    );
-
-    char detalhes[64];
-    if (estado.proximoAlarmeDisponivel) {
-        snprintf(
-            detalhes,
-            sizeof(detalhes),
-            "%s · %s",
-            estado.proximoAlarmeFonte,
-            estado.proximoAlarmeRecorrencia
-        );
-    } else {
-        strlcpy(detalhes, "Nenhum alarme", sizeof(detalhes));
-    }
-    const FonteAa& fonte = maiorFonteVisivel(detalhes, 266, 21);
-    desenharTextoVisivel(
-        detalhes,
-        139, 108, 266, 21,
-        fonte,
-        estado.proximoAlarmeDisponivel
-            ? paletaAtual.secundaria
-            : paletaAtual.atenuada,
-        paletaAtual.superficie,
-        false,
-        true
-    );
+    desenharDivisorRodape(REL_RODAPE_DIVISOR_X);
+    desenharConteudoProximoAlarmeRelogio(estado);
+    desenharIndicadorWifiRelogio(estado);
 }
 
 void desenharRelogio(const EstadoUiTftPoc& estado) {
     desenharCabecalhoPrincipal(estado);
+    tft.fillRect(
+        CONTEUDO_X,
+        CONTEUDO_Y,
+        CONTEUDO_LARGURA,
+        CONTEUDO_ALTURA,
+        paletaAtual.fundo
+    );
     desenharHorarioRelogio(estado);
-    desenharSegundosRelogio(estado);
+    tft.fillRect(
+        REL_DIVISOR_HORARIO_X,
+        REL_DIVISOR_Y,
+        1,
+        REL_DIVISOR_ALTURA,
+        paletaAtual.destaque
+    );
+    desenharValorSegundosRelogio(estado);
+    desenharRotuloSegundosRelogio();
+    tft.fillRect(
+        REL_DIVISOR_SEGUNDOS_X,
+        REL_DIVISOR_Y,
+        1,
+        REL_DIVISOR_ALTURA,
+        paletaAtual.destaque
+    );
     desenharStatusRelogio(estado);
     desenharProximoAlarmeRelogio(estado);
 }
@@ -1661,12 +1999,20 @@ uint32_t atualizarRelogioParcial(
     }
     if (
         estado.climaValido != anterior.climaValido ||
-        estado.temperaturaDecimosC != anterior.temperaturaDecimosC ||
-        estado.umidadePercentual != anterior.umidadePercentual ||
-        estado.chimeAtivo != anterior.chimeAtivo ||
-        estado.intervaloChimeMinutos != anterior.intervaloChimeMinutos
+        estado.temperaturaDecimosC != anterior.temperaturaDecimosC
     ) {
-        desenharClimaCabecalhoPrincipal(estado);
+        desenharTemperaturaCabecalhoPrincipal(estado);
+        ++campos;
+    }
+    if (
+        estado.climaValido != anterior.climaValido ||
+        estado.umidadePercentual != anterior.umidadePercentual
+    ) {
+        desenharUmidadeCabecalhoPrincipal(estado);
+        ++campos;
+    }
+    if (estado.chimeAtivo != anterior.chimeAtivo) {
+        desenharChimeCabecalhoPrincipal(estado);
         ++campos;
     }
     if (
@@ -1674,26 +2020,28 @@ uint32_t atualizarRelogioParcial(
         strcmp(
             estado.proximoAlarmeHorario,
             anterior.proximoAlarmeHorario
-        ) != 0 ||
-        strcmp(
-            estado.proximoAlarmeRecorrencia,
-            anterior.proximoAlarmeRecorrencia
-        ) != 0 ||
-        strcmp(
-            estado.proximoAlarmeFonte,
-            anterior.proximoAlarmeFonte
         ) != 0
     ) {
-        desenharProximoAlarmeRelogio(estado);
+        desenharConteudoProximoAlarmeRelogio(estado);
+        ++campos;
+    }
+    if (estado.wifiLigado != anterior.wifiLigado) {
+        desenharIndicadorWifiRelogio(estado);
+        ++campos;
+    }
+    if (estado.rtcRespondendo != anterior.rtcRespondendo) {
+        desenharRtcRelogio(estado);
         ++campos;
     }
     if (
-        estado.rtcRespondendo != anterior.rtcRespondendo ||
         estado.sincronizacaoNtpValida !=
-            anterior.sincronizacaoNtpValida ||
-        estado.quantidadeAlarmes != anterior.quantidadeAlarmes
+        anterior.sincronizacaoNtpValida
     ) {
-        desenharStatusRelogio(estado);
+        desenharNtpRelogio(estado);
+        ++campos;
+    }
+    if (estado.quantidadeAlarmes != anterior.quantidadeAlarmes) {
+        desenharAlarmesRelogio(estado);
         ++campos;
     }
     return campos;
@@ -1701,7 +2049,7 @@ uint32_t atualizarRelogioParcial(
 
 void desenharAlarmeAtivo(const EstadoUiTftPoc& estado) {
     desenharCabecalho("Alarme", estado.horarioDisponivel ? estado.indicadorTopoDireito : "");
-    desenharIconeAlpha4(
+    desenharIconeAlpha(
         ICON_ALARM_CLOCK_A4,
         ICON_ALARM_CLOCK_W,
         ICON_ALARM_CLOCK_H,
@@ -1890,6 +2238,7 @@ bool ehMenuHorizontal(const EstadoUiTftPoc& estado) {
         strcmp(estado.titulo, "Menu principal") == 0 ||
         strcmp(estado.titulo, "Configurações") == 0 ||
         strcmp(estado.titulo, "Áudio") == 0 ||
+        strcmp(estado.titulo, "Nixies") == 0 ||
         strcmp(estado.titulo, "Relógio") == 0;
 }
 
@@ -1997,10 +2346,23 @@ void desenharConteudoMenuHorizontal(
         ajusteAvanco
     );
 
+    const ItemAlarmesUiTft& itemSelecionado =
+        estado.itensConfiguracoes[selecionado];
+    char complementoComposto[84];
     const char* complemento =
-        estado.itensConfiguracoes[selecionado].valor[0] != '\0'
-            ? estado.itensConfiguracoes[selecionado].valor
-            : estado.itensConfiguracoes[selecionado].subtitulo;
+        itemSelecionado.valor[0] != '\0'
+            ? itemSelecionado.valor
+            : itemSelecionado.subtitulo;
+    if (strcmp(estado.titulo, "Nixies") == 0) {
+        snprintf(
+            complementoComposto,
+            sizeof(complementoComposto),
+            "%s · %s",
+            itemSelecionado.subtitulo,
+            itemSelecionado.valor
+        );
+        complemento = complementoComposto;
+    }
     desenharTextoVisivel(
         complemento,
         CONTEUDO_CENTRAL_X, 78, CONTEUDO_CENTRAL_LARGURA, 16,
@@ -2014,9 +2376,26 @@ void desenharConteudoMenuHorizontal(
 void desenharMenuHorizontal(const EstadoUiTftPoc& estado) {
     desenharCabecalho(estado.titulo, estado.indicadorTopoDireito);
     desenharConteudoMenuHorizontal(estado, true);
+    const bool menuNixies = strcmp(estado.titulo, "Nixies") == 0;
+    const bool menuRestaurar =
+        menuNixies &&
+        strcmp(
+            estado.itensConfiguracoes[
+                estado.itemConfiguracaoSelecionado
+            ].titulo,
+            "Restaurar"
+        ) == 0;
     desenharRodape(
-        "A: girar · navegar",
-        "A: entrar · B: voltar"
+        menuRestaurar
+            ? "A: volta"
+            : menuNixies
+            ? "A: gira · volta"
+            : "A: girar · navegar",
+        menuRestaurar
+            ? "B: restaura"
+            : menuNixies
+            ? "B: ajusta · volta"
+            : "A: entrar · B: voltar"
     );
 }
 
@@ -2273,10 +2652,30 @@ uint32_t atualizarConfiguracaoAlarmesParcial(
     return campos;
 }
 
+void desenharImagemCompletaRgb565(const uint16_t* pixels) {
+    tft.startWrite();
+    tft.writeAddrWindow(0, 0, TFT_LARGURA, TFT_ALTURA);
+    for (int y = 0; y < TFT_ALTURA; ++y) {
+        const size_t inicio = static_cast<size_t>(y) * TFT_LARGURA;
+        for (int x = 0; x < TFT_LARGURA; ++x) {
+            linhaCampo[x] = pgm_read_word(&pixels[inicio + x]);
+        }
+        tft.writePixels(linhaCampo, TFT_LARGURA);
+    }
+    tft.endWrite();
+}
+
+void desenharSplash() {
+    desenharImagemCompletaRgb565(minecraft_pixels);
+}
+
 void desenharEstado(const EstadoUiTftPoc& estado) {
     switch (estado.tela) {
         case TelaUiTftPoc::CONFIGURACAO_WIFI:
             desenharWifi(estado);
+            break;
+        case TelaUiTftPoc::CONECTANDO_RADIO_WEB:
+            desenharImagemCompletaRgb565(TELA_CONECTANDO_RGB565);
             break;
         case TelaUiTftPoc::RADIO_WEB:
             desenharRadioWeb(estado);
@@ -2298,19 +2697,6 @@ void desenharEstado(const EstadoUiTftPoc& estado) {
             desenharMensagem(estado);
             break;
     }
-}
-
-void desenharSplash() {
-    tft.startWrite();
-    tft.writeAddrWindow(0, 0, MINECRAFT_WIDTH, MINECRAFT_HEIGHT);
-    for (int y = 0; y < MINECRAFT_HEIGHT; ++y) {
-        const size_t inicio = static_cast<size_t>(y) * MINECRAFT_WIDTH;
-        for (int x = 0; x < MINECRAFT_WIDTH; ++x) {
-            linhaCampo[x] = pgm_read_word(&minecraft_pixels[inicio + x]);
-        }
-        tft.writePixels(linhaCampo, MINECRAFT_WIDTH);
-    }
-    tft.endWrite();
 }
 
 }  // namespace
@@ -2424,6 +2810,14 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         possuiEstadoAnterior &&
         !acordando &&
         !coresMudaram;
+    if (
+        podeAtualizarParcial &&
+        estado.tela == TelaUiTftPoc::CONECTANDO_RADIO_WEB &&
+        estadoAnterior.tela == TelaUiTftPoc::CONECTANDO_RADIO_WEB
+    ) {
+        estadoAnterior = estado;
+        return;
+    }
     const bool atualizacaoParcialWeb =
         podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::RADIO_WEB &&

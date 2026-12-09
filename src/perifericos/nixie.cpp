@@ -599,6 +599,14 @@ uint32_t obterIntervaloBcdNixieUs() {
     return intervaloBcdNixieUs;
 }
 
+void restaurarTemposNixiePadrao() {
+    tempoAcesoNixieUs = NIXIE_TEMPO_ACESO_US;
+    tempoApagadoNixieUs = NIXIE_TEMPO_APAGADO_US;
+    intervaloBcdNixieUs = NIXIE_INTERVALO_BCD_ESTAVEL_US;
+    nivelBrilhoNixie = NIVEL_BRILHO_MAXIMO;
+    temporizacaoDiretaNixie = false;
+}
+
 void apagarNixies() {
     quadroNixie = 0xFFFFFFFF;
     REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_BCD | MASCARA_SELECOES);

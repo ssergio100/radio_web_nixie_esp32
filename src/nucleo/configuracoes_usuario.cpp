@@ -24,6 +24,19 @@ uint8_t limitarCanalVerdeTft(uint8_t valor) {
     );
 }
 
+bool opcaoValida(
+    uint16_t valor,
+    const uint16_t* opcoes,
+    size_t quantidade
+) {
+    for (size_t indice = 0; indice < quantidade; ++indice) {
+        if (opcoes[indice] == valor) {
+            return true;
+        }
+    }
+    return false;
+}
+
 }
 
 ConfiguracoesUsuario carregarConfiguracoesUsuario() {
@@ -61,6 +74,28 @@ ConfiguracoesUsuario carregarConfiguracoesUsuario() {
         static_cast<int>(ATENUACAO_DIGITAL_PCM5102A_MINIMA_DB),
         0
     ));
+    const uint16_t intervaloProtecaoNixie = preferencias.getUShort(
+        "nx_int",
+        NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN
+    );
+    configuracoes.intervaloProtecaoNixieMin = opcaoValida(
+        intervaloProtecaoNixie,
+        OPCOES_INTERVALO_PROTECAO_NIXIE_MIN,
+        sizeof(OPCOES_INTERVALO_PROTECAO_NIXIE_MIN) /
+            sizeof(OPCOES_INTERVALO_PROTECAO_NIXIE_MIN[0])
+    ) ? intervaloProtecaoNixie
+      : NIXIE_INTERVALO_PROTECAO_CATODOS_PADRAO_MIN;
+    const uint16_t duracaoProtecaoNixie = preferencias.getUShort(
+        "nx_dur",
+        NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS
+    );
+    configuracoes.duracaoProtecaoNixieMs = opcaoValida(
+        duracaoProtecaoNixie,
+        OPCOES_DURACAO_PROTECAO_NIXIE_MS,
+        sizeof(OPCOES_DURACAO_PROTECAO_NIXIE_MS) /
+            sizeof(OPCOES_DURACAO_PROTECAO_NIXIE_MS[0])
+    ) ? duracaoProtecaoNixie
+      : NIXIE_DURACAO_PROTECAO_CATODOS_PADRAO_MS;
     if (
         preferencias.getBytesLength("amp") ==
         sizeof(configuracoes.amplificador)
@@ -119,6 +154,14 @@ bool salvarConfiguracoesUsuario(
             0
         ))
     ) == sizeof(int8_t) && ok;
+    ok = preferencias.putUShort(
+        "nx_int",
+        configuracoes.intervaloProtecaoNixieMin
+    ) == sizeof(uint16_t) && ok;
+    ok = preferencias.putUShort(
+        "nx_dur",
+        configuracoes.duracaoProtecaoNixieMs
+    ) == sizeof(uint16_t) && ok;
     const ConfiguracaoAmplificadorTpa2016d2 amplificador =
         normalizarConfiguracaoAmplificadorTpa2016d2(
             configuracoes.amplificador

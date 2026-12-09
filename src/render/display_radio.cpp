@@ -6,6 +6,7 @@
 #include "src/nucleo/configuracao.h"
 #include "src/nucleo/relogio.h"
 #include "src/perifericos/sensor_clima.h"
+#include "src/rede/rede.h"
 
 #include <WiFi.h>
 #include <cstring>
@@ -24,6 +25,7 @@ namespace {
     uint32_t momentoAlteracaoModeloTftMs = 0;
     StatusAudio ultimoStatusAudioTft = {};
     bool statusAudioTftDisponivel = false;
+    bool wifiTftLigado = false;
     bool wifiTftConectado = false;
     int16_t wifiTftRssi = 0;
     uint8_t corBaseVerde6Atual = COR_TFT_BASE_VERDE_PADRAO;
@@ -42,8 +44,6 @@ namespace {
             !statusAudioTftDisponivel ||
             atual.bitrate != ultimoStatusAudioTft.bitrate ||
             atual.bufferMilissegundos != ultimoStatusAudioTft.bufferMilissegundos ||
-            strcmp(atual.radio, ultimoStatusAudioTft.radio) != 0 ||
-            strcmp(atual.titulo, ultimoStatusAudioTft.titulo) != 0 ||
             strcmp(atual.codec, ultimoStatusAudioTft.codec) != 0;
     }
 #endif
@@ -86,6 +86,7 @@ namespace {
     enum class TelaDisplay {
         MENSAGEM,
         CONFIGURACAO_WIFI,
+        CONECTANDO_RADIO_WEB,
         RADIO,
         RELOGIO,
         ALARME,
@@ -111,9 +112,7 @@ namespace {
     uint8_t posicaoRadioWebTftAtual = 0;
     uint8_t quantidadeRadiosWebTftAtual = 0;
 
-    bool exibindoVolumeNaBarraInferior = false;
     int volumeBarraInferior = VOLUME_PADRAO;
-    constexpr bool EXIBIR_JANELA_VOLUME = false;
     unsigned long momentoUltimaAtualizacaoDadosWebMs = 0;
 
     int minutoRelogioExibido = -1;
@@ -127,7 +126,6 @@ namespace {
     bool rtcRelogioRespondendo = false;
     bool sincronizacaoNtpRelogioValida = false;
     bool chimeAtivoRelogio = false;
-    uint8_t intervaloChimeRelogio = 60;
     bool climaRelogioValido = false;
     int16_t temperaturaRelogioDecimosC = 0;
     uint8_t umidadeRelogioPercentual = 0;
@@ -197,7 +195,6 @@ namespace {
             );
         }
         estado.chimeAtivo = chimeAtivoRelogio;
-        estado.intervaloChimeMinutos = intervaloChimeRelogio;
         estado.climaValido = climaRelogioValido;
         estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
         estado.umidadePercentual = umidadeRelogioPercentual;
@@ -211,7 +208,6 @@ namespace {
         estado.revisao = revisaoModeloTft;
         estado.momentoAlteracaoMs = momentoAlteracaoModeloTftMs;
         estado.volume = volumeBarraInferior;
-        estado.volumeSobreposto = exibindoVolumeNaBarraInferior;
         estado.corBaseVerde6 = corBaseVerde6Atual;
         estado.corDestaqueVerde6 = corDestaqueVerde6Atual;
         estado.brilhoTftPercentual = brilhoTftPercentualAtual;
@@ -240,6 +236,10 @@ namespace {
                 );
                 break;
 
+            case TelaDisplay::CONECTANDO_RADIO_WEB:
+                estado.tela = TelaUiTftPoc::CONECTANDO_RADIO_WEB;
+                break;
+
             case TelaDisplay::RADIO:
                 estado.tela = TelaUiTftPoc::RADIO_WEB;
                 preencherCabecalhoPrincipal(estado);
@@ -261,7 +261,6 @@ namespace {
                     statusAudioTftDisponivel &&
                     ultimoStatusAudioTft.estado == EstadoAudio::TOCANDO;
                 if (estado.dadosWebValidos) {
-                    copiarTextoTft(estado.faixa, sizeof(estado.faixa), ultimoStatusAudioTft.titulo);
                     copiarTextoTft(estado.codec, sizeof(estado.codec), ultimoStatusAudioTft.codec);
                     estado.bitrate = ultimoStatusAudioTft.bitrate;
                     estado.bufferMs = ultimoStatusAudioTft.bufferMilissegundos;
@@ -273,6 +272,7 @@ namespace {
             case TelaDisplay::RELOGIO:
                 estado.tela = TelaUiTftPoc::RELOGIO;
                 preencherCabecalhoPrincipal(estado);
+                estado.wifiLigado = wifiTftLigado;
                 estado.proximoAlarmeDisponivel =
                     proximoAlarmeRelogio.disponivel;
                 if (proximoAlarmeRelogio.disponivel) {
@@ -550,12 +550,13 @@ namespace {
         const bool ntpMudou = ntpAgora != sincronizacaoNtpRelogioValida;
         sincronizacaoNtpRelogioValida = ntpAgora;
 
+        const bool wifiLigadoAgora = wifiLigado();
+        const bool wifiLigadoMudou = wifiLigadoAgora != wifiTftLigado;
+        wifiTftLigado = wifiLigadoAgora;
+
         const ConfiguracaoChime chimeAgora = obterConfiguracaoChime();
-        const bool chimeMudou =
-            chimeAgora.ativo != chimeAtivoRelogio ||
-            chimeAgora.intervaloMinutos != intervaloChimeRelogio;
+        const bool chimeMudou = chimeAgora.ativo != chimeAtivoRelogio;
         chimeAtivoRelogio = chimeAgora.ativo;
-        intervaloChimeRelogio = chimeAgora.intervaloMinutos;
 
         // O sensor e consultado pelo servico cooperativo no loop principal.
         // A tarefa do display apenas copia a ultima amostra ja pronta.
@@ -581,7 +582,7 @@ namespace {
         if (
             forcarAtualizacao || horarioMudou || proximoMudou ||
             statusMudou || rtcMudou || ntpMudou || chimeMudou ||
-            climaMudou
+            climaMudou || wifiLigadoMudou
         ) {
             marcarModeloTftAlterado();
             return true;
@@ -720,7 +721,6 @@ void mostrarMensagem(
 
     mensagemAtual = mensagem;
     telaAtual = TelaDisplay::MENSAGEM;
-    exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();
 }
 
@@ -744,7 +744,6 @@ void mostrarNomeRadio(
     posicaoRadioWebTftAtual = posicao;
     quantidadeRadiosWebTftAtual = quantidade;
     telaAtual = TelaDisplay::RADIO;
-    exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();
 }
 
@@ -762,9 +761,6 @@ void mostrarVolume(
     }
 
     volumeBarraInferior = volume;
-    const bool mostrarSobreposicao =
-        EXIBIR_JANELA_VOLUME && telaAtual == TelaDisplay::RADIO;
-    exibindoVolumeNaBarraInferior = mostrarSobreposicao;
 
     if (telaAtual == TelaDisplay::RADIO) {
         solicitarApresentacao();
@@ -782,7 +778,6 @@ void mostrarConfiguracaoAlarmes(
 
     dadosConfiguracaoAlarmesAtual = dados;
     telaAtual = TelaDisplay::CONFIGURACAO_ALARMES;
-    exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();
 }
 
@@ -795,7 +790,6 @@ void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados) {
 
     dadosConfiguracoesAtual = dados;
     telaAtual = TelaDisplay::CONFIGURACOES;
-    exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();
 }
 
@@ -903,9 +897,8 @@ void mostrarTelaRelogio() {
     // adicional durante a transição da interface.
     bool rtcRespondendo = relogioRtcDisponivel();
     bool ntpValido = ultimaSincronizacaoNtpValida();
-    const ConfiguracaoChime configuracaoChime = obterConfiguracaoChime();
-    const bool chimeAtivo = configuracaoChime.ativo;
-    const uint8_t intervaloChime = configuracaoChime.intervaloMinutos;
+    const bool chimeAtivo = obterConfiguracaoChime().ativo;
+    const bool wifiLigadoAgora = wifiLigado();
     const LeituraSensorClima leituraClima = obterLeituraSensorClima();
     const bool climaValido = leituraClima.disponivel && leituraClima.valida;
     const int16_t temperaturaDecimosC = climaValido
@@ -936,11 +929,36 @@ void mostrarTelaRelogio() {
     rtcRelogioRespondendo = rtcRespondendo;
     sincronizacaoNtpRelogioValida = ntpValido;
     chimeAtivoRelogio = chimeAtivo;
-    intervaloChimeRelogio = intervaloChime;
+    wifiTftLigado = wifiLigadoAgora;
     climaRelogioValido = climaValido;
     temperaturaRelogioDecimosC = temperaturaDecimosC;
     umidadeRelogioPercentual = umidadePercentual;
-    exibindoVolumeNaBarraInferior = false;
+    solicitarApresentacao();
+}
+
+void sincronizarRelogioTftComAlarmes() {
+    ProximoAlarme proximo;
+    obterProximoAlarme(proximo);
+    const StatusAlarmes status = obterStatusAlarmes();
+
+    BloqueioDisplay bloqueio;
+    if (!bloqueio.foiAdquirido() || !disponivel) {
+        return;
+    }
+
+    proximoAlarmeRelogio = proximo;
+    statusAlarmesRelogio = status;
+    momentoUltimaConsultaRelogioMs = 0;
+    solicitarApresentacao();
+}
+
+void mostrarTelaConectandoRadioWeb() {
+    BloqueioDisplay bloqueio;
+    if (!bloqueio.foiAdquirido() || !disponivel) {
+        return;
+    }
+
+    telaAtual = TelaDisplay::CONECTANDO_RADIO_WEB;
     solicitarApresentacao();
 }
 
@@ -963,7 +981,6 @@ void mostrarAlarme(
     volumeAlarmeAtual = volume;
     minutosSonecaAlarmeAtual = minutosSoneca;
     telaAtual = TelaDisplay::ALARME;
-    exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();
 }
 
@@ -984,7 +1001,6 @@ void mostrarConfiguracaoWifi(
     nomeRedeConfiguracaoWifi = nomeRede;
     enderecoConfiguracaoWifi = endereco;
     telaAtual = TelaDisplay::CONFIGURACAO_WIFI;
-    exibindoVolumeNaBarraInferior = false;
     solicitarApresentacao();
 }
 

@@ -64,7 +64,7 @@ bool finalizarEdicaoNomeAlarme(
 struct DisparoAlarme {
     uint32_t id = 0;
     uint32_t radioId = 0;
-    bool radioWebUltimaEstacao = false;
+    bool usarUltimaEstacaoWeb = false;
     uint8_t somDfPlayer = 0;
     uint8_t volume = 0;
     uint8_t duracaoMinutos = DURACAO_MAXIMA_ALARME_MINUTOS;

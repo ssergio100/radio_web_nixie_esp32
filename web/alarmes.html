@@ -436,7 +436,7 @@
                     <div class="campo">
                         <label for="fonte">Fonte do alarme</label>
                         <select id="fonte">
-                            <option value="padrao">Som padrão do alarme</option>
+                            <option value="padrao">Som padrão do relógio</option>
                         </select>
                     </div>
 
@@ -541,7 +541,16 @@
                 return radio ? "Rádio Web: " + radio.nome : "Rádio Web removida";
             }
 
-            return "Som padrão";
+            if (alarme.somDfPlayer) {
+                const som = sonsDfPlayer.find(function (item) {
+                    return Number(item.id) === Number(alarme.somDfPlayer);
+                });
+                return som
+                    ? "DFPlayer: " + som.nome
+                    : "Som DFPlayer removido";
+            }
+
+            return "Som padrão do relógio";
         }
 
         function renderizar() {
@@ -614,10 +623,14 @@
             const opcoesRadios = radios.map(function (radio) {
                 return `<option value="radio:${Number(radio.id)}">${escaparHtml(radio.nome)}</option>`;
             }).join("");
+            const opcoesDfPlayer = sonsDfPlayer.map(function (som) {
+                return `<option value="dfplayer:${Number(som.id)}">${escaparHtml(som.nome)} — ${escaparHtml(som.arquivo)}</option>`;
+            }).join("");
 
             campoFonte.innerHTML =
-                '<option value="padrao">Som padrão do alarme</option>' +
-                '<optgroup label="Rádio Web">' + opcoesRadios + '</optgroup>';
+                '<option value="padrao">Som padrão do relógio</option>' +
+                '<optgroup label="Rádio Web">' + opcoesRadios + '</optgroup>' +
+                '<optgroup label="DFPlayer">' + opcoesDfPlayer + '</optgroup>';
         }
 
         function preencherChime() {
@@ -748,6 +761,8 @@
 
                 if (alarme.radioId) {
                     valorFonte = "radio:" + alarme.radioId;
+                } else if (alarme.somDfPlayer) {
+                    valorFonte = "dfplayer:" + alarme.somDfPlayer;
                 }
 
                 if (!Array.from(campoFonte.options).some(function (opcao) {
@@ -804,6 +819,8 @@
 
             if (campoFonte.value.startsWith("radio:")) {
                 alarme.radioId = Number(campoFonte.value.substring(6));
+            } else if (campoFonte.value.startsWith("dfplayer:")) {
+                alarme.somDfPlayer = Number(campoFonte.value.substring(9));
             }
 
             return alarme;

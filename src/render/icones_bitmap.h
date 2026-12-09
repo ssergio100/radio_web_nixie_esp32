@@ -84,7 +84,6 @@ constexpr uint8_t ICON_ALARM_CLOCK_A4[] PROGMEM = {
 // Avaliacao das estacoes: cinco estrelas 16x16 em escala 1:1.
 constexpr uint8_t ICON_STAR_W = 16;
 constexpr uint8_t ICON_STAR_H = 16;
-constexpr uint8_t ICON_STAR_GAP = 2;
 
 constexpr uint8_t ICON_STAR_FILLED_A4[] PROGMEM = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,

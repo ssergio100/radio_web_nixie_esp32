@@ -5,7 +5,7 @@
 | Controle | Tela principal | Menu ou lista | Editor |
 | --- | --- | --- | --- |
 | Encoder A | volume no Rádio Web; brilho Nixie no Relógio; clique abre o menu | gira e clica para entrar | confirma |
-| Encoder B | seleciona estações Web; clique alterna mudo; sem ação no Relógio | volta ou cancela | gira para alterar e clica para cancelar |
+| Encoder B | seleciona estações Web; no Relógio, gira para ajustar o backlight e clica para alternar Wi-Fi/servidor web | volta ou cancela | gira para alterar e clica para cancelar |
 
 O primeiro clique com o TFT em repouso apenas acorda a tela. Em toda a
 interface, clique A entra ou confirma e clique B volta ou cancela.
@@ -27,6 +27,13 @@ MENU PRINCIPAL (encoder A)
      |- Brilho do TFT
      |- Cor da interface
      |- Inversão de cores
+     |- Nixies
+     |   |- Intervalo da proteção
+     |   |- Duração da proteção
+     |   |- Válvula acesa
+     |   |- Todas apagadas
+     |   |- Estabilização BCD
+     |   `- Restaurar padrão
      `- Áudio
          |- Ganho fixo
          |- Atenuação PCM
@@ -56,14 +63,24 @@ quando o equipamento está no Relógio e Relógio quando está no Rádio Web.
 ## Relógio
 
 Exibe hora, data, clima, próximo alarme, chime e estado de RTC/NTP. Giro A
-ajusta o brilho das Nixies. O encoder B não abre menus nessa tela.
+ajusta o brilho das Nixies. Giro B ajusta a intensidade do backlight do TFT.
+Clique B alterna o Wi-Fi e o servidor web sem iniciar streaming.
+
+## Nixies
+
+O menu Configurações > Nixies permite ajustar o intervalo e a duração da
+proteção dos cátodos, além dos tempos de válvula acesa, todas apagadas e
+estabilização BCD. O intervalo e a duração da proteção são persistidos na NVS;
+os três tempos de multiplexação são voláteis. A opção Restaurar redefine todos
+esses parâmetros para os padrões.
 
 ## Alarmes e chime
 
 Alarmes e Chime são acessados diretamente pelo menu principal. Alarmes permitem
 criação, edição, recorrência, data única, fonte, volume,
 duração, estado, nome e exclusão. As fontes são Rádio Web, DFPlayer e som
-padrão. O chime permite arquivo, volume, periodicidade e silêncio noturno.
+padrão do relógio. O chime permite arquivo, volume, periodicidade e silêncio
+noturno.
 Durante o chime ou sua prévia, a Rádio Web continua ativa em segundo plano e é
 temporariamente atenuada para que o DFPlayer seja ouvido por cima.
 

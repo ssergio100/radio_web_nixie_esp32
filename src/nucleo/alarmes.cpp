@@ -15,7 +15,7 @@ constexpr unsigned long INTERVALO_VERIFICACAO_ALARMES_MS = 500;
 struct AlarmeCarregado {
     uint32_t id = 0;
     uint32_t radioId = 0;
-    bool radioWebUltimaEstacao = false;
+    bool usarUltimaEstacaoWeb = false;
     uint8_t somDfPlayer = 0;
     bool ativo = false;
     bool execucaoUnica = false;
@@ -188,7 +188,7 @@ void carregarAlarmes() {
         alarme.nome = item["nome"].as<const char*>();
         alarme.volume = item["volume"] | 1;
         alarme.radioId = item["radioId"] | 0;
-        alarme.radioWebUltimaEstacao =
+        alarme.usarUltimaEstacaoWeb =
             item["usarUltimaEstacaoWeb"] | false;
         alarme.somDfPlayer = item["somDfPlayer"] | 0;
         alarme.duracaoMinutos = item["duracaoMinutos"] |
@@ -292,9 +292,7 @@ bool verificarDisparoAlarme(DisparoAlarme& disparo) {
 
     disparo.id = escolhido.id;
     disparo.radioId = escolhido.radioId;
-    disparo.radioWebUltimaEstacao =
-        escolhido.radioWebUltimaEstacao ||
-        escolhido.radioId != 0;
+    disparo.usarUltimaEstacaoWeb = escolhido.usarUltimaEstacaoWeb;
     disparo.somDfPlayer = escolhido.somDfPlayer;
     disparo.nome = escolhido.nome;
     disparo.volume = escolhido.volume;
@@ -414,7 +412,7 @@ bool obterProximoAlarme(ProximoAlarme& proximo) {
     }
 
     if (
-        melhor->radioWebUltimaEstacao ||
+        melhor->usarUltimaEstacaoWeb ||
         melhor->radioId != 0
     ) {
         strlcpy(proximo.fonte, "Rádio Web", sizeof(proximo.fonte));
@@ -431,7 +429,7 @@ namespace {
 FonteAlarmeConfiguravel obterFonteConfiguravel(
     const AlarmeCarregado& alarme
 ) {
-    if (alarme.radioWebUltimaEstacao || alarme.radioId != 0) {
+    if (alarme.usarUltimaEstacaoWeb || alarme.radioId != 0) {
         return FonteAlarmeConfiguravel::RADIO_WEB;
     }
     if (alarme.somDfPlayer != 0) {
@@ -458,7 +456,7 @@ void copiarConfiguracao(
     destino.fonte = obterFonteConfiguravel(origem);
     destino.radioId = origem.radioId;
     destino.usarUltimaEstacaoWeb =
-        origem.radioWebUltimaEstacao;
+        origem.usarUltimaEstacaoWeb;
     destino.somDfPlayer = origem.somDfPlayer == 0
         ? 1
         : origem.somDfPlayer;

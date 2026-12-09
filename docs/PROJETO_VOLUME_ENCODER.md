@@ -80,8 +80,8 @@ nativos amplos da biblioteca, evitando saturação depois de uso prolongado.
 ## Volume no Relógio
 
 O giro do encoder 1 no Relógio altera o volume reservado para a próxima
-ativação da rádio. Na próxima apresentação, o TFT mostra a barra
-e o valor; depois de `TEMPO_BARRA_VOLUME_MS`, a data volta automaticamente.
+ativação da rádio. Ao entrar no Rádio Web, o valor e a barra segmentada do
+footer passam a refletir imediatamente esse volume.
 
 ## Validação física obrigatória
 

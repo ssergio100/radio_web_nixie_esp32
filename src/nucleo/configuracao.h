@@ -307,9 +307,6 @@ constexpr uint32_t TEMPO_LIMITE_CONEXAO_RADIO_ALARME_MS = 20000;
 // Intensidade de cada canal do LED, de 0 (apagado) a 255 (máximo).
 #define BRILHO_LED_RGB 50
 
-// Tempo durante o qual a janela de volume permanece visível após um ajuste.
-constexpr unsigned long TEMPO_BARRA_VOLUME_MS = 1000;
-
 // Espera o usuário parar de girar antes de efetivar a troca de estação.
 constexpr unsigned long TEMPO_DEBOUNCE_TROCA_RADIO_MS = 700;
 

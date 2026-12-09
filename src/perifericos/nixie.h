@@ -53,6 +53,7 @@ void ajustarTempoApagadoNixie(long deslocamento);
 uint32_t obterTempoApagadoNixieUs();
 void ajustarIntervaloBcdNixie(long deslocamento);
 uint32_t obterIntervaloBcdNixieUs();
+void restaurarTemposNixiePadrao();
 
 void apagarNixies();
 
