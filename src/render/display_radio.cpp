@@ -1,6 +1,5 @@
 #include "src/render/display_radio.h"
 #include "src/audio/audio_radio.h"
-#include "src/audio/dfplayer.h"
 #include "src/nucleo/alarmes.h"
 #include "src/audio/chime.h"
 #include "src/nucleo/configuracao.h"
@@ -122,9 +121,9 @@ namespace {
     struct tm ultimaDataHoraRelogio = {};
     bool horarioRelogioDisponivel = false;
     ProximoAlarme proximoAlarmeRelogio;
-    StatusAlarmes statusAlarmesRelogio;
-    bool rtcRelogioRespondendo = false;
-    bool sincronizacaoNtpRelogioValida = false;
+    ColunaPrevisaoClima colunasClimaRelogio[
+        QUANTIDADE_COLUNAS_PREVISAO_CLIMA
+    ];
     bool chimeAtivoRelogio = false;
     bool climaRelogioValido = false;
     int16_t temperaturaRelogioDecimosC = 0;
@@ -171,6 +170,44 @@ namespace {
         );
     }
 
+    void formatarDataCabecalhoRelogioTft(
+        const struct tm& dataHora,
+        char* destino,
+        size_t tamanho
+    ) {
+        static constexpr const char* DIAS[] = {
+            "domingo",
+            "segunda-feira",
+            "terça-feira",
+            "quarta-feira",
+            "quinta-feira",
+            "sexta-feira",
+            "sábado"
+        };
+        static constexpr const char* MESES[] = {
+            "jan.",
+            "fev.",
+            "mar.",
+            "abr.",
+            "mai.",
+            "jun.",
+            "jul.",
+            "ago.",
+            "set.",
+            "out.",
+            "nov.",
+            "dez."
+        };
+        snprintf(
+            destino,
+            tamanho,
+            "%s, %d de %s",
+            DIAS[dataHora.tm_wday],
+            dataHora.tm_mday,
+            MESES[dataHora.tm_mon]
+        );
+    }
+
     void preencherCabecalhoPrincipal(EstadoUiTftPoc& estado) {
         estado.horarioDisponivel = horarioRelogioDisponivel;
         if (horarioRelogioDisponivel) {
@@ -187,17 +224,24 @@ namespace {
                 estado.data,
                 sizeof(estado.data)
             );
+            formatarDataCabecalhoRelogioTft(
+                ultimaDataHoraRelogio,
+                estado.dataRelogio,
+                sizeof(estado.dataRelogio)
+            );
         } else {
             copiarTextoTft(
                 estado.titulo,
                 sizeof(estado.titulo),
                 "Horário indisponível"
             );
+            copiarTextoTft(
+                estado.dataRelogio,
+                sizeof(estado.dataRelogio),
+                "Horário indisponível"
+            );
         }
         estado.chimeAtivo = chimeAtivoRelogio;
-        estado.climaValido = climaRelogioValido;
-        estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
-        estado.umidadePercentual = umidadeRelogioPercentual;
     }
 
     void preencherEstadoUiTftPoc(EstadoUiTftPoc& estado) {
@@ -243,6 +287,9 @@ namespace {
             case TelaDisplay::RADIO:
                 estado.tela = TelaUiTftPoc::RADIO_WEB;
                 preencherCabecalhoPrincipal(estado);
+                estado.climaValido = climaRelogioValido;
+                estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
+                estado.umidadePercentual = umidadeRelogioPercentual;
                 copiarTextoTft(
                     estado.estacao,
                     sizeof(estado.estacao),
@@ -272,6 +319,11 @@ namespace {
             case TelaDisplay::RELOGIO:
                 estado.tela = TelaUiTftPoc::RELOGIO;
                 preencherCabecalhoPrincipal(estado);
+                memcpy(
+                    estado.colunasClima,
+                    colunasClimaRelogio,
+                    sizeof(estado.colunasClima)
+                );
                 estado.wifiLigado = wifiTftLigado;
                 estado.proximoAlarmeDisponivel =
                     proximoAlarmeRelogio.disponivel;
@@ -284,31 +336,11 @@ namespace {
                         proximoAlarmeRelogio.minuto
                     );
                     copiarTextoTft(
-                        estado.proximoAlarmeRecorrencia,
-                        sizeof(estado.proximoAlarmeRecorrencia),
-                        proximoAlarmeRelogio.recorrencia
-                    );
-                    copiarTextoTft(
                         estado.proximoAlarmeFonte,
                         sizeof(estado.proximoAlarmeFonte),
                         proximoAlarmeRelogio.fonte
                     );
-                    if (strcmp(estado.proximoAlarmeFonte, "DFPlayer") == 0) {
-                        strlcat(
-                            estado.proximoAlarmeFonte,
-                            obterCatalogoSonsDfPlayer().disponivel
-                                ? " ON" : " OFF",
-                            sizeof(estado.proximoAlarmeFonte)
-                        );
-                    }
                 }
-                estado.rtcRespondendo = rtcRelogioRespondendo;
-                estado.sincronizacaoNtpValida =
-                    sincronizacaoNtpRelogioValida;
-                estado.quantidadeAlarmes = static_cast<uint8_t>(min(
-                    statusAlarmesRelogio.quantidade,
-                    static_cast<size_t>(UINT8_MAX)
-                ));
                 break;
 
             case TelaDisplay::ALARME:
@@ -491,6 +523,38 @@ namespace {
     }
 #endif
 
+    bool colunasClimaIguais(
+        const ColunaPrevisaoClima* atuais,
+        const ColunaPrevisaoClima* anteriores
+    ) {
+        for (
+            size_t indice = 0;
+            indice < QUANTIDADE_COLUNAS_PREVISAO_CLIMA;
+            ++indice
+        ) {
+            if (
+                strcmp(atuais[indice].rotulo, anteriores[indice].rotulo) != 0 ||
+                atuais[indice].rotuloDisponivel !=
+                    anteriores[indice].rotuloDisponivel ||
+                atuais[indice].temperaturaMinimaDisponivel !=
+                    anteriores[indice].temperaturaMinimaDisponivel ||
+                atuais[indice].temperaturaMaximaDisponivel !=
+                    anteriores[indice].temperaturaMaximaDisponivel ||
+                atuais[indice].condicaoDisponivel !=
+                    anteriores[indice].condicaoDisponivel ||
+                atuais[indice].obsoleta != anteriores[indice].obsoleta ||
+                atuais[indice].temperaturaMinimaC !=
+                    anteriores[indice].temperaturaMinimaC ||
+                atuais[indice].temperaturaMaximaC !=
+                    anteriores[indice].temperaturaMaximaC ||
+                atuais[indice].icone != anteriores[indice].icone
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
 
 
     bool atualizarTelaRelogio(bool forcarAtualizacao) {
@@ -527,28 +591,10 @@ namespace {
             proximoAgora.disponivel != proximoAlarmeRelogio.disponivel ||
             proximoAgora.hora != proximoAlarmeRelogio.hora ||
             proximoAgora.minuto != proximoAlarmeRelogio.minuto ||
-            strcmp(proximoAgora.recorrencia, proximoAlarmeRelogio.recorrencia) != 0 ||
             strcmp(proximoAgora.fonte, proximoAlarmeRelogio.fonte) != 0;
         if (proximoMudou) {
             proximoAlarmeRelogio = proximoAgora;
         }
-
-        const StatusAlarmes statusAgora = obterStatusAlarmes();
-        const bool statusMudou =
-            statusAgora.quantidade != statusAlarmesRelogio.quantidade ||
-            statusAgora.quantidadeAtivos !=
-                statusAlarmesRelogio.quantidadeAtivos;
-        if (statusMudou) {
-            statusAlarmesRelogio = statusAgora;
-        }
-
-        const bool rtcAgora = relogioRtcDisponivel();
-        const bool rtcMudou = rtcAgora != rtcRelogioRespondendo;
-        rtcRelogioRespondendo = rtcAgora;
-
-        const bool ntpAgora = ultimaSincronizacaoNtpValida();
-        const bool ntpMudou = ntpAgora != sincronizacaoNtpRelogioValida;
-        sincronizacaoNtpRelogioValida = ntpAgora;
 
         const bool wifiLigadoAgora = wifiLigado();
         const bool wifiLigadoMudou = wifiLigadoAgora != wifiTftLigado;
@@ -558,31 +604,51 @@ namespace {
         const bool chimeMudou = chimeAgora.ativo != chimeAtivoRelogio;
         chimeAtivoRelogio = chimeAgora.ativo;
 
-        // O sensor e consultado pelo servico cooperativo no loop principal.
-        // A tarefa do display apenas copia a ultima amostra ja pronta.
-        const LeituraSensorClima leituraClima = obterLeituraSensorClima();
-        const bool climaValidoAgora =
-            leituraClima.disponivel && leituraClima.valida;
-        const int16_t temperaturaAgora = climaValidoAgora
-            ? leituraClima.temperaturaDecimosC
-            : 0;
-        const uint8_t umidadeAgora = climaValidoAgora
-            ? arredondarUmidadePercentual(leituraClima.umidadeDecimosRh)
-            : 0;
-        const bool climaMudou =
-            climaValidoAgora != climaRelogioValido ||
-            (climaValidoAgora && (
-                temperaturaAgora != temperaturaRelogioDecimosC ||
-                umidadeAgora != umidadeRelogioPercentual
-            ));
-        climaRelogioValido = climaValidoAgora;
-        temperaturaRelogioDecimosC = temperaturaAgora;
-        umidadeRelogioPercentual = umidadeAgora;
+        bool climaMudou = false;
+        if (telaAtual == TelaDisplay::RADIO) {
+            // O Rádio Web mantém o header meteorológico do sensor local.
+            const LeituraSensorClima leituraClima = obterLeituraSensorClima();
+            const bool climaValidoAgora =
+                leituraClima.disponivel && leituraClima.valida;
+            const int16_t temperaturaAgora = climaValidoAgora
+                ? leituraClima.temperaturaDecimosC
+                : 0;
+            const uint8_t umidadeAgora = climaValidoAgora
+                ? arredondarUmidadePercentual(leituraClima.umidadeDecimosRh)
+                : 0;
+            climaMudou =
+                climaValidoAgora != climaRelogioValido ||
+                (climaValidoAgora && (
+                    temperaturaAgora != temperaturaRelogioDecimosC ||
+                    umidadeAgora != umidadeRelogioPercentual
+                ));
+            climaRelogioValido = climaValidoAgora;
+            temperaturaRelogioDecimosC = temperaturaAgora;
+            umidadeRelogioPercentual = umidadeAgora;
+        }
+
+        bool previsaoMudou = false;
+        if (telaAtual == TelaDisplay::RELOGIO) {
+            ColunaPrevisaoClima colunasAgora[
+                QUANTIDADE_COLUNAS_PREVISAO_CLIMA
+            ] = {};
+            if (disponivelAgora) {
+                obterPrevisaoClimaRelogio(dataHora, colunasAgora);
+            }
+            if (!colunasClimaIguais(colunasAgora, colunasClimaRelogio)) {
+                memcpy(
+                    colunasClimaRelogio,
+                    colunasAgora,
+                    sizeof(colunasClimaRelogio)
+                );
+                previsaoMudou = true;
+            }
+        }
 
         if (
             forcarAtualizacao || horarioMudou || proximoMudou ||
-            statusMudou || rtcMudou || ntpMudou || chimeMudou ||
-            climaMudou || wifiLigadoMudou
+            chimeMudou || climaMudou || previsaoMudou ||
+            wifiLigadoMudou
         ) {
             marcarModeloTftAlterado();
             return true;
@@ -892,21 +958,8 @@ void configurarInversaoCoresTft(bool invertidas) {
 void mostrarTelaRelogio() {
     ProximoAlarme proximo;
     obterProximoAlarme(proximo);
-    StatusAlarmes statusAlarmes = obterStatusAlarmes();
-    // Usa o estado já conhecido pelo driver; não cria uma consulta I2C
-    // adicional durante a transição da interface.
-    bool rtcRespondendo = relogioRtcDisponivel();
-    bool ntpValido = ultimaSincronizacaoNtpValida();
     const bool chimeAtivo = obterConfiguracaoChime().ativo;
     const bool wifiLigadoAgora = wifiLigado();
-    const LeituraSensorClima leituraClima = obterLeituraSensorClima();
-    const bool climaValido = leituraClima.disponivel && leituraClima.valida;
-    const int16_t temperaturaDecimosC = climaValido
-        ? leituraClima.temperaturaDecimosC
-        : 0;
-    const uint8_t umidadePercentual = climaValido
-        ? arredondarUmidadePercentual(leituraClima.umidadeDecimosRh)
-        : 0;
 
     BloqueioDisplay bloqueio;
 
@@ -925,21 +978,19 @@ void mostrarTelaRelogio() {
     momentoUltimaConsultaRelogioMs = 0;
     horarioRelogioDisponivel = false;
     proximoAlarmeRelogio = proximo;
-    statusAlarmesRelogio = statusAlarmes;
-    rtcRelogioRespondendo = rtcRespondendo;
-    sincronizacaoNtpRelogioValida = ntpValido;
+    memset(
+        colunasClimaRelogio,
+        0,
+        sizeof(colunasClimaRelogio)
+    );
     chimeAtivoRelogio = chimeAtivo;
     wifiTftLigado = wifiLigadoAgora;
-    climaRelogioValido = climaValido;
-    temperaturaRelogioDecimosC = temperaturaDecimosC;
-    umidadeRelogioPercentual = umidadePercentual;
     solicitarApresentacao();
 }
 
 void sincronizarRelogioTftComAlarmes() {
     ProximoAlarme proximo;
     obterProximoAlarme(proximo);
-    const StatusAlarmes status = obterStatusAlarmes();
 
     BloqueioDisplay bloqueio;
     if (!bloqueio.foiAdquirido() || !disponivel) {
@@ -947,7 +998,6 @@ void sincronizarRelogioTftComAlarmes() {
     }
 
     proximoAlarmeRelogio = proximo;
-    statusAlarmesRelogio = status;
     momentoUltimaConsultaRelogioMs = 0;
     solicitarApresentacao();
 }

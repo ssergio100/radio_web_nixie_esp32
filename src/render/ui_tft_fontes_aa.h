@@ -22,9 +22,17 @@ struct FonteAa {
 };
 
 extern const FonteAa FONTE_AA_PEQUENA;
+extern const FonteAa FONTE_AA_PEQUENA_MEDIUM;
 extern const FonteAa FONTE_AA_NORMAL;
 extern const FonteAa FONTE_AA_DESTAQUE;
 extern const FonteAa FONTE_AA_FREQUENCIA;
+extern const FonteAa FONTE_AA_RELOGIO_13;
+extern const FonteAa FONTE_AA_RELOGIO_13_MEDIUM;
+extern const FonteAa FONTE_AA_RELOGIO_14;
+extern const FonteAa FONTE_AA_RELOGIO_14_MEDIUM;
+extern const FonteAa FONTE_AA_RELOGIO_15;
+extern const FonteAa FONTE_AA_RELOGIO_15_MEDIUM;
+extern const FonteAa FONTE_AA_SEGUNDOS_RELOGIO;
 extern const FonteAa FONTE_AA_RELOGIO;
 extern const FonteAa FONTE_AA_VALOR;
 

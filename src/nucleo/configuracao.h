@@ -267,6 +267,8 @@ inline bool dadosRadioValidos(
 // =====================================================
 
 // Wi-Fi
+constexpr bool WIFI_LIGADO_AO_INICIAR = true;
+
 // O rádio nunca se associa aos pontos de acesso abaixo. A regra considera
 // somente o BSSID: redes e pontos de acesso diferentes continuam permitidos.
 constexpr const char* BSSIDS_WIFI_BLOQUEADOS[] = {
@@ -344,6 +346,23 @@ constexpr const char* SERVIDOR_NTP_SECUNDARIO = "time.nist.gov";
 // do sistema com maior frequência enquanto houver rede.
 constexpr uint32_t INTERVALO_SINCRONIZACAO_NTP_MS = 3600000;
 constexpr uint32_t DESVIO_MINIMO_AJUSTE_RTC_SEGUNDOS = 2;
+
+// Previsão meteorológica exibida no Relógio.
+constexpr float PREVISAO_CLIMA_LATITUDE = -23.5428F;
+constexpr float PREVISAO_CLIMA_LONGITUDE = -46.4717F;
+constexpr const char* PREVISAO_CLIMA_HOST = "api.open-meteo.com";
+constexpr const char* PREVISAO_CLIMA_TIMEZONE = "America/Sao_Paulo";
+constexpr const char* PREVISAO_CLIMA_TIMEZONE_URL = "America%2FSao_Paulo";
+constexpr uint32_t PREVISAO_CLIMA_INTERVALO_MS = 30U * 60U * 1000U;
+constexpr uint32_t PREVISAO_CLIMA_RETRY_MS = 5U * 60U * 1000U;
+constexpr uint32_t PREVISAO_CLIMA_TIMEOUT_MS = 20000;
+constexpr size_t PREVISAO_CLIMA_MAXIMO_CORPO_BYTES = 16U * 1024U;
+constexpr size_t PREVISAO_CLIMA_MAXIMO_AMOSTRAS = 50;
+constexpr uint32_t PREVISAO_CLIMA_VALIDADE_MAXIMA_SEGUNDOS =
+    24U * 60U * 60U;
+constexpr uint32_t PREVISAO_CLIMA_ATRASO_ATUAL_MAXIMO_SEGUNDOS = 60U * 60U;
+constexpr uint32_t PREVISAO_CLIMA_ADIANTAMENTO_ATUAL_MAXIMO_SEGUNDOS =
+    15U * 60U;
 
 // =====================================================
 // Ajustes internos

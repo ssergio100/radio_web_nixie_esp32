@@ -25,6 +25,7 @@
 #include "src/perifericos/sensor_clima.h"
 #include "src/rede/rede.h"
 #include "src/rede/diagnostico.h"
+#include "src/rede/previsao_clima.h"
 #include "src/audio/amplificador_tpa2016d2.h"
 #include "src/audio/dfplayer.h"
 #include "src/audio/chime.h"
@@ -336,7 +337,8 @@ void setup() {
     );
     iniciarNixies();
 
-    const bool wifiPossuiCredenciais = prepararWifiEmStandby();
+    prepararWifiEmStandby();
+    iniciarPrevisaoClima();
 
     const bool armazenamentoPronto =
         iniciarArmazenamentoEServidorWeb(false);
@@ -368,7 +370,7 @@ void setup() {
 
     finalizarSplashDisplay();
     entrarEstadoRelogio();
-    if (!wifiPossuiCredenciais) {
+    if (WIFI_LIGADO_AO_INICIAR && !iniciarReconexaoWifiSalvo()) {
         conectarWifi();
     }
 }
@@ -383,7 +385,7 @@ void loop() {
         lerControles();
 
     if (processarPortalConfiguracaoWifi() && !ativacaoRadioPendente) {
-        entrarEstadoRelogio();
+        mostrarTelaRelogio();
     }
 
     const bool houveAtividadeInterface =
@@ -4447,8 +4449,6 @@ void colocarFontesSistemaEmStandby() {
         );
     }
 
-    desativarServidorWeb();
-    desligarWifi();
     apagarIndicadorLed();
 }
 
@@ -4461,8 +4461,7 @@ void entrarEstadoRelogio() {
     modoInterface = ModoInterface::PRINCIPAL;
     trocaRadioPendente = false;
 
-    // A troca visual acontece antes do desligamento dos serviços para que o
-    // clique tenha resposta imediata no TFT.
+    // Atualiza o TFT antes de suspender o áudio para responder logo ao clique.
     mostrarTelaRelogio();
     colocarFontesSistemaEmStandby();
     mostrarTelaRelogio();

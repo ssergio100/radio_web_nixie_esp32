@@ -11,13 +11,74 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 
+CARACTERES_RELOGIO = list(range(32, 127)) + [
+    176,  # grau
+    192,
+    193,
+    194,
+    195,
+    196,
+    199,
+    200,
+    201,
+    202,
+    203,
+    204,
+    205,
+    206,
+    207,
+    210,
+    211,
+    212,
+    213,
+    214,
+    217,
+    218,
+    219,
+    220,
+    224,
+    225,
+    226,
+    227,
+    228,
+    231,
+    232,
+    233,
+    234,
+    235,
+    236,
+    237,
+    238,
+    239,
+    242,
+    243,
+    244,
+    245,
+    246,
+    249,
+    250,
+    251,
+    252,
+]
+
 SIZES = {
     "pequena": (12, range(32, 256)),
     "normal": (16, range(32, 256)),
     "destaque": (24, range(32, 256)),
     "frequencia": (56, [32, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]),
+    "relogio_13": (13, CARACTERES_RELOGIO),
+    "relogio_14": (14, CARACTERES_RELOGIO),
+    "relogio_15": (15, CARACTERES_RELOGIO),
+    "segundos_relogio": (21, [45, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]),
     "relogio": (96, [32, 45, 46, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]),
     "valor": (40, range(32, 256)),
+}
+
+SIZES_MEDIUM = {
+    "pequena_medium": (12, range(32, 256)),
+    "relogio_13_medium": (13, CARACTERES_RELOGIO),
+    "relogio_14_medium": (14, CARACTERES_RELOGIO),
+    "relogio_15_medium": (15, CARACTERES_RELOGIO),
 }
 
 # O ':' da fonte Noto Sans fica alinhado à região baixa do texto. Na fonte
@@ -61,18 +122,25 @@ def emit_array(output, ctype, name, values, per_line=16):
 
 
 def main():
-    if len(sys.argv) not in (2, 3):
-        raise SystemExit("uso: generate_aa_fonts.py fonte.ttf [arquivo_saida.cpp]")
+    if len(sys.argv) not in (2, 3, 4):
+        raise SystemExit(
+            "uso: generate_aa_fonts.py fonte.ttf [arquivo_saida.cpp] [--medium]"
+        )
 
     font_path = Path(sys.argv[1])
-    output_path = Path(sys.argv[2]) if len(sys.argv) == 3 else Path("src/render/ui_tft_fontes_aa.cpp")
+    output_path = Path(sys.argv[2]) if len(sys.argv) >= 3 else Path("src/render/ui_tft_fontes_aa.cpp")
+    sizes = SIZES
+    if len(sys.argv) == 4:
+        if sys.argv[3] != "--medium":
+            raise SystemExit("opcao invalida; use --medium")
+        sizes = SIZES_MEDIUM
     output = [
         '// Gerado por tools/ui_assets/generate_aa_fonts.py; nao editar.',
-        '#include "ui_tft_fontes_aa.h"',
+        '#include "src/render/ui_tft_fontes_aa.h"',
         '',
     ]
 
-    for name, (size, codepoints) in SIZES.items():
+    for name, (size, codepoints) in sizes.items():
         font = ImageFont.truetype(str(font_path), size)
         ascent, descent = font.getmetrics()
         bitmap = []

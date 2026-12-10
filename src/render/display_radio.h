@@ -5,6 +5,7 @@
 
 #include "src/nucleo/configuracao.h"
 #include "src/nucleo/configuracoes_usuario.h"
+#include "src/rede/previsao_clima.h"
 
 // ===== Tema e paleta do TFT =====
 
@@ -227,13 +228,11 @@ struct EstadoUiTftPoc {
     uint8_t hora = 0;
     uint8_t minuto = 0;
     uint8_t segundo = 0;
+    char dataRelogio[40] = {};
+    ColunaPrevisaoClima colunasClima[QUANTIDADE_COLUNAS_PREVISAO_CLIMA];
     bool proximoAlarmeDisponivel = false;
     char proximoAlarmeHorario[6] = {};
-    char proximoAlarmeRecorrencia[16] = {};
     char proximoAlarmeFonte[16] = {};
-    bool rtcRespondendo = false;
-    bool sincronizacaoNtpValida = false;
-    uint8_t quantidadeAlarmes = 0;
     bool chimeAtivo = false;
     bool climaValido = false;
     int16_t temperaturaDecimosC = 0;
