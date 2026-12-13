@@ -1024,6 +1024,41 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
         abrirPaginaAlarmes
     );
 
+    servidor.on("/aparencia", HTTP_GET, []() {
+        servidor.sendHeader("Cache-Control", "no-store");
+        if (!enviarPaginaHtmlDaFfat("/editor_tema_nv3007.html")) {
+            servidor.send(404, "text/plain", "Editor de aparência não encontrado");
+        }
+    });
+
+    servidor.on("/api/aparencia", HTTP_GET, []() {
+        responderAparenciaRelogio(servidor);
+    });
+
+    servidor.on("/api/aparencia", HTTP_PUT, []() {
+        atualizarAparenciaRelogioPelaApi(servidor);
+    });
+
+    servidor.on("/api/clima/coordenadas", HTTP_GET, []() {
+        responderCoordenadasPrevisaoClima(servidor);
+    });
+
+    servidor.on("/api/clima/coordenadas", HTTP_PUT, []() {
+        atualizarCoordenadasPrevisaoClimaPelaApi(servidor);
+    });
+
+    servidor.on("/api/clima/google", HTTP_GET, []() {
+        responderConfiguracaoProvedorClima(servidor);
+    });
+
+    servidor.on("/api/clima/google", HTTP_PUT, []() {
+        atualizarConfiguracaoProvedorClimaPelaApi(servidor);
+    });
+
+    servidor.on("/api/clima/previsao", HTTP_GET, []() {
+        responderPrevisaoRelogio(servidor);
+    });
+
     // Assets compartilhados pelas páginas HTML. Ficam na FFat junto com elas
     // para que possam ser atualizados pelo próprio formulário de upload.
     servidor.on(

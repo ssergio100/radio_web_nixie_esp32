@@ -21,25 +21,111 @@ constexpr uint16_t corRgb565(uint8_t r, uint8_t g, uint8_t b) {
     );
 }
 
-// Cores fixas temporarias da interface Relogio. Ajuste estas constantes
-// para alterar somente essa tela, sem passar pela paleta dinamica do tema.
-constexpr uint16_t COR_RELOGIO_FUNDO =
-    corRgb565(0x14, 0x11, 0x0D);
-constexpr uint16_t COR_RELOGIO_HORAS_MINUTOS =
-    corRgb565(0xFF, 0x58, 0x00);
-constexpr uint16_t COR_RELOGIO_DATA_TEMPERATURAS =
-    corRgb565(0xB8, 0x92, 0x51);
-constexpr uint16_t COR_RELOGIO_INFORMACOES_SECUNDARIAS =
-    corRgb565(0xB8, 0x94, 0x58);
-constexpr uint16_t COR_RELOGIO_DIVISORES =
-    corRgb565(0x51, 0x40, 0x27);
-constexpr uint16_t COR_RELOGIO_ALARME_CHIME =
-    corRgb565(0xFF, 0xA0, 0x00);
+constexpr uint16_t corRgb565(uint32_t rgb) {
+    return corRgb565(
+        static_cast<uint8_t>(rgb >> 16),
+        static_cast<uint8_t>(rgb >> 8),
+        static_cast<uint8_t>(rgb)
+    );
+}
 
-// Tintas fixas dos icones meteorologicos do Relogio.
-constexpr uint16_t WEATHER_INK_AMBER = 0xED80;
-constexpr uint16_t WEATHER_INK_TEXT = 0xDE76;
-constexpr uint16_t WEATHER_INK_ACCENT = 0xF3A6;
+enum CorAparenciaRelogio : size_t {
+    FUNDO_RELOGIO,
+    HORAS_RELOGIO,
+    DATA_TEMPERATURAS_RELOGIO,
+    INFORMACOES_SECUNDARIAS_RELOGIO,
+    DIVISORES_RELOGIO,
+    ALARME_CHIME_RELOGIO,
+    TINTA_CLIMA_TEXTO,
+    TINTA_CLIMA_AMBAR,
+    TINTA_CLIMA_DESTAQUE,
+    SEGUNDOS_RELOGIO,
+    MINUTOS_RELOGIO,
+    QUANTIDADE_CORES_APARENCIA
+};
+
+struct CampoAparenciaRelogio {
+    const char* nome;
+    uint32_t rgbPadrao;
+};
+
+// A ordem dos campos é compartilhada pelo JSON, pelo armazenamento e pelo TFT.
+constexpr CampoAparenciaRelogio CAMPOS_APARENCIA_RELOGIO[] = {
+    {"COR_RELOGIO_FUNDO", 0x14110D},
+    {"COR_RELOGIO_HORAS", 0xFF5800},
+    {"COR_RELOGIO_DATA_TEMPERATURAS", 0xB89251},
+    {"COR_RELOGIO_INFORMACOES_SECUNDARIAS", 0xB89458},
+    {"COR_RELOGIO_DIVISORES", 0x514027},
+    {"COR_RELOGIO_ALARME_CHIME", 0xFFA000},
+    {"WEATHER_INK_TEXT", 0xD9CFB7},
+    {"WEATHER_INK_AMBER", 0xE8B104},
+    {"WEATHER_INK_ACCENT", 0xF37736},
+    {"COR_RELOGIO_SEGUNDOS", 0xB89458},
+    {"COR_RELOGIO_MINUTOS", 0xFF5800}
+};
+static_assert(
+    sizeof(CAMPOS_APARENCIA_RELOGIO) / sizeof(CAMPOS_APARENCIA_RELOGIO[0]) ==
+        QUANTIDADE_CORES_APARENCIA,
+    "A paleta deve definir todas as cores do Relogio."
+);
+
+constexpr uint16_t PESO_FONTE_RELOGIO_PADRAO = 500;
+
+constexpr bool pesoFonteRelogioValido(int peso) {
+    return peso == 400 || peso == 500 || peso == 600 || peso == 700;
+}
+
+struct PesosFontesRelogio {
+    uint16_t textosPequenos = PESO_FONTE_RELOGIO_PADRAO;
+    uint16_t horasMinutos = PESO_FONTE_RELOGIO_PADRAO;
+};
+
+enum class FamiliaHorarioRelogio : uint32_t {
+    NOTO_SANS,
+    ORBITRON
+};
+
+constexpr uint32_t TAMANHOS_HORARIO_NOTO_SANS[] = {44, 50, 56};
+constexpr uint32_t TAMANHOS_HORARIO_ORBITRON[] = {32, 36, 38, 40, 53};
+
+constexpr uint32_t tamanhoHorarioPadrao(FamiliaHorarioRelogio familia) {
+    return familia == FamiliaHorarioRelogio::ORBITRON ? 40 : 56;
+}
+
+bool tamanhoHorarioValido(FamiliaHorarioRelogio familia, uint32_t tamanho);
+
+struct AparenciaRelogio {
+    uint32_t cores[QUANTIDADE_CORES_APARENCIA];
+    PesosFontesRelogio fontes;
+    FamiliaHorarioRelogio familiaHorario = FamiliaHorarioRelogio::NOTO_SANS;
+    uint32_t tamanhoHorario = 56;
+};
+
+AparenciaRelogio carregarAparenciaRelogio();
+bool salvarAparenciaRelogio(const AparenciaRelogio& aparencia);
+
+struct CoordenadasPrevisaoClima {
+    double latitude = PREVISAO_CLIMA_LATITUDE;
+    double longitude = PREVISAO_CLIMA_LONGITUDE;
+};
+
+bool coordenadasPrevisaoClimaValidas(const CoordenadasPrevisaoClima& coordenadas);
+CoordenadasPrevisaoClima carregarCoordenadasPrevisaoClima();
+bool salvarCoordenadasPrevisaoClima(const CoordenadasPrevisaoClima& coordenadas);
+
+constexpr size_t TAMANHO_MAXIMO_CHAVE_API_GOOGLE = 128;
+bool chaveApiGoogleValida(const char* chave, size_t tamanho);
+String carregarChaveApiGoogle();
+bool salvarChaveApiGoogle(const char* chave, size_t tamanho);
+
+struct PreferenciasProvedorClima {
+    bool preferirGoogle = true;
+    bool mostrarProvedor = true;
+    bool climaAgora = false;
+};
+
+PreferenciasProvedorClima carregarPreferenciasProvedorClima();
+bool salvarPreferenciasProvedorClima(const PreferenciasProvedorClima& preferencias);
 
 constexpr uint16_t OPCOES_INTERVALO_PROTECAO_NIXIE_MIN[] = {
     0, 5, 10, 15, 30, 60

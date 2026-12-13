@@ -8,6 +8,15 @@
 
 constexpr size_t QUANTIDADE_COLUNAS_PREVISAO_CLIMA = 3;
 
+struct CoordenadasPrevisaoClima;
+struct PreferenciasProvedorClima;
+
+enum class FontePrevisaoClima : uint8_t {
+    NENHUMA,
+    OPEN_METEO,
+    GOOGLE
+};
+
 struct ColunaPrevisaoClima {
     char rotulo[16] = {};
     bool rotuloDisponivel = false;
@@ -17,16 +26,35 @@ struct ColunaPrevisaoClima {
     bool obsoleta = false;
     int16_t temperaturaMinimaC = 0;
     int16_t temperaturaMaximaC = 0;
+    int8_t umidadePercentual = -1;
+    int8_t precipitacaoPercentual = -1;
+    int16_t ventoKmh = -1;
+    FontePrevisaoClima fonte = FontePrevisaoClima::NENHUMA;
     TipoIconeClima icone = TipoIconeClima::DESCONHECIDO;
+    int16_t codigoWmo = -1;
+    const char* tipoGoogle = nullptr;
+    int8_t diaAmostra = -1;
+    time_t instanteAmostra = 0;
+};
+
+struct OrigemPrevisaoClima {
+    FontePrevisaoClima fonte = FontePrevisaoClima::NENHUMA;
+    time_t instanteConsulta = 0;
+    int32_t deslocamentoLocal = 0;
+    bool climaAgora = false;
 };
 
 // Inicia uma única tarefa de aquisição. Ela nunca liga o Wi-Fi e só consulta
 // quando o relógio local e a conexão já estão válidos.
 void iniciarPrevisaoClima();
+void configurarCoordenadasPrevisaoClima(const CoordenadasPrevisaoClima& coordenadas);
+void configurarChaveApiGooglePrevisao(const char* chave);
+void configurarPreferenciasProvedorClima(const PreferenciasProvedorClima& preferencias);
 
 bool obterPrevisaoClimaRelogio(
-    const struct tm& agora,
-    ColunaPrevisaoClima* colunas
+    const struct tm* agora,
+    ColunaPrevisaoClima* colunas,
+    OrigemPrevisaoClima* origem = nullptr
 );
 
 #endif

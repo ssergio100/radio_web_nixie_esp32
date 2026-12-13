@@ -8,9 +8,13 @@
 #include "src/nucleo/alarmes.h"
 #include "src/audio/chime.h"
 #include "src/nucleo/configuracao.h"
+#include "src/nucleo/configuracoes_usuario.h"
 #include "src/audio/dfplayer.h"
 #include "src/nucleo/persistencia.h"
 #include "src/nucleo/radios.h"
+#include "src/rede/previsao_clima.h"
+#include "src/nucleo/relogio.h"
+#include "src/render/display_radio.h"
 
 namespace {
 
@@ -49,6 +53,30 @@ bool lerCorpoJson(
         return false;
     }
 
+    return true;
+}
+
+bool lerCorHexadecimal(JsonVariantConst valor, uint32_t& rgb) {
+    const JsonString cor = valor.as<JsonString>();
+    if (cor.size() != 7 || cor.c_str()[0] != '#') {
+        return false;
+    }
+
+    rgb = 0;
+    for (size_t indice = 1; indice < cor.size(); ++indice) {
+        const char caractere = cor.c_str()[indice];
+        uint8_t digito;
+        if (caractere >= '0' && caractere <= '9') {
+            digito = caractere - '0';
+        } else if (caractere >= 'a' && caractere <= 'f') {
+            digito = caractere - 'a' + 10;
+        } else if (caractere >= 'A' && caractere <= 'F') {
+            digito = caractere - 'A' + 10;
+        } else {
+            return false;
+        }
+        rgb = (rgb << 4) | digito;
+    }
     return true;
 }
 
@@ -201,6 +229,311 @@ bool salvarERecarregar(
     return true;
 }
 
+}
+
+void responderAparenciaRelogio(WebServer& servidor) {
+    const AparenciaRelogio aparencia = carregarAparenciaRelogio();
+    JsonDocument documento;
+    documento["schemaVersion"] = 1;
+    JsonObject cores = documento["colors"].to<JsonObject>();
+    for (size_t indice = 0; indice < QUANTIDADE_CORES_APARENCIA; ++indice) {
+        char cor[8];
+        snprintf(cor, sizeof(cor), "#%06lX",
+            static_cast<unsigned long>(aparencia.cores[indice]));
+        cores[CAMPOS_APARENCIA_RELOGIO[indice].nome] = String(cor);
+    }
+    JsonObject fontes = documento["fonts"].to<JsonObject>();
+    fontes["smallWeight"] = aparencia.fontes.textosPequenos;
+    fontes["clockWeight"] = aparencia.fontes.horasMinutos;
+    fontes["clockFamily"] = aparencia.familiaHorario == FamiliaHorarioRelogio::ORBITRON
+        ? "orbitron" : "notoSans";
+    fontes["clockSize"] = aparencia.tamanhoHorario;
+
+    String resposta;
+    serializeJson(documento, resposta);
+    servidor.sendHeader("Cache-Control", "no-store");
+    servidor.send(200, "application/json", resposta);
+}
+
+void atualizarAparenciaRelogioPelaApi(WebServer& servidor) {
+    constexpr size_t TAMANHO_MAXIMO_JSON_APARENCIA = 1536;
+    if (servidor.arg("plain").length() > TAMANHO_MAXIMO_JSON_APARENCIA) {
+        responderErro(servidor, 413, "JSON de aparência muito grande");
+        return;
+    }
+
+    JsonDocument documento;
+    if (!lerCorpoJson(servidor, documento)) {
+        return;
+    }
+
+    const JsonObjectConst tema = documento.as<JsonObjectConst>();
+    const JsonVariantConst versao = tema["schemaVersion"];
+    const JsonObjectConst cores = tema["colors"].as<JsonObjectConst>();
+    const bool possuiFontes = tema.containsKey("fonts");
+    const bool possuiCorSegundos =
+        cores.containsKey(CAMPOS_APARENCIA_RELOGIO[SEGUNDOS_RELOGIO].nome);
+    constexpr char COR_HORAS_MINUTOS_LEGADA[] = "COR_RELOGIO_HORAS_MINUTOS";
+    const bool corHorarioLegada = cores.containsKey(COR_HORAS_MINUTOS_LEGADA);
+    if (tema.size() != (possuiFontes ? 3U : 2U) ||
+        !versao.is<int>() || versao.as<int>() != 1 ||
+        cores.size() != QUANTIDADE_CORES_APARENCIA - !possuiCorSegundos - corHorarioLegada ||
+        (corHorarioLegada &&
+         (cores.containsKey(CAMPOS_APARENCIA_RELOGIO[HORAS_RELOGIO].nome) ||
+          cores.containsKey(CAMPOS_APARENCIA_RELOGIO[MINUTOS_RELOGIO].nome)))) {
+        responderErro(servidor, 400, "Formato ou versão de tema inválido");
+        return;
+    }
+
+    AparenciaRelogio aparencia{};
+    if (possuiFontes) {
+        const JsonObjectConst fontes = tema["fonts"].as<JsonObjectConst>();
+        const bool possuiPesoPequena = fontes.containsKey("smallWeight");
+        const bool possuiPesoHorario = fontes.containsKey("clockWeight");
+        const bool possuiFamilia = fontes.containsKey("clockFamily");
+        const bool possuiTamanho = fontes.containsKey("clockSize");
+        const char* familia = possuiFamilia
+            ? fontes["clockFamily"].as<const char*>() : "notoSans";
+        const int pesoPequena = possuiPesoPequena
+            ? fontes["smallWeight"].as<int>() : PESO_FONTE_RELOGIO_PADRAO;
+        const int pesoHorario = possuiPesoHorario
+            ? fontes["clockWeight"].as<int>() : PESO_FONTE_RELOGIO_PADRAO;
+        if (fontes.isNull() ||
+            fontes.size() != static_cast<size_t>(possuiPesoPequena + possuiPesoHorario +
+                possuiFamilia + possuiTamanho) ||
+            (possuiPesoPequena && !fontes["smallWeight"].is<int>()) ||
+            (possuiPesoHorario && !fontes["clockWeight"].is<int>()) ||
+            !pesoFonteRelogioValido(pesoPequena) ||
+            !pesoFonteRelogioValido(pesoHorario)) {
+            responderErro(servidor, 400, "Pesos das fontes inválidos");
+            return;
+        }
+        aparencia.fontes.textosPequenos = static_cast<uint16_t>(pesoPequena);
+        aparencia.fontes.horasMinutos = static_cast<uint16_t>(pesoHorario);
+        if (familia != nullptr && strcmp(familia, "orbitron") == 0) {
+            aparencia.familiaHorario = FamiliaHorarioRelogio::ORBITRON;
+        } else if (familia == nullptr || strcmp(familia, "notoSans") != 0) {
+            responderErro(servidor, 400, "Família tipográfica do horário inválida");
+            return;
+        }
+        const JsonVariantConst tamanho = fontes["clockSize"];
+        if (possuiTamanho && (!tamanho.is<uint32_t>() ||
+            !tamanhoHorarioValido(aparencia.familiaHorario, tamanho.as<uint32_t>()))) {
+            responderErro(servidor, 400, "Tamanho inválido para a fonte do horário");
+            return;
+        }
+        aparencia.tamanhoHorario = possuiTamanho
+            ? tamanho.as<uint32_t>() : tamanhoHorarioPadrao(aparencia.familiaHorario);
+    }
+    for (size_t indice = 0; indice < QUANTIDADE_CORES_APARENCIA; ++indice) {
+        if (indice == SEGUNDOS_RELOGIO && !possuiCorSegundos) {
+            aparencia.cores[indice] = aparencia.cores[INFORMACOES_SECUNDARIAS_RELOGIO];
+            continue;
+        }
+        if (indice == MINUTOS_RELOGIO && corHorarioLegada) {
+            aparencia.cores[indice] = aparencia.cores[HORAS_RELOGIO];
+            continue;
+        }
+        const char* nome = indice == HORAS_RELOGIO && corHorarioLegada
+            ? COR_HORAS_MINUTOS_LEGADA : CAMPOS_APARENCIA_RELOGIO[indice].nome;
+        if (!lerCorHexadecimal(cores[nome], aparencia.cores[indice])) {
+            responderErro(servidor, 400, "Informe as cores do tema no formato #RRGGBB");
+            return;
+        }
+    }
+
+    if (!salvarAparenciaRelogio(aparencia)) {
+        responderErro(servidor, 500, "Falha ao salvar a aparência");
+        return;
+    }
+
+    configurarAparenciaRelogioTft(aparencia);
+    // O editor original exige applyOnRestart=true. A paleta é persistente
+    // e também já foi encaminhada ao TFT para aplicação imediata.
+    servidor.send(
+        200,
+        "application/json",
+        "{\"saved\":true,\"applyOnRestart\":true,\"appliedImmediately\":true}"
+    );
+}
+
+void responderCoordenadasPrevisaoClima(WebServer& servidor) {
+    const CoordenadasPrevisaoClima coordenadas = carregarCoordenadasPrevisaoClima();
+    JsonDocument documento;
+    documento["latitude"] = coordenadas.latitude;
+    documento["longitude"] = coordenadas.longitude;
+
+    String resposta;
+    serializeJson(documento, resposta);
+    servidor.sendHeader("Cache-Control", "no-store");
+    servidor.send(200, "application/json", resposta);
+}
+
+void atualizarCoordenadasPrevisaoClimaPelaApi(WebServer& servidor) {
+    constexpr size_t TAMANHO_MAXIMO_JSON_COORDENADAS = 512;
+    if (servidor.arg("plain").length() > TAMANHO_MAXIMO_JSON_COORDENADAS) {
+        responderErro(servidor, 413, "JSON de coordenadas muito grande");
+        return;
+    }
+
+    JsonDocument documento;
+    if (!lerCorpoJson(servidor, documento)) {
+        return;
+    }
+
+    const JsonObjectConst dados = documento.as<JsonObjectConst>();
+    if (dados.size() != 2 ||
+        !dados["latitude"].is<double>() || !dados["longitude"].is<double>()) {
+        responderErro(servidor, 400, "Informe latitude e longitude numéricas");
+        return;
+    }
+
+    const CoordenadasPrevisaoClima coordenadas{
+        dados["latitude"].as<double>(), dados["longitude"].as<double>()
+    };
+    if (!coordenadasPrevisaoClimaValidas(coordenadas)) {
+        responderErro(servidor, 400, "Latitude ou longitude fora do intervalo válido");
+        return;
+    }
+    if (!salvarCoordenadasPrevisaoClima(coordenadas)) {
+        responderErro(servidor, 500, "Falha ao salvar as coordenadas");
+        return;
+    }
+
+    configurarCoordenadasPrevisaoClima(coordenadas);
+    servidor.send(200, "application/json", "{\"saved\":true}");
+}
+
+void responderConfiguracaoProvedorClima(WebServer& servidor) {
+    const auto preferencias = carregarPreferenciasProvedorClima();
+    JsonDocument documento;
+    documento["googleConfigurado"] = !carregarChaveApiGoogle().isEmpty();
+    documento["provedor"] = preferencias.preferirGoogle ? "google" : "openMeteo";
+    documento["mostrarProvedor"] = preferencias.mostrarProvedor;
+    documento["modoExibicao"] = preferencias.climaAgora ? "agora" : "periodos";
+
+    String resposta;
+    serializeJson(documento, resposta);
+    servidor.sendHeader("Cache-Control", "no-store");
+    servidor.send(200, "application/json", resposta);
+}
+
+void atualizarConfiguracaoProvedorClimaPelaApi(WebServer& servidor) {
+    constexpr size_t TAMANHO_MAXIMO_JSON_PROVEDOR = 256;
+    if (servidor.arg("plain").length() > TAMANHO_MAXIMO_JSON_PROVEDOR) {
+        responderErro(servidor, 413, "Configuração do provedor muito grande");
+        return;
+    }
+    JsonDocument documento;
+    if (!lerCorpoJson(servidor, documento)) {
+        return;
+    }
+    const JsonObjectConst dados = documento.as<JsonObjectConst>();
+    if (dados.size() == 1 && dados.containsKey("chave")) {
+        const JsonString chave = dados["chave"].as<JsonString>();
+        if (!chaveApiGoogleValida(chave.c_str(), chave.size())) {
+            responderErro(servidor, 400, "Formato da chave do Google inválido");
+            return;
+        }
+        if (!salvarChaveApiGoogle(chave.c_str(), chave.size())) {
+            responderErro(servidor, 500, "Falha ao gravar a configuração do Google");
+            return;
+        }
+        configurarChaveApiGooglePrevisao(chave.c_str());
+        responderConfiguracaoProvedorClima(servidor);
+        return;
+    }
+
+    const JsonString provedor = dados["provedor"].as<JsonString>();
+    const bool google = provedor == "google";
+    const bool openMeteo = provedor == "openMeteo";
+    const bool incluiModo = dados.containsKey("modoExibicao");
+    const JsonString modo = dados["modoExibicao"].as<JsonString>();
+    if (dados.size() != (incluiModo ? 3U : 2U) ||
+        (!google && !openMeteo) || !dados["mostrarProvedor"].is<bool>() ||
+        (incluiModo && !(modo == "agora" || modo == "periodos"))) {
+        responderErro(servidor, 400, "Preferências meteorológicas inválidas");
+        return;
+    }
+    auto preferencias = carregarPreferenciasProvedorClima();
+    preferencias.preferirGoogle = google;
+    preferencias.mostrarProvedor = dados["mostrarProvedor"].as<bool>();
+    if (incluiModo) {
+        preferencias.climaAgora = modo == "agora";
+    }
+    if (!salvarPreferenciasProvedorClima(preferencias)) {
+        responderErro(servidor, 500, "Falha ao gravar as preferências da previsão");
+        return;
+    }
+    configurarPreferenciasProvedorClima(preferencias);
+    responderConfiguracaoProvedorClima(servidor);
+}
+
+void responderPrevisaoRelogio(WebServer& servidor) {
+    struct tm agora = {};
+    ColunaPrevisaoClima colunas[QUANTIDADE_COLUNAS_PREVISAO_CLIMA];
+    OrigemPrevisaoClima origem;
+    const bool horarioDisponivel = obterDataHoraLocal(agora);
+    const bool disponivel = obterPrevisaoClimaRelogio(
+        horarioDisponivel ? &agora : nullptr, colunas, &origem
+    );
+
+    JsonDocument documento;
+    documento["disponivel"] = disponivel;
+    documento["fonte"] = origem.fonte == FontePrevisaoClima::GOOGLE ? "google" :
+        origem.fonte == FontePrevisaoClima::OPEN_METEO ? "openMeteo" : nullptr;
+    documento["consultadoEmUtc"] = origem.instanteConsulta;
+    documento["deslocamentoLocalSegundos"] = origem.deslocamentoLocal;
+    documento["modoExibicao"] = origem.climaAgora ? "agora" : "periodos";
+    JsonArray periodos = documento["periodos"].to<JsonArray>();
+    for (size_t indice = 0; indice < QUANTIDADE_COLUNAS_PREVISAO_CLIMA; ++indice) {
+        const ColunaPrevisaoClima& coluna = colunas[indice];
+        JsonObject periodo = periodos.add<JsonObject>();
+        periodo["periodo"] = coluna.rotuloDisponivel ? coluna.rotulo : "";
+        periodo["icone"] = identificadorIconeClima(coluna.icone);
+        periodo["descricao"] = descricaoIconeClima(coluna.icone);
+        periodo["atenuado"] = !coluna.condicaoDisponivel || coluna.obsoleta;
+        if (indice == 0) {
+            periodo["temperatura_c"] = nullptr;
+            if (coluna.temperaturaMinimaDisponivel) {
+                periodo["temperatura_c"] = coluna.temperaturaMinimaC;
+            }
+            if (coluna.umidadePercentual >= 0) {
+                periodo["umidade_percentual"] = coluna.umidadePercentual;
+            }
+            if (coluna.precipitacaoPercentual >= 0) {
+                periodo["precipitacao_percentual"] = coluna.precipitacaoPercentual;
+            }
+            if (coluna.ventoKmh >= 0) {
+                periodo["vento_kmh"] = coluna.ventoKmh;
+            }
+        } else {
+            periodo["temperatura_min_c"] = nullptr;
+            periodo["temperatura_max_c"] = nullptr;
+            if (coluna.temperaturaMinimaDisponivel) {
+                periodo["temperatura_min_c"] = coluna.temperaturaMinimaC;
+            }
+            if (coluna.temperaturaMaximaDisponivel) {
+                periodo["temperatura_max_c"] = coluna.temperaturaMaximaC;
+            }
+        }
+        if (coluna.instanteAmostra != 0) {
+            JsonObject amostra = periodo["amostra"].to<JsonObject>();
+            amostra["instanteUtc"] = coluna.instanteAmostra;
+            amostra["isDay"] = coluna.diaAmostra;
+            if (coluna.codigoWmo >= 0) {
+                amostra["codigoWmo"] = coluna.codigoWmo;
+            }
+            if (coluna.tipoGoogle != nullptr) {
+                amostra["tipoGoogle"] = coluna.tipoGoogle;
+            }
+        }
+    }
+
+    String resposta;
+    serializeJson(documento, resposta);
+    servidor.sendHeader("Cache-Control", "no-store");
+    servidor.send(200, "application/json", resposta);
 }
 
 void responderListaAlarmes(WebServer& servidor) {

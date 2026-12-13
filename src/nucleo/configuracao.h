@@ -348,11 +348,10 @@ constexpr uint32_t INTERVALO_SINCRONIZACAO_NTP_MS = 3600000;
 constexpr uint32_t DESVIO_MINIMO_AJUSTE_RTC_SEGUNDOS = 2;
 
 // Previsão meteorológica exibida no Relógio.
-constexpr float PREVISAO_CLIMA_LATITUDE = -23.5428F;
-constexpr float PREVISAO_CLIMA_LONGITUDE = -46.4717F;
+constexpr char CHAVE_API_GOOGLE[] = "";
+constexpr double PREVISAO_CLIMA_LATITUDE = -23.5428;
+constexpr double PREVISAO_CLIMA_LONGITUDE = -46.4717;
 constexpr const char* PREVISAO_CLIMA_HOST = "api.open-meteo.com";
-constexpr const char* PREVISAO_CLIMA_TIMEZONE = "America/Sao_Paulo";
-constexpr const char* PREVISAO_CLIMA_TIMEZONE_URL = "America%2FSao_Paulo";
 constexpr uint32_t PREVISAO_CLIMA_INTERVALO_MS = 30U * 60U * 1000U;
 constexpr uint32_t PREVISAO_CLIMA_RETRY_MS = 5U * 60U * 1000U;
 constexpr uint32_t PREVISAO_CLIMA_TIMEOUT_MS = 20000;

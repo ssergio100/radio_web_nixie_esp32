@@ -29,6 +29,7 @@ namespace {
     int16_t wifiTftRssi = 0;
     uint8_t corBaseVerde6Atual = COR_TFT_BASE_VERDE_PADRAO;
     uint8_t corDestaqueVerde6Atual = COR_TFT_DESTAQUE_VERDE_PADRAO;
+    AparenciaRelogio aparenciaRelogioAtual = {};
     uint8_t brilhoTftPercentualAtual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigadoAtual = true;
     bool coresInvertidasAtual = TFT_CORES_INVERTIDAS;
@@ -121,6 +122,7 @@ namespace {
     struct tm ultimaDataHoraRelogio = {};
     bool horarioRelogioDisponivel = false;
     ProximoAlarme proximoAlarmeRelogio;
+    bool climaAgoraRelogio = false;
     ColunaPrevisaoClima colunasClimaRelogio[
         QUANTIDADE_COLUNAS_PREVISAO_CLIMA
     ];
@@ -144,16 +146,15 @@ namespace {
         strlcpy(destino, origem != nullptr ? origem : "", tamanho);
     }
 
-    void formatarDiaSemanaRelogioTft(
-        const struct tm& dataHora,
-        char* destino,
-        size_t tamanho
-    ) {
+    const char* nomeDiaSemanaRelogioTft(int diaSemana, bool abreviado = false) {
         static constexpr const char* DIAS[] = {
             "Domingo", "Segunda", "Terça", "Quarta",
             "Quinta", "Sexta", "Sábado"
         };
-        strlcpy(destino, DIAS[dataHora.tm_wday], tamanho);
+        static constexpr const char* DIAS_ABREVIADOS[] = {
+            "dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sáb."
+        };
+        return abreviado ? DIAS_ABREVIADOS[diaSemana] : DIAS[diaSemana];
     }
 
     void formatarDataRelogioTft(
@@ -176,35 +177,16 @@ namespace {
         size_t tamanho
     ) {
         static constexpr const char* DIAS[] = {
-            "domingo",
-            "segunda-feira",
-            "terça-feira",
-            "quarta-feira",
-            "quinta-feira",
-            "sexta-feira",
-            "sábado"
+            "domingo", "segunda-feira", "terça-feira", "quarta-feira",
+            "quinta-feira", "sexta-feira", "sábado"
         };
         static constexpr const char* MESES[] = {
-            "jan.",
-            "fev.",
-            "mar.",
-            "abr.",
-            "mai.",
-            "jun.",
-            "jul.",
-            "ago.",
-            "set.",
-            "out.",
-            "nov.",
-            "dez."
+            "jan.", "fev.", "mar.", "abr.", "mai.", "jun.",
+            "jul.", "ago.", "set.", "out.", "nov.", "dez."
         };
         snprintf(
-            destino,
-            tamanho,
-            "%s, %d de %s",
-            DIAS[dataHora.tm_wday],
-            dataHora.tm_mday,
-            MESES[dataHora.tm_mon]
+            destino, tamanho, "%s, %d de %s",
+            DIAS[dataHora.tm_wday], dataHora.tm_mday, MESES[dataHora.tm_mon]
         );
     }
 
@@ -214,10 +196,10 @@ namespace {
             estado.hora = ultimaDataHoraRelogio.tm_hour;
             estado.minuto = ultimaDataHoraRelogio.tm_min;
             estado.segundo = ultimaDataHoraRelogio.tm_sec;
-            formatarDiaSemanaRelogioTft(
-                ultimaDataHoraRelogio,
+            copiarTextoTft(
                 estado.titulo,
-                sizeof(estado.titulo)
+                sizeof(estado.titulo),
+                nomeDiaSemanaRelogioTft(ultimaDataHoraRelogio.tm_wday)
             );
             formatarDataRelogioTft(
                 ultimaDataHoraRelogio,
@@ -225,9 +207,7 @@ namespace {
                 sizeof(estado.data)
             );
             formatarDataCabecalhoRelogioTft(
-                ultimaDataHoraRelogio,
-                estado.dataRelogio,
-                sizeof(estado.dataRelogio)
+                ultimaDataHoraRelogio, estado.dataRelogio, sizeof(estado.dataRelogio)
             );
         } else {
             copiarTextoTft(
@@ -235,13 +215,12 @@ namespace {
                 sizeof(estado.titulo),
                 "Horário indisponível"
             );
-            copiarTextoTft(
-                estado.dataRelogio,
-                sizeof(estado.dataRelogio),
-                "Horário indisponível"
-            );
+            copiarTextoTft(estado.dataRelogio, sizeof(estado.dataRelogio), estado.titulo);
         }
         estado.chimeAtivo = chimeAtivoRelogio;
+        estado.climaValido = climaRelogioValido;
+        estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
+        estado.umidadePercentual = umidadeRelogioPercentual;
     }
 
     void preencherEstadoUiTftPoc(EstadoUiTftPoc& estado) {
@@ -254,6 +233,7 @@ namespace {
         estado.volume = volumeBarraInferior;
         estado.corBaseVerde6 = corBaseVerde6Atual;
         estado.corDestaqueVerde6 = corDestaqueVerde6Atual;
+        estado.aparenciaRelogio = aparenciaRelogioAtual;
         estado.brilhoTftPercentual = brilhoTftPercentualAtual;
         estado.tftLigado = tftLigadoAtual;
         estado.coresInvertidas = coresInvertidasAtual;
@@ -287,9 +267,6 @@ namespace {
             case TelaDisplay::RADIO:
                 estado.tela = TelaUiTftPoc::RADIO_WEB;
                 preencherCabecalhoPrincipal(estado);
-                estado.climaValido = climaRelogioValido;
-                estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
-                estado.umidadePercentual = umidadeRelogioPercentual;
                 copiarTextoTft(
                     estado.estacao,
                     sizeof(estado.estacao),
@@ -319,6 +296,7 @@ namespace {
             case TelaDisplay::RELOGIO:
                 estado.tela = TelaUiTftPoc::RELOGIO;
                 preencherCabecalhoPrincipal(estado);
+                estado.climaAgora = climaAgoraRelogio;
                 memcpy(
                     estado.colunasClima,
                     colunasClimaRelogio,
@@ -336,9 +314,10 @@ namespace {
                         proximoAlarmeRelogio.minuto
                     );
                     copiarTextoTft(
-                        estado.proximoAlarmeFonte,
-                        sizeof(estado.proximoAlarmeFonte),
-                        proximoAlarmeRelogio.fonte
+                        estado.proximoAlarmeDia,
+                        sizeof(estado.proximoAlarmeDia),
+                        proximoAlarmeRelogio.hoje ? "Hoje" :
+                            nomeDiaSemanaRelogioTft(proximoAlarmeRelogio.diaSemana, true)
                     );
                 }
                 break;
@@ -542,6 +521,10 @@ namespace {
                     anteriores[indice].temperaturaMaximaDisponivel ||
                 atuais[indice].condicaoDisponivel !=
                     anteriores[indice].condicaoDisponivel ||
+                atuais[indice].umidadePercentual != anteriores[indice].umidadePercentual ||
+                atuais[indice].precipitacaoPercentual != anteriores[indice].precipitacaoPercentual ||
+                atuais[indice].ventoKmh != anteriores[indice].ventoKmh ||
+                atuais[indice].fonte != anteriores[indice].fonte ||
                 atuais[indice].obsoleta != anteriores[indice].obsoleta ||
                 atuais[indice].temperaturaMinimaC !=
                     anteriores[indice].temperaturaMinimaC ||
@@ -591,7 +574,8 @@ namespace {
             proximoAgora.disponivel != proximoAlarmeRelogio.disponivel ||
             proximoAgora.hora != proximoAlarmeRelogio.hora ||
             proximoAgora.minuto != proximoAlarmeRelogio.minuto ||
-            strcmp(proximoAgora.fonte, proximoAlarmeRelogio.fonte) != 0;
+            proximoAgora.hoje != proximoAlarmeRelogio.hoje ||
+            proximoAgora.diaSemana != proximoAlarmeRelogio.diaSemana;
         if (proximoMudou) {
             proximoAlarmeRelogio = proximoAgora;
         }
@@ -605,8 +589,7 @@ namespace {
         chimeAtivoRelogio = chimeAgora.ativo;
 
         bool climaMudou = false;
-        if (telaAtual == TelaDisplay::RADIO) {
-            // O Rádio Web mantém o header meteorológico do sensor local.
+        if (telaAtual == TelaDisplay::RADIO || telaAtual == TelaDisplay::RELOGIO) {
             const LeituraSensorClima leituraClima = obterLeituraSensorClima();
             const bool climaValidoAgora =
                 leituraClima.disponivel && leituraClima.valida;
@@ -632,9 +615,10 @@ namespace {
             ColunaPrevisaoClima colunasAgora[
                 QUANTIDADE_COLUNAS_PREVISAO_CLIMA
             ] = {};
-            if (disponivelAgora) {
-                obterPrevisaoClimaRelogio(dataHora, colunasAgora);
-            }
+            OrigemPrevisaoClima origem;
+            obterPrevisaoClimaRelogio(disponivelAgora ? &dataHora : nullptr, colunasAgora, &origem);
+            previsaoMudou = climaAgoraRelogio != origem.climaAgora;
+            climaAgoraRelogio = origem.climaAgora;
             if (!colunasClimaIguais(colunasAgora, colunasClimaRelogio)) {
                 memcpy(
                     colunasClimaRelogio,
@@ -721,6 +705,7 @@ void iniciarDisplay() {
     }
 
 #if RADIO_UI_TFT_POC
+    aparenciaRelogioAtual = carregarAparenciaRelogio();
     tftPocDisponivel = iniciarUiTftPoc();
     disponivel = tftPocDisponivel;
     splashAtiva = tftPocDisponivel;
@@ -859,6 +844,23 @@ void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados) {
     solicitarApresentacao();
 }
 
+void configurarAparenciaRelogioTft(const AparenciaRelogio& aparencia) {
+#if RADIO_UI_TFT_POC
+    BloqueioDisplay bloqueio;
+    if (!bloqueio.foiAdquirido()) {
+        return;
+    }
+
+    aparenciaRelogioAtual = aparencia;
+    marcarModeloTftAlterado();
+    if (tarefaDisplayHandle != nullptr) {
+        xTaskNotifyGive(tarefaDisplayHandle);
+    }
+#else
+    (void)aparencia;
+#endif
+}
+
 void configurarCoresInterfaceTft(
     uint8_t verdeBase6,
     uint8_t verdeDestaque6
@@ -978,11 +980,9 @@ void mostrarTelaRelogio() {
     momentoUltimaConsultaRelogioMs = 0;
     horarioRelogioDisponivel = false;
     proximoAlarmeRelogio = proximo;
-    memset(
-        colunasClimaRelogio,
-        0,
-        sizeof(colunasClimaRelogio)
-    );
+    for (auto& coluna : colunasClimaRelogio) {
+        coluna = {};
+    }
     chimeAtivoRelogio = chimeAtivo;
     wifiTftLigado = wifiLigadoAgora;
     solicitarApresentacao();

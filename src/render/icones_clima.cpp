@@ -58,6 +58,7 @@ const WeatherIcon& obterIcone(TipoIconeClima tipo) {
             return weatherIcon(WeatherKind::RAIN, usarIconeDePrevisao);
         case TipoIconeClima::CHUVA_FORTE:
             return weatherIcon(WeatherKind::HEAVY_RAIN, usarIconeDePrevisao);
+        case TipoIconeClima::CHUVA_E_NEVE:
         case TipoIconeClima::CONGELANTE:
             return weatherIcon(WeatherKind::FREEZING, usarIconeDePrevisao);
         case TipoIconeClima::NEVE:
@@ -162,12 +163,34 @@ const char* descricaoIconeClima(TipoIconeClima tipo) {
         case TipoIconeClima::CHUVA: return "Chuva";
         case TipoIconeClima::CHUVA_FORTE: return "Chuva forte";
         case TipoIconeClima::CONGELANTE: return "Chuva congelante";
+        case TipoIconeClima::CHUVA_E_NEVE: return "Chuva e neve";
         case TipoIconeClima::NEVE: return "Neve";
         case TipoIconeClima::TEMPESTADE: return "Tempestade";
         case TipoIconeClima::GRANIZO: return "Granizo";
         case TipoIconeClima::DESCONHECIDO: return nullptr;
     }
     return nullptr;
+}
+
+const char* identificadorIconeClima(TipoIconeClima tipo) {
+    switch (tipo) {
+        case TipoIconeClima::SOL: return "FORECAST_SUN";
+        case TipoIconeClima::NOITE_LIMPA: return "FORECAST_NIGHT_CLEAR";
+        case TipoIconeClima::PARCIAL: return "FORECAST_PARTLY";
+        case TipoIconeClima::NOITE_NUBLADA: return "FORECAST_NIGHT_CLOUD";
+        case TipoIconeClima::NUBLADO: return "FORECAST_CLOUD";
+        case TipoIconeClima::NEVOA: return "FORECAST_FOG";
+        case TipoIconeClima::GAROA: return "FORECAST_DRIZZLE";
+        case TipoIconeClima::CHUVA: return "FORECAST_RAIN";
+        case TipoIconeClima::CHUVA_FORTE: return "FORECAST_HEAVY_RAIN";
+        case TipoIconeClima::CHUVA_E_NEVE:
+        case TipoIconeClima::CONGELANTE: return "FORECAST_FREEZING";
+        case TipoIconeClima::NEVE: return "FORECAST_SNOW";
+        case TipoIconeClima::TEMPESTADE: return "FORECAST_STORM";
+        case TipoIconeClima::GRANIZO: return "FORECAST_HAIL";
+        case TipoIconeClima::DESCONHECIDO: return "FORECAST_UNKNOWN";
+    }
+    return "FORECAST_UNKNOWN";
 }
 
 void desenharIconeClima(

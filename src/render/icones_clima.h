@@ -19,7 +19,8 @@ enum class TipoIconeClima : uint8_t {
     NEVE,
     TEMPESTADE,
     GRANIZO,
-    DESCONHECIDO
+    DESCONHECIDO,
+    CHUVA_E_NEVE
 };
 
 struct ClassificacaoIconeClima {
@@ -35,6 +36,7 @@ ClassificacaoIconeClima classificarIconeClima(
 bool codigoClimaInstantaneo(int codigoWmo);
 
 const char* descricaoIconeClima(TipoIconeClima tipo);
+const char* identificadorIconeClima(TipoIconeClima tipo);
 
 // Compõe diretamente em RGB565 as três tintas definidas pelo material aprovado.
 void desenharIconeClima(

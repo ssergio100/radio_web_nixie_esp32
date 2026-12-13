@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "docs/wifi_icons_18x18.h"
+#include "src/nucleo/configuracoes_usuario.h"
 #include "src/render/icones_bitmap.h"
 #include "src/render/icones_clima.h"
 #include "src/render/minecraft_428x142.h"
@@ -13,6 +14,54 @@
 #include "docs/nova_interface/conectando/tela_conectando_428x142.h"
 
 namespace {
+
+uint16_t coresRelogio[QUANTIDADE_CORES_APARENCIA];
+
+struct FontesPequenasRelogio {
+    const FonteAa& pequena;
+    const FonteAa& texto13;
+    const FonteAa& texto14;
+    const FonteAa& texto15;
+};
+
+const FontesPequenasRelogio FONTES_PEQUENAS_RELOGIO[] = {
+    {FONTE_AA_PEQUENA, FONTE_AA_RELOGIO_13, FONTE_AA_RELOGIO_14,
+     FONTE_AA_RELOGIO_15},
+    {FONTE_AA_PEQUENA_MEDIUM, FONTE_AA_RELOGIO_13_MEDIUM, FONTE_AA_RELOGIO_14_MEDIUM,
+     FONTE_AA_RELOGIO_15_MEDIUM},
+    {FONTE_AA_PEQUENA_PESO600, FONTE_AA_RELOGIO_13_PESO600, FONTE_AA_RELOGIO_14_PESO600,
+     FONTE_AA_RELOGIO_15_PESO600},
+    {FONTE_AA_PEQUENA_PESO700, FONTE_AA_RELOGIO_13_PESO700, FONTE_AA_RELOGIO_14_PESO700,
+     FONTE_AA_RELOGIO_15_PESO700}
+};
+const FonteAa* const FONTES_DIGITOS_NOTO[][4] = {
+    {&FONTE_AA_NOTO_21_PESO400, &FONTE_AA_NOTO_21_PESO500,
+     &FONTE_AA_NOTO_21_PESO600, &FONTE_AA_NOTO_21_PESO700},
+    {&FONTE_AA_NOTO_44_PESO400, &FONTE_AA_NOTO_44_PESO500,
+     &FONTE_AA_NOTO_44_PESO600, &FONTE_AA_NOTO_44_PESO700},
+    {&FONTE_AA_NOTO_50_PESO400, &FONTE_AA_NOTO_50_PESO500,
+     &FONTE_AA_NOTO_50_PESO600, &FONTE_AA_NOTO_50_PESO700},
+    {&FONTE_AA_NOTO_56_PESO400, &FONTE_AA_NOTO_56_PESO500,
+     &FONTE_AA_NOTO_56_PESO600, &FONTE_AA_NOTO_56_PESO700}
+};
+const FonteAa* const FONTES_DIGITOS_ORBITRON[][4] = {
+    {&FONTE_AA_ORBITRON_21_PESO400, &FONTE_AA_ORBITRON_21_PESO500,
+     &FONTE_AA_ORBITRON_21_PESO600, &FONTE_AA_ORBITRON_21_PESO700},
+    {&FONTE_AA_ORBITRON_32_PESO400, &FONTE_AA_ORBITRON_32_PESO500,
+     &FONTE_AA_ORBITRON_32_PESO600, &FONTE_AA_ORBITRON_32_PESO700},
+    {&FONTE_AA_ORBITRON_36_PESO400, &FONTE_AA_ORBITRON_36_PESO500,
+     &FONTE_AA_ORBITRON_36_PESO600, &FONTE_AA_ORBITRON_36_PESO700},
+    {&FONTE_AA_ORBITRON_38_PESO400, &FONTE_AA_ORBITRON_38_PESO500,
+     &FONTE_AA_ORBITRON_38_PESO600, &FONTE_AA_ORBITRON_38_PESO700},
+    {&FONTE_AA_ORBITRON_40_PESO400, &FONTE_AA_ORBITRON_40_PESO500,
+     &FONTE_AA_ORBITRON_40_PESO600, &FONTE_AA_ORBITRON_40_PESO700},
+    {&FONTE_AA_ORBITRON_53_PESO400, &FONTE_AA_ORBITRON_53_PESO500,
+     &FONTE_AA_ORBITRON_53_PESO600, &FONTE_AA_ORBITRON_53_PESO700}
+};
+
+const FontesPequenasRelogio* fontesPequenasRelogio = &FONTES_PEQUENAS_RELOGIO[1];
+const FonteAa* fonteHorarioRelogio = &FONTE_AA_NOTO_56_PESO500;
+const FonteAa* fonteSegundosRelogio = &FONTE_AA_NOTO_21_PESO500;
 
 constexpr int ALTURA_CABECALHO = 22;
 constexpr int TOPO_RODAPE = 122;
@@ -71,33 +120,30 @@ constexpr int RODAPE_RAIO = 6;
 constexpr int RODAPE_DIVISOR_Y = 108;
 constexpr int RODAPE_DIVISOR_ALTURA = 15;
 
-constexpr int REL_CABECALHO_DATA_X = 10;
-constexpr int REL_CABECALHO_DATA_Y = 0;
-constexpr int REL_CABECALHO_DATA_LARGURA = 385;
-constexpr int REL_CABECALHO_DATA_ALTURA = 27;
-constexpr int REL_CABECALHO_CHIME_X = 403;
-constexpr int REL_CABECALHO_CHIME_Y = 5;
-constexpr int REL_CABECALHO_CHIME_LARGURA = ICON_BELL_W;
-constexpr int REL_CABECALHO_CHIME_ALTURA = ICON_BELL_H;
-constexpr int REL_CABECALHO_DESCRICAO_GAP = 8;
 constexpr int REL_LINHA_X = 10;
 constexpr int REL_LINHA_SUPERIOR_Y = 27;
 constexpr int REL_LINHA_INFERIOR_Y = 119;
 constexpr int REL_LINHA_LARGURA = 408;
+constexpr int REL_LINHA_FIM_X = REL_LINHA_X + REL_LINHA_LARGURA;
+constexpr int REL_CABECALHO_DESCRICAO_GAP = 8;
+constexpr int REL_CABECALHO_SENSOR_GAP = 6;
 
 constexpr int REL_CORPO_Y = 28;
 constexpr int REL_CORPO_ALTURA = 91;
 
 constexpr int REL_HORARIO_X = 10;
-constexpr int REL_HORARIO_ESPACO_SEGUNDOS = 6;
+constexpr int REL_HORARIO_ESPACO_MINUTOS = 2;
+constexpr int REL_HORARIO_ESPACO_SEGUNDOS = 3;
 constexpr int REL_HORARIO_MARGEM_DIVISOR = 6;
-constexpr int REL_SEGUNDOS_LARGURA_MAXIMA = 24;
 
 constexpr int REL_DIVISOR_CLIMA_1_X = 189;
+constexpr int REL_CHIME_GAP_DIVISOR = 10;
+constexpr int REL_CHIME_X = REL_DIVISOR_CLIMA_1_X - REL_CHIME_GAP_DIVISOR - ICON_BELL_COMPACTO_W;
 constexpr int REL_DIVISOR_CLIMA_2_X = 267;
 constexpr int REL_DIVISOR_CLIMA_3_X = 345;
 constexpr int REL_DIVISOR_CLIMA_Y = 36;
 constexpr int REL_DIVISOR_CLIMA_ALTURA = 76;
+constexpr int REL_CHIME_Y = REL_DIVISOR_CLIMA_Y;
 
 constexpr int REL_COLUNA_X[QUANTIDADE_COLUNAS_PREVISAO_CLIMA] = {
     190,
@@ -129,28 +175,24 @@ constexpr int REL_TEMPERATURA_CLIMA_BASELINE = 110;
 constexpr int REL_RODAPE_ICONE_X = 10;
 constexpr int REL_RODAPE_ICONE_Y = 122;
 constexpr int REL_RODAPE_HORARIO_X = 40;
-constexpr int REL_RODAPE_HORARIO_Y = 120;
-constexpr int REL_RODAPE_HORARIO_LARGURA = 48;
-constexpr int REL_RODAPE_HORARIO_ALTURA = 22;
 constexpr int REL_RODAPE_HORARIO_BASELINE = 135;
-constexpr int REL_RODAPE_DIVISOR_X = 90;
 constexpr int REL_RODAPE_DIVISOR_Y = 125;
 constexpr int REL_RODAPE_DIVISOR_ALTURA = 13;
-constexpr int REL_RODAPE_FONTE_X = 99;
-constexpr int REL_RODAPE_FONTE_LARGURA = 240;
+constexpr int REL_RODAPE_DIVISOR_ALARME_X = REL_DIVISOR_CLIMA_1_X;
 constexpr int REL_RODAPE_INFO_Y = 120;
 constexpr int REL_RODAPE_INFO_ALTURA = 22;
 constexpr int REL_RODAPE_INFO_BASELINE = 134;
-constexpr int REL_RODAPE_WIFI_TEXTO_X = 347;
-constexpr int REL_RODAPE_WIFI_TEXTO_LARGURA = 52;
-constexpr int REL_RODAPE_WIFI_ICONE_X = 405;
-constexpr int REL_RODAPE_WIFI_ICONE_Y = 122;
+constexpr int REL_RODAPE_DIVISOR_WIFI_X = REL_DIVISOR_CLIMA_3_X;
+constexpr int REL_RODAPE_CLIMA_X = REL_RODAPE_DIVISOR_ALARME_X + 1;
+constexpr int REL_RODAPE_CLIMA_LARGURA = REL_RODAPE_DIVISOR_WIFI_X - REL_RODAPE_CLIMA_X;
+constexpr int REL_RODAPE_PROVEDOR_X = REL_RODAPE_DIVISOR_WIFI_X + 1;
 constexpr int REL_RODAPE_WIFI_ICONE_LARGURA = WIFI_ICON_WIDTH;
+constexpr int REL_RODAPE_WIFI_ICONE_X = REL_LINHA_FIM_X - REL_RODAPE_WIFI_ICONE_LARGURA;
+constexpr int REL_RODAPE_WIFI_ICONE_Y = 122;
+constexpr int REL_RODAPE_PROVEDOR_FIM_X = REL_RODAPE_WIFI_ICONE_X - 10;
+constexpr int REL_RODAPE_PROVEDOR_LARGURA = REL_RODAPE_PROVEDOR_FIM_X - REL_RODAPE_PROVEDOR_X;
+constexpr uint16_t COR_PROVEDOR_OPEN_METEO = corRgb565(0x00, 0xBC, 0xEF);
 
-static_assert(
-    REL_CABECALHO_DATA_X == REL_HORARIO_X,
-    "Horario e data devem compartilhar a mesma borda esquerda."
-);
 static_assert(
     REL_CORPO_Y + REL_CORPO_ALTURA == REL_LINHA_INFERIOR_Y,
     "O body deve terminar antes do divisor do footer."
@@ -161,13 +203,14 @@ static_assert(
     "O horario do alarme deve ficar 10 px apos o icone."
 );
 static_assert(
-    REL_RODAPE_WIFI_ICONE_X + REL_RODAPE_WIFI_ICONE_LARGURA <= TFT_LARGURA,
-    "O conjunto Wi-Fi deve permanecer dentro do footer."
+    REL_LINHA_FIM_X <= TFT_LARGURA && REL_RODAPE_PROVEDOR_LARGURA >= ICON_HOME_PIN_GOOGLE_W,
+    "O Wi-Fi deve caber até o fim da linha do rodapé."
 );
 static_assert(
-    REL_CABECALHO_DATA_X + REL_CABECALHO_DATA_LARGURA <=
-        REL_CABECALHO_CHIME_X,
-    "A data nao pode invadir o icone de chime."
+    REL_CHIME_X >= REL_HORARIO_X &&
+        REL_CHIME_X + ICON_BELL_COMPACTO_W <= REL_DIVISOR_CLIMA_1_X - REL_HORARIO_MARGEM_DIVISOR &&
+        REL_CHIME_Y + ICON_BELL_COMPACTO_H <= REL_CORPO_Y + REL_CORPO_ALTURA,
+    "O chime deve caber no canto da área do horário."
 );
 static_assert(
     REL_COLUNA_X[2] + REL_COLUNA_LARGURA[2] <= TFT_LARGURA,
@@ -467,7 +510,7 @@ uint16_t proximoCodigoUtf8(const char*& texto) {
     return '?';
 }
 
-uint16_t misturarCor(uint16_t fundo, uint16_t frente, uint8_t alfa4) {
+uint16_t misturarCor(uint16_t fundo, uint16_t frente, uint8_t alfa) {
     const uint8_t fundoR = (fundo >> 11) & 0x1F;
     const uint8_t fundoG = (fundo >> 5) & 0x3F;
     const uint8_t fundoB = fundo & 0x1F;
@@ -475,11 +518,11 @@ uint16_t misturarCor(uint16_t fundo, uint16_t frente, uint8_t alfa4) {
     const uint8_t frenteG = (frente >> 5) & 0x3F;
     const uint8_t frenteB = frente & 0x1F;
     const uint8_t r =
-        (fundoR * (15 - alfa4) + frenteR * alfa4 + 7) / 15;
+        (fundoR * (15 - alfa) + frenteR * alfa + 7) / 15;
     const uint8_t g =
-        (fundoG * (15 - alfa4) + frenteG * alfa4 + 7) / 15;
+        (fundoG * (15 - alfa) + frenteG * alfa + 7) / 15;
     const uint8_t b =
-        (fundoB * (15 - alfa4) + frenteB * alfa4 + 7) / 15;
+        (fundoB * (15 - alfa) + frenteB * alfa + 7) / 15;
     return static_cast<uint16_t>((r << 11) | (g << 5) | b);
 }
 
@@ -1664,8 +1707,7 @@ void desenharDataCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
     );
 }
 
-void desenharTemperaturaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
-    char temperatura[24];
+void formatarTemperaturaSensorTft(const EstadoUiTftPoc& estado, char* temperatura, size_t tamanho) {
     if (estado.climaValido) {
         const int32_t decimos = estado.temperaturaDecimosC;
         const uint32_t absoluto = static_cast<uint32_t>(
@@ -1673,15 +1715,20 @@ void desenharTemperaturaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
         );
         snprintf(
             temperatura,
-            sizeof(temperatura),
+            tamanho,
             "%s%lu,%lu°C",
             decimos < 0 ? "-" : "",
             static_cast<unsigned long>(absoluto / 10),
             static_cast<unsigned long>(absoluto % 10)
         );
     } else {
-        strlcpy(temperatura, "--°C", sizeof(temperatura));
+        strlcpy(temperatura, "--°C", tamanho);
     }
+}
+
+void desenharTemperaturaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
+    char temperatura[24];
+    formatarTemperaturaSensorTft(estado, temperatura, sizeof(temperatura));
     const FonteAa& fonte = textoVisivelCabe(
         temperatura,
         FONTE_AA_NORMAL,
@@ -1701,18 +1748,22 @@ void desenharTemperaturaCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
     );
 }
 
-void desenharUmidadeCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
-    char umidade[8];
+void formatarUmidadeSensorTft(const EstadoUiTftPoc& estado, char* umidade, size_t tamanho) {
     if (estado.climaValido) {
         snprintf(
             umidade,
-            sizeof(umidade),
+            tamanho,
             "%u%%",
             static_cast<unsigned>(estado.umidadePercentual)
         );
     } else {
-        strlcpy(umidade, "--%", sizeof(umidade));
+        strlcpy(umidade, "--%", tamanho);
     }
+}
+
+void desenharUmidadeCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
+    char umidade[8];
+    formatarUmidadeSensorTft(estado, umidade, sizeof(umidade));
     desenharTextoBaseline(
         umidade,
         CABECALHO_UMIDADE_X,
@@ -1800,214 +1851,141 @@ void desenharCabecalhoPrincipal(const EstadoUiTftPoc& estado) {
     );
 }
 
-void desenharDataCabecalhoRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRect(0, 0, 402, REL_CABECALHO_DATA_ALTURA, COR_RELOGIO_FUNDO);
-    desenharTextoVisivel(
-        estado.dataRelogio,
-        REL_CABECALHO_DATA_X,
-        REL_CABECALHO_DATA_Y,
-        REL_CABECALHO_DATA_LARGURA,
-        REL_CABECALHO_DATA_ALTURA,
-        FONTE_AA_RELOGIO_14_MEDIUM,
-        COR_RELOGIO_DATA_TEMPERATURAS,
-        COR_RELOGIO_FUNDO
-    );
-}
-
-void desenharDescricaoCabecalhoRelogio(const EstadoUiTftPoc& estado) {
-    // A coluna 0 e a condicao atual, classificada no servico a partir de
-    // current.weather_code e current.is_day.
-    const char* descricao = estado.colunasClima[0].condicaoDisponivel
-        ? descricaoIconeClima(estado.colunasClima[0].icone)
-        : nullptr;
+void desenharSensorCabecalhoRelogio(const EstadoUiTftPoc& estado) {
+    char temperatura[24];
+    char umidade[8];
+    char texto[36];
+    formatarTemperaturaSensorTft(estado, temperatura, sizeof(temperatura));
+    formatarUmidadeSensorTft(estado, umidade, sizeof(umidade));
+    snprintf(texto, sizeof(texto), "%s  %s", temperatura, umidade);
 
     const CaixaTextoVisivel caixaData = medirTextoVisivel(
-        estado.dataRelogio,
-        FONTE_AA_RELOGIO_14_MEDIUM
+        estado.dataRelogio, fontesPequenasRelogio->texto14
     );
-    const int larguraData = caixaData.valida
-        ? caixaData.direita - caixaData.esquerda
-        : 0;
-    const int x = REL_CABECALHO_DATA_X + larguraData +
-        REL_CABECALHO_DESCRICAO_GAP;
-    const int largura = REL_CABECALHO_CHIME_X -
-        REL_CABECALHO_DESCRICAO_GAP - x;
+    const int larguraData = caixaData.valida ? caixaData.direita - caixaData.esquerda : 0;
+    const int inicioSensor = REL_LINHA_X + larguraData + REL_CABECALHO_DESCRICAO_GAP;
+    const int largura = REL_LINHA_FIM_X - inicioSensor;
     if (largura <= 0) {
         return;
     }
+    const FonteAa& fonte = fontesPequenasRelogio->texto13;
+    const uint16_t cor = coresRelogio[INFORMACOES_SECUNDARIAS_RELOGIO];
+    const uint16_t fundo = coresRelogio[FUNDO_RELOGIO];
     desenharTextoVisivel(
-        descricao != nullptr ? descricao : "",
-        x,
-        REL_CABECALHO_DATA_Y,
-        largura,
-        REL_CABECALHO_DATA_ALTURA,
-        FONTE_AA_RELOGIO_13_MEDIUM,
-        COR_RELOGIO_INFORMACOES_SECUNDARIAS,
-        COR_RELOGIO_FUNDO,
-        false,
-        true
+        texto, inicioSensor, 0, largura, REL_LINHA_SUPERIOR_Y, fonte, cor, fundo,
+        false, true
     );
-}
-
-void desenharChimeCabecalhoRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRect(
-        REL_CABECALHO_CHIME_X,
-        REL_CABECALHO_CHIME_Y,
-        REL_CABECALHO_CHIME_LARGURA,
-        REL_CABECALHO_CHIME_ALTURA,
-        COR_RELOGIO_FUNDO
-    );
-    if (estado.chimeAtivo) {
+    const CaixaTextoVisivel caixaSensor = medirTextoVisivel(texto, fonte);
+    const int xIcone = REL_LINHA_FIM_X - (caixaSensor.direita - caixaSensor.esquerda)
+        - REL_CABECALHO_SENSOR_GAP - ICON_HOME_SENSOR_W;
+    if (xIcone >= inicioSensor) {
         desenharIconeAlpha(
-            ICON_BELL_A4,
-            ICON_BELL_W,
-            ICON_BELL_H,
-            REL_CABECALHO_CHIME_X,
-            REL_CABECALHO_CHIME_Y,
-            COR_RELOGIO_ALARME_CHIME,
-            COR_RELOGIO_FUNDO
+            ICON_HOME_SENSOR_A4, ICON_HOME_SENSOR_W, ICON_HOME_SENSOR_H,
+            xIcone, (REL_LINHA_SUPERIOR_Y - ICON_HOME_SENSOR_H) / 2, cor, fundo
         );
     }
 }
 
 void desenharCabecalhoRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRect(0, 0, TFT_LARGURA, REL_CABECALHO_DATA_ALTURA + 1, COR_RELOGIO_FUNDO);
-    desenharDataCabecalhoRelogio(estado);
-    desenharDescricaoCabecalhoRelogio(estado);
-    desenharChimeCabecalhoRelogio(estado);
+    tft.fillRect(0, 0, TFT_LARGURA, REL_LINHA_SUPERIOR_Y + 1, coresRelogio[FUNDO_RELOGIO]);
+    desenharTextoVisivel(
+        estado.dataRelogio, REL_LINHA_X, 0, REL_LINHA_LARGURA, REL_LINHA_SUPERIOR_Y,
+        fontesPequenasRelogio->texto14, coresRelogio[DATA_TEMPERATURAS_RELOGIO],
+        coresRelogio[FUNDO_RELOGIO]
+    );
+    desenharSensorCabecalhoRelogio(estado);
     tft.fillRect(
         REL_LINHA_X,
         REL_LINHA_SUPERIOR_Y,
         REL_LINHA_LARGURA,
         1,
-        COR_RELOGIO_DIVISORES
+        coresRelogio[DIVISORES_RELOGIO]
     );
 }
 
 struct LayoutHorarioRelogio {
-    char horario[8];
-    char segundos[4];
-    CaixaTextoVisivel caixaHorario;
-    CaixaTextoVisivel caixaSegundos;
-    const FonteAa* fonteSegundos;
-    int topoHorario;
-    int topoSegundos;
+    int xMinutos;
     int xSegundos;
+    int baseGrupo;
 };
 
-void prepararLayoutHorarioRelogio(
-    const EstadoUiTftPoc& estado,
-    LayoutHorarioRelogio& layout
+LayoutHorarioRelogio prepararLayoutHorarioRelogio() {
+    // As máscaras tabulares dão a todos os pares as mesmas largura e altura.
+    const CaixaTextoVisivel caixa = medirTextoVisivel("00", *fonteHorarioRelogio);
+    const int larguraPar = caixa.direita - caixa.esquerda;
+    const int altura = caixa.base - caixa.topo;
+    const int xMinutos = REL_HORARIO_X + larguraPar + REL_HORARIO_ESPACO_MINUTOS;
+    return {
+        xMinutos,
+        xMinutos + larguraPar + REL_HORARIO_ESPACO_SEGUNDOS,
+        REL_CORPO_Y + (REL_CORPO_ALTURA + altura) / 2
+    };
+}
+
+void desenharParHorarioRelogio(
+    bool horarioDisponivel,
+    uint8_t valor,
+    int x,
+    int base,
+    const FonteAa& fonte,
+    CorAparenciaRelogio cor
 ) {
-    if (estado.horarioDisponivel) {
-        snprintf(
-            layout.horario,
-            sizeof(layout.horario),
-            "%02u:%02u",
-            estado.hora,
-            estado.minuto
-        );
-    } else {
-        strlcpy(layout.horario, "--:--", sizeof(layout.horario));
+    char texto[4] = "--";
+    const FonteAa* fontePar = &FONTE_AA_PEQUENA;
+    if (horarioDisponivel) {
+        snprintf(texto, sizeof(texto), "%02u", static_cast<unsigned>(valor));
+        fontePar = &fonte;
     }
-    if (estado.horarioDisponivel) {
-        snprintf(
-            layout.segundos,
-            sizeof(layout.segundos),
-            "%02u",
-            static_cast<unsigned>(estado.segundo)
-        );
-    } else {
-        strlcpy(layout.segundos, "--", sizeof(layout.segundos));
-    }
-
-    layout.caixaHorario = medirTextoVisivel(
-        layout.horario,
-        FONTE_AA_FREQUENCIA
+    const CaixaTextoVisivel caixa = medirTextoVisivel(texto, *fontePar);
+    desenharTextoNaCaixaVisivel(
+        texto, x, base - (caixa.base - caixa.topo), *fontePar,
+        coresRelogio[cor], coresRelogio[FUNDO_RELOGIO]
     );
-    layout.xSegundos =
-        REL_HORARIO_X +
-        layout.caixaHorario.direita -
-        layout.caixaHorario.esquerda +
-        REL_HORARIO_ESPACO_SEGUNDOS;
-    layout.fonteSegundos = &FONTE_AA_SEGUNDOS_RELOGIO;
-    layout.caixaSegundos = medirTextoVisivel(
-        layout.segundos,
-        *layout.fonteSegundos
+}
+
+void desenharChimeCorpoRelogio(const EstadoUiTftPoc& estado) {
+    tft.fillRect(
+        REL_CHIME_X, REL_CHIME_Y, ICON_BELL_COMPACTO_W, ICON_BELL_COMPACTO_H,
+        coresRelogio[FUNDO_RELOGIO]
     );
-    const int limiteDireita =
-        REL_DIVISOR_CLIMA_1_X - REL_HORARIO_MARGEM_DIVISOR;
-    if (
-        layout.xSegundos +
-            layout.caixaSegundos.direita -
-            layout.caixaSegundos.esquerda >
-        limiteDireita
-    ) {
-        layout.fonteSegundos = &FONTE_AA_PEQUENA;
-        layout.caixaSegundos = medirTextoVisivel(
-            layout.segundos,
-            *layout.fonteSegundos
+    if (estado.chimeAtivo) {
+        desenharIconeAlpha(
+            ICON_BELL_COMPACTO_A4, ICON_BELL_COMPACTO_W, ICON_BELL_COMPACTO_H,
+            REL_CHIME_X, REL_CHIME_Y,
+            coresRelogio[ALARME_CHIME_RELOGIO], coresRelogio[FUNDO_RELOGIO]
         );
     }
-
-    const int alturaHorario =
-        layout.caixaHorario.base - layout.caixaHorario.topo;
-    const int alturaSegundos =
-        layout.caixaSegundos.base - layout.caixaSegundos.topo;
-    const int alturaGrupo = max(alturaHorario, alturaSegundos);
-    const int baseGrupo =
-        REL_CORPO_Y + (REL_CORPO_ALTURA + alturaGrupo) / 2;
-    layout.topoHorario = baseGrupo - alturaHorario;
-    layout.topoSegundos = baseGrupo - alturaSegundos;
 }
 
 void desenharGrupoRelogio(const EstadoUiTftPoc& estado) {
-    LayoutHorarioRelogio layout;
-    prepararLayoutHorarioRelogio(estado, layout);
+    const LayoutHorarioRelogio layout = prepararLayoutHorarioRelogio();
     tft.fillRect(
         REL_HORARIO_X,
         REL_CORPO_Y,
-        REL_DIVISOR_CLIMA_1_X -
-            REL_HORARIO_X -
-            REL_HORARIO_MARGEM_DIVISOR,
+        REL_DIVISOR_CLIMA_1_X - REL_HORARIO_X - REL_HORARIO_MARGEM_DIVISOR,
         REL_CORPO_ALTURA,
-        COR_RELOGIO_FUNDO
+        coresRelogio[FUNDO_RELOGIO]
     );
-    desenharTextoNaCaixaVisivel(
-        layout.horario,
-        REL_HORARIO_X,
-        layout.topoHorario,
-        FONTE_AA_FREQUENCIA,
-        COR_RELOGIO_HORAS_MINUTOS,
-        COR_RELOGIO_FUNDO
+    desenharParHorarioRelogio(
+        estado.horarioDisponivel, estado.hora, REL_HORARIO_X, layout.baseGrupo,
+        *fonteHorarioRelogio, HORAS_RELOGIO
     );
-    desenharTextoNaCaixaVisivel(
-        layout.segundos,
-        layout.xSegundos,
-        layout.topoSegundos,
-        *layout.fonteSegundos,
-        COR_RELOGIO_INFORMACOES_SECUNDARIAS,
-        COR_RELOGIO_FUNDO
+    desenharParHorarioRelogio(
+        estado.horarioDisponivel, estado.minuto, layout.xMinutos, layout.baseGrupo,
+        *fonteHorarioRelogio, MINUTOS_RELOGIO
     );
+    desenharParHorarioRelogio(
+        estado.horarioDisponivel, estado.segundo, layout.xSegundos, layout.baseGrupo,
+        *fonteSegundosRelogio, SEGUNDOS_RELOGIO
+    );
+    desenharChimeCorpoRelogio(estado);
 }
 
 void desenharSegundosRelogio(const EstadoUiTftPoc& estado) {
-    LayoutHorarioRelogio layout;
-    prepararLayoutHorarioRelogio(estado, layout);
-    tft.fillRect(
-        layout.xSegundos,
-        REL_CORPO_Y,
-        REL_SEGUNDOS_LARGURA_MAXIMA,
-        REL_CORPO_ALTURA,
-        COR_RELOGIO_FUNDO
-    );
-    desenharTextoNaCaixaVisivel(
-        layout.segundos,
-        layout.xSegundos,
-        layout.topoSegundos,
-        *layout.fonteSegundos,
-        COR_RELOGIO_INFORMACOES_SECUNDARIAS,
-        COR_RELOGIO_FUNDO
+    const LayoutHorarioRelogio layout = prepararLayoutHorarioRelogio();
+    desenharParHorarioRelogio(
+        estado.horarioDisponivel, estado.segundo, layout.xSegundos, layout.baseGrupo,
+        *fonteSegundosRelogio, SEGUNDOS_RELOGIO
     );
 }
 
@@ -2070,7 +2048,31 @@ void formatarTemperaturaColuna(
 }
 
 uint16_t corClimaAtenuada(uint16_t cor) {
-    return misturarCor(COR_RELOGIO_FUNDO, cor, 7);
+    return misturarCor(coresRelogio[FUNDO_RELOGIO], cor, 7);
+}
+
+void desenharIconePrevisaoRelogio(const ColunaPrevisaoClima& coluna, int x, int y) {
+    const bool condicaoAtenuada =
+        !coluna.condicaoDisponivel || coluna.obsoleta;
+    const uint16_t ambar = condicaoAtenuada
+        ? corClimaAtenuada(coresRelogio[TINTA_CLIMA_AMBAR])
+        : coresRelogio[TINTA_CLIMA_AMBAR];
+    const uint16_t texto = condicaoAtenuada
+        ? corClimaAtenuada(coresRelogio[TINTA_CLIMA_TEXTO])
+        : coresRelogio[TINTA_CLIMA_TEXTO];
+    const uint16_t destaque = condicaoAtenuada
+        ? corClimaAtenuada(coresRelogio[TINTA_CLIMA_DESTAQUE])
+        : coresRelogio[TINTA_CLIMA_DESTAQUE];
+    desenharIconeClima(
+        tft,
+        coluna.icone,
+        x,
+        y,
+        ambar,
+        texto,
+        destaque,
+        coresRelogio[FUNDO_RELOGIO]
+    );
 }
 
 void desenharColunaClimaRelogio(
@@ -2084,39 +2086,19 @@ void desenharColunaClimaRelogio(
         REL_CORPO_Y,
         largura,
         REL_CORPO_ALTURA,
-        COR_RELOGIO_FUNDO
+        coresRelogio[FUNDO_RELOGIO]
     );
 
     desenharTextoVisivelNaBaseline(
         coluna.rotulo,
         REL_COLUNA_CENTRO_X[indice],
         REL_ROTULO_CLIMA_BASELINE,
-        FONTE_AA_RELOGIO_13_MEDIUM,
-        COR_RELOGIO_INFORMACOES_SECUNDARIAS,
-        COR_RELOGIO_FUNDO
+        fontesPequenasRelogio->texto13,
+        coresRelogio[INFORMACOES_SECUNDARIAS_RELOGIO],
+        coresRelogio[FUNDO_RELOGIO]
     );
 
-    const bool condicaoAtenuada =
-        !coluna.condicaoDisponivel || coluna.obsoleta;
-    const uint16_t ambar = condicaoAtenuada
-        ? corClimaAtenuada(WEATHER_INK_AMBER)
-        : WEATHER_INK_AMBER;
-    const uint16_t texto = condicaoAtenuada
-        ? corClimaAtenuada(WEATHER_INK_TEXT)
-        : WEATHER_INK_TEXT;
-    const uint16_t destaque = condicaoAtenuada
-        ? corClimaAtenuada(WEATHER_INK_ACCENT)
-        : WEATHER_INK_ACCENT;
-    desenharIconeClima(
-        tft,
-        coluna.icone,
-        REL_ICONE_CLIMA_X[indice],
-        REL_ICONE_CLIMA_Y,
-        ambar,
-        texto,
-        destaque,
-        COR_RELOGIO_FUNDO
-    );
+    desenharIconePrevisaoRelogio(coluna, REL_ICONE_CLIMA_X[indice], REL_ICONE_CLIMA_Y);
 
     char temperatura[16];
     formatarTemperaturaColuna(
@@ -2127,29 +2109,21 @@ void desenharColunaClimaRelogio(
     );
     const FonteAa& fonteTemperatura = textoVisivelCabe(
         temperatura,
-        FONTE_AA_RELOGIO_15_MEDIUM,
+        fontesPequenasRelogio->texto15,
         largura - 4,
         REL_TEMPERATURA_CLIMA_ALTURA
-    ) ? FONTE_AA_RELOGIO_15_MEDIUM : FONTE_AA_RELOGIO_13_MEDIUM;
+    ) ? fontesPequenasRelogio->texto15 : fontesPequenasRelogio->texto13;
     desenharTextoVisivelNaBaseline(
         temperatura,
         REL_COLUNA_CENTRO_X[indice],
         REL_TEMPERATURA_CLIMA_BASELINE,
         fonteTemperatura,
-        COR_RELOGIO_DATA_TEMPERATURAS,
-        COR_RELOGIO_FUNDO
+        coresRelogio[DATA_TEMPERATURAS_RELOGIO],
+        coresRelogio[FUNDO_RELOGIO]
     );
 }
 
-void desenharConteudoRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRect(
-        0,
-        REL_CORPO_Y,
-        TFT_LARGURA,
-        REL_CORPO_ALTURA,
-        COR_RELOGIO_FUNDO
-    );
-    desenharGrupoRelogio(estado);
+void desenharClimaPorPeriodos(const EstadoUiTftPoc& estado) {
     for (
         size_t indice = 0;
         indice < QUANTIDADE_COLUNAS_PREVISAO_CLIMA;
@@ -2158,25 +2132,112 @@ void desenharConteudoRelogio(const EstadoUiTftPoc& estado) {
         desenharColunaClimaRelogio(estado.colunasClima[indice], indice);
     }
     tft.fillRect(
-        REL_DIVISOR_CLIMA_1_X,
-        REL_DIVISOR_CLIMA_Y,
-        1,
-        REL_DIVISOR_CLIMA_ALTURA,
-        COR_RELOGIO_DIVISORES
-    );
-    tft.fillRect(
         REL_DIVISOR_CLIMA_2_X,
         REL_DIVISOR_CLIMA_Y,
         1,
         REL_DIVISOR_CLIMA_ALTURA,
-        COR_RELOGIO_DIVISORES
+        coresRelogio[DIVISORES_RELOGIO]
     );
     tft.fillRect(
         REL_DIVISOR_CLIMA_3_X,
         REL_DIVISOR_CLIMA_Y,
         1,
         REL_DIVISOR_CLIMA_ALTURA,
-        COR_RELOGIO_DIVISORES
+        coresRelogio[DIVISORES_RELOGIO]
+    );
+}
+
+void desenharClimaAgora(const ColunaPrevisaoClima& clima) {
+    constexpr int PAINEL_X = REL_DIVISOR_CLIMA_1_X + 1;
+    constexpr int CENTRO_Y = REL_DIVISOR_CLIMA_Y + REL_DIVISOR_CLIMA_ALTURA / 2;
+    constexpr int ICONE_X = REL_DIVISOR_CLIMA_1_X + 12;
+    constexpr int TEMPERATURA_X = ICONE_X + REL_ICONE_CLIMA_LARGURA + 2;
+    constexpr int INDICADORES_X = 324;
+    constexpr int ESPACO_UNIDADE = 2;
+    constexpr int ESPACO_INDICADORES = 8;
+    constexpr int LARGURA_SINAL = 10;
+
+    const uint16_t fundo = coresRelogio[FUNDO_RELOGIO];
+    const uint16_t cor = coresRelogio[DATA_TEMPERATURAS_RELOGIO];
+    const uint16_t corRotulos = coresRelogio[INFORMACOES_SECUNDARIAS_RELOGIO];
+    tft.fillRect(PAINEL_X, REL_CORPO_Y, TFT_LARGURA - PAINEL_X, REL_CORPO_ALTURA, fundo);
+    desenharIconePrevisaoRelogio(clima, ICONE_X, CENTRO_Y - REL_ICONE_CLIMA_ALTURA / 2);
+
+    const FonteAa& fonteUnidade = fontesPequenasRelogio->pequena;
+    const FonteAa& fonteIndicadores = fontesPequenasRelogio->pequena;
+    const FonteAa& fonteGrande = FONTE_AA_NOTO_44_PESO500;
+    const CaixaTextoVisivel caixaReferencia = medirTextoVisivel("28", fonteGrande);
+    const int alturaReferencia = caixaReferencia.base - caixaReferencia.topo;
+
+    if (clima.temperaturaMinimaDisponivel) {
+        const int temperatura = clima.temperaturaMinimaC;
+        const int x = TEMPERATURA_X + (temperatura < 0 ? LARGURA_SINAL : 0);
+        char digitos[5];
+        snprintf(digitos, sizeof(digitos), "%d", abs(temperatura));
+        const FonteAa* fonte = &fonteGrande;
+        CaixaTextoVisivel caixa = medirTextoVisivel(digitos, *fonte);
+        const CaixaTextoVisivel caixaUnidade = medirTextoVisivel("°C", fonteUnidade);
+        if (x + caixa.direita - caixa.esquerda + ESPACO_UNIDADE +
+            caixaUnidade.direita - caixaUnidade.esquerda > INDICADORES_X - ESPACO_INDICADORES) {
+            fonte = &FONTE_AA_NOTO_21_PESO500;
+            caixa = medirTextoVisivel(digitos, *fonte);
+        }
+        const int topo = CENTRO_Y - (caixa.base - caixa.topo) / 2;
+        if (temperatura < 0) {
+            tft.fillRect(TEMPERATURA_X, CENTRO_Y, LARGURA_SINAL - 3, 2, cor);
+        }
+        desenharTextoNaCaixaVisivel(digitos, x, topo, *fonte, cor, fundo);
+        desenharTextoNaCaixaVisivel(
+            "°C", x + caixa.direita - caixa.esquerda + ESPACO_UNIDADE, topo,
+            fonteUnidade, cor, fundo
+        );
+    } else {
+        desenharTextoNaCaixaVisivel("--°C", TEMPERATURA_X, CENTRO_Y - 6, fonteUnidade, cor, fundo);
+    }
+
+    char chuva[6] = "--";
+    char umidade[6] = "--";
+    char vento[12] = "--";
+    if (clima.precipitacaoPercentual >= 0) {
+        snprintf(chuva, sizeof(chuva), "%d%%", static_cast<int>(clima.precipitacaoPercentual));
+    }
+    if (clima.umidadePercentual >= 0) {
+        snprintf(umidade, sizeof(umidade), "%d%%", static_cast<int>(clima.umidadePercentual));
+    }
+    if (clima.ventoKmh >= 0) {
+        snprintf(vento, sizeof(vento), "%d km/h", static_cast<int>(clima.ventoKmh));
+    }
+    const char* rotulos[] = {"Chuva 1 h", "Umidade", "Vento"};
+    const char* valores[] = {chuva, umidade, vento};
+    const CaixaTextoVisivel caixaLinha = medirTextoVisivel("100%", fonteIndicadores);
+    const int topoIndicadores = CENTRO_Y - alturaReferencia / 2;
+    const int passoLinha = (alturaReferencia - (caixaLinha.base - caixaLinha.topo)) / 2;
+    for (int indice = 0; indice < 3; ++indice) {
+        const int baseline = topoIndicadores - caixaLinha.topo + indice * passoLinha;
+        const CaixaTextoVisivel caixaValor = medirTextoVisivel(valores[indice], fonteIndicadores);
+        const int xValor = REL_LINHA_FIM_X - (caixaValor.direita - caixaValor.esquerda);
+        const CaixaTextoVisivel caixaRotulo = medirTextoVisivel(rotulos[indice], fonteIndicadores);
+        desenharTextoNaCaixaVisivel(
+            rotulos[indice], INDICADORES_X, baseline + caixaRotulo.topo,
+            fonteIndicadores, corRotulos, fundo
+        );
+        desenharTextoNaCaixaVisivel(
+            valores[indice], xValor, baseline + caixaValor.topo, fonteIndicadores, cor, fundo
+        );
+    }
+}
+
+void desenharConteudoRelogio(const EstadoUiTftPoc& estado) {
+    tft.fillRect(0, REL_CORPO_Y, TFT_LARGURA, REL_CORPO_ALTURA, coresRelogio[FUNDO_RELOGIO]);
+    desenharGrupoRelogio(estado);
+    if (estado.climaAgora) {
+        desenharClimaAgora(estado.colunasClima[0]);
+    } else {
+        desenharClimaPorPeriodos(estado);
+    }
+    tft.fillRect(
+        REL_DIVISOR_CLIMA_1_X, REL_DIVISOR_CLIMA_Y, 1, REL_DIVISOR_CLIMA_ALTURA,
+        coresRelogio[DIVISORES_RELOGIO]
     );
 }
 
@@ -2186,7 +2247,7 @@ void desenharIconeAlarmeRelogio(const EstadoUiTftPoc& estado) {
         REL_RODAPE_ICONE_Y,
         ICON_ALARM_CLOCK_W,
         ICON_ALARM_CLOCK_H,
-        COR_RELOGIO_FUNDO
+        coresRelogio[FUNDO_RELOGIO]
     );
     desenharIconeAlpha(
         ICON_ALARM_CLOCK_A4,
@@ -2194,85 +2255,86 @@ void desenharIconeAlarmeRelogio(const EstadoUiTftPoc& estado) {
         ICON_ALARM_CLOCK_H,
         REL_RODAPE_ICONE_X,
         REL_RODAPE_ICONE_Y,
-        COR_RELOGIO_ALARME_CHIME,
-        COR_RELOGIO_FUNDO
+        coresRelogio[ALARME_CHIME_RELOGIO],
+        coresRelogio[FUNDO_RELOGIO]
     );
 }
 
 void desenharConteudoProximoAlarmeRelogio(const EstadoUiTftPoc& estado) {
-    tft.fillRect(
-        REL_RODAPE_HORARIO_X,
-        REL_RODAPE_INFO_Y,
-        REL_RODAPE_WIFI_TEXTO_X - REL_RODAPE_HORARIO_X,
-        REL_RODAPE_INFO_ALTURA,
-        COR_RELOGIO_FUNDO
-    );
-    desenharTextoBaseline(
-        estado.proximoAlarmeDisponivel
-            ? estado.proximoAlarmeHorario
-            : "--:--",
-        REL_RODAPE_HORARIO_X,
-        REL_RODAPE_HORARIO_Y,
-        REL_RODAPE_HORARIO_LARGURA,
-        REL_RODAPE_HORARIO_ALTURA,
-        REL_RODAPE_HORARIO_BASELINE,
-        FONTE_AA_RELOGIO_15,
-        COR_RELOGIO_ALARME_CHIME,
-        COR_RELOGIO_FUNDO
-    );
+    const uint16_t fundo = coresRelogio[FUNDO_RELOGIO];
+    const FonteAa& fonte = fontesPequenasRelogio->texto15;
+    int x = REL_RODAPE_HORARIO_X;
+
     if (estado.proximoAlarmeDisponivel) {
+        char dia[24];
+        snprintf(dia, sizeof(dia), "%s às ", estado.proximoAlarmeDia);
+        const int larguraDia = larguraTexto(dia, fonte);
         desenharTextoBaseline(
-            estado.proximoAlarmeFonte,
-            REL_RODAPE_FONTE_X,
-            REL_RODAPE_INFO_Y,
-            REL_RODAPE_FONTE_LARGURA,
-            REL_RODAPE_INFO_ALTURA,
-            REL_RODAPE_INFO_BASELINE,
-            FONTE_AA_PEQUENA_MEDIUM,
-            COR_RELOGIO_INFORMACOES_SECUNDARIAS,
-            COR_RELOGIO_FUNDO
+            dia, x, REL_RODAPE_INFO_Y, larguraDia, REL_RODAPE_INFO_ALTURA,
+            REL_RODAPE_HORARIO_BASELINE, fonte,
+            coresRelogio[INFORMACOES_SECUNDARIAS_RELOGIO], fundo
         );
+        x += larguraDia;
     }
-    tft.fillRect(
-        REL_RODAPE_DIVISOR_X,
-        REL_RODAPE_DIVISOR_Y,
-        1,
-        REL_RODAPE_DIVISOR_ALTURA,
-        COR_RELOGIO_DIVISORES
+    desenharTextoBaseline(
+        estado.proximoAlarmeDisponivel ? estado.proximoAlarmeHorario : "--:--",
+        x, REL_RODAPE_INFO_Y, REL_RODAPE_DIVISOR_ALARME_X - x,
+        REL_RODAPE_INFO_ALTURA, REL_RODAPE_HORARIO_BASELINE, fonte,
+        coresRelogio[ALARME_CHIME_RELOGIO], fundo
     );
 }
 
-void desenharIndicadorWifiRelogio(const EstadoUiTftPoc& estado) {
+void desenharClimaRodapeRelogio(const ColunaPrevisaoClima& clima) {
+    const char* descricao = clima.condicaoDisponivel ? descricaoIconeClima(clima.icone) : nullptr;
+    char textoComUmidade[48];
+    const char* texto = descricao != nullptr ? descricao : "";
+    if (clima.umidadePercentual >= 0) {
+        snprintf(textoComUmidade, sizeof(textoComUmidade), "%s%s%u%%", texto,
+            descricao != nullptr ? "  " : "", static_cast<unsigned>(clima.umidadePercentual));
+        texto = textoComUmidade;
+    }
+
+    const uint16_t cor = coresRelogio[INFORMACOES_SECUNDARIAS_RELOGIO];
+    const uint16_t fundo = coresRelogio[FUNDO_RELOGIO];
+    tft.fillRect(REL_RODAPE_CLIMA_X, REL_RODAPE_INFO_Y, REL_RODAPE_CLIMA_LARGURA,
+        REL_RODAPE_INFO_ALTURA, fundo);
+    desenharTextoVisivelNaBaseline(
+        texto, (REL_RODAPE_DIVISOR_ALARME_X + REL_RODAPE_DIVISOR_WIFI_X) / 2,
+        REL_RODAPE_INFO_BASELINE, fontesPequenasRelogio->pequena, cor, fundo
+    );
+}
+
+void desenharProvedorRodapeRelogio(FontePrevisaoClima fonte) {
+    const uint16_t fundo = coresRelogio[FUNDO_RELOGIO];
     tft.fillRect(
-        REL_RODAPE_WIFI_TEXTO_X,
-        REL_RODAPE_INFO_Y,
-        REL_RODAPE_WIFI_ICONE_X +
-            REL_RODAPE_WIFI_ICONE_LARGURA -
-            REL_RODAPE_WIFI_TEXTO_X,
-        REL_RODAPE_INFO_ALTURA,
-        COR_RELOGIO_FUNDO
+        REL_RODAPE_PROVEDOR_X, REL_RODAPE_INFO_Y, REL_RODAPE_PROVEDOR_LARGURA,
+        REL_RODAPE_INFO_ALTURA, fundo
     );
-    desenharTextoBaseline(
-        estado.wifiLigado ? "On" : "Off",
-        REL_RODAPE_WIFI_TEXTO_X,
-        REL_RODAPE_INFO_Y,
-        REL_RODAPE_WIFI_TEXTO_LARGURA,
-        REL_RODAPE_INFO_ALTURA,
-        REL_RODAPE_INFO_BASELINE,
-        FONTE_AA_PEQUENA_MEDIUM,
-        COR_RELOGIO_INFORMACOES_SECUNDARIAS,
-        COR_RELOGIO_FUNDO,
-        false,
-        true
-    );
+    if (fonte == FontePrevisaoClima::GOOGLE) {
+        desenharIconeAlpha(
+            ICON_HOME_PIN_GOOGLE_A4, ICON_HOME_PIN_GOOGLE_W, ICON_HOME_PIN_GOOGLE_H,
+            REL_RODAPE_PROVEDOR_FIM_X - ICON_HOME_PIN_GOOGLE_W,
+            REL_RODAPE_INFO_Y + (REL_RODAPE_INFO_ALTURA - ICON_HOME_PIN_GOOGLE_H) / 2,
+            coresRelogio[INFORMACOES_SECUNDARIAS_RELOGIO], fundo
+        );
+    } else if (fonte == FontePrevisaoClima::OPEN_METEO) {
+        desenharTextoBaseline(
+            "O-M", REL_RODAPE_PROVEDOR_X, REL_RODAPE_INFO_Y, REL_RODAPE_PROVEDOR_LARGURA,
+            REL_RODAPE_INFO_ALTURA, REL_RODAPE_INFO_BASELINE, fontesPequenasRelogio->pequena,
+            COR_PROVEDOR_OPEN_METEO, fundo, false, true
+        );
+    }
+}
+
+void desenharIndicadorWifiRelogio(const EstadoUiTftPoc& estado) {
     desenharIconeAlpha(
         estado.wifiLigado ? ICON_WIFI_ON_ALPHA : ICON_WIFI_OFF_ALPHA,
         WIFI_ICON_WIDTH,
         WIFI_ICON_HEIGHT,
         REL_RODAPE_WIFI_ICONE_X,
         REL_RODAPE_WIFI_ICONE_Y,
-        COR_RELOGIO_INFORMACOES_SECUNDARIAS,
-        COR_RELOGIO_FUNDO,
+        coresRelogio[INFORMACOES_SECUNDARIAS_RELOGIO],
+        coresRelogio[FUNDO_RELOGIO],
         true
     );
 }
@@ -2283,17 +2345,27 @@ void desenharRodapeRelogio(const EstadoUiTftPoc& estado) {
         REL_LINHA_INFERIOR_Y,
         TFT_LARGURA,
         TFT_ALTURA - REL_LINHA_INFERIOR_Y,
-        COR_RELOGIO_FUNDO
+        coresRelogio[FUNDO_RELOGIO]
     );
     tft.fillRect(
         REL_LINHA_X,
         REL_LINHA_INFERIOR_Y,
         REL_LINHA_LARGURA,
         1,
-        COR_RELOGIO_DIVISORES
+        coresRelogio[DIVISORES_RELOGIO]
     );
     desenharIconeAlarmeRelogio(estado);
     desenharConteudoProximoAlarmeRelogio(estado);
+    tft.fillRect(
+        REL_RODAPE_DIVISOR_ALARME_X, REL_RODAPE_DIVISOR_Y, 1,
+        REL_RODAPE_DIVISOR_ALTURA, coresRelogio[DIVISORES_RELOGIO]
+    );
+    tft.fillRect(
+        REL_RODAPE_DIVISOR_WIFI_X, REL_RODAPE_DIVISOR_Y, 1,
+        REL_RODAPE_DIVISOR_ALTURA, coresRelogio[DIVISORES_RELOGIO]
+    );
+    desenharClimaRodapeRelogio(estado.colunasClima[0]);
+    desenharProvedorRodapeRelogio(estado.colunasClima[0].fonte);
     desenharIndicadorWifiRelogio(estado);
 }
 
@@ -2319,40 +2391,65 @@ uint32_t atualizarRelogioParcial(
         desenharSegundosRelogio(estado);
         ++campos;
     }
-    const bool dataMudou =
-        strcmp(estado.dataRelogio, anterior.dataRelogio) != 0;
-    if (dataMudou) {
-        desenharDataCabecalhoRelogio(estado);
-        ++campos;
-    }
     const bool descricaoClimaMudou =
         estado.colunasClima[0].condicaoDisponivel !=
             anterior.colunasClima[0].condicaoDisponivel ||
-        estado.colunasClima[0].icone != anterior.colunasClima[0].icone;
-    if (dataMudou || descricaoClimaMudou) {
-        desenharDescricaoCabecalhoRelogio(estado);
+        estado.colunasClima[0].icone != anterior.colunasClima[0].icone ||
+        estado.colunasClima[0].umidadePercentual != anterior.colunasClima[0].umidadePercentual;
+    if (strcmp(estado.dataRelogio, anterior.dataRelogio) != 0) {
+        desenharCabecalhoRelogio(estado);
         ++campos;
-    }
-    if (estado.chimeAtivo != anterior.chimeAtivo) {
-        desenharChimeCabecalhoRelogio(estado);
-        ++campos;
-    }
-    for (
-        size_t indice = 0;
-        indice < QUANTIDADE_COLUNAS_PREVISAO_CLIMA;
-        ++indice
+    } else if (
+        estado.climaValido != anterior.climaValido ||
+        estado.temperaturaDecimosC != anterior.temperaturaDecimosC ||
+        estado.umidadePercentual != anterior.umidadePercentual
     ) {
-        if (
-            colunaClimaMudou(
-                estado.colunasClima[indice],
-                anterior.colunasClima[indice]
-            )
-        ) {
-            desenharColunaClimaRelogio(
-                estado.colunasClima[indice],
-                indice
-            );
+        desenharSensorCabecalhoRelogio(estado);
+        ++campos;
+    }
+    if (descricaoClimaMudou) {
+        desenharClimaRodapeRelogio(estado.colunasClima[0]);
+        ++campos;
+    }
+    if (estado.colunasClima[0].fonte != anterior.colunasClima[0].fonte) {
+        desenharProvedorRodapeRelogio(estado.colunasClima[0].fonte);
+        ++campos;
+    }
+    if (!grupoHorarioMudou && estado.chimeAtivo != anterior.chimeAtivo) {
+        desenharChimeCorpoRelogio(estado);
+        ++campos;
+    }
+    const ColunaPrevisaoClima& clima = estado.colunasClima[0];
+    const ColunaPrevisaoClima& climaAnterior = anterior.colunasClima[0];
+    if (estado.climaAgora) {
+        if (!anterior.climaAgora || colunaClimaMudou(clima, climaAnterior) ||
+            clima.umidadePercentual != climaAnterior.umidadePercentual ||
+            clima.precipitacaoPercentual != climaAnterior.precipitacaoPercentual ||
+            clima.ventoKmh != climaAnterior.ventoKmh) {
+            desenharClimaAgora(clima);
             ++campos;
+        }
+    } else if (anterior.climaAgora) {
+        desenharClimaPorPeriodos(estado);
+        ++campos;
+    } else {
+        for (
+            size_t indice = 0;
+            indice < QUANTIDADE_COLUNAS_PREVISAO_CLIMA;
+            ++indice
+        ) {
+            if (
+                colunaClimaMudou(
+                    estado.colunasClima[indice],
+                    anterior.colunasClima[indice]
+                )
+            ) {
+                desenharColunaClimaRelogio(
+                    estado.colunasClima[indice],
+                    indice
+                );
+                ++campos;
+            }
         }
     }
     if (
@@ -2362,8 +2459,8 @@ uint32_t atualizarRelogioParcial(
             anterior.proximoAlarmeHorario
         ) != 0 ||
         strcmp(
-            estado.proximoAlarmeFonte,
-            anterior.proximoAlarmeFonte
+            estado.proximoAlarmeDia,
+            anterior.proximoAlarmeDia
         ) != 0
     ) {
         if (
@@ -3111,6 +3208,42 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         );
     }
 
+    bool aparenciaRelogioMudou = false;
+    for (size_t indice = 0; indice < QUANTIDADE_CORES_APARENCIA; ++indice) {
+        const uint16_t cor = corRgb565(estado.aparenciaRelogio.cores[indice]);
+        aparenciaRelogioMudou |= coresRelogio[indice] != cor;
+        coresRelogio[indice] = cor;
+    }
+    // Os pesos recebidos da API ou da NVS já foram validados.
+    const PesosFontesRelogio& pesos = estado.aparenciaRelogio.fontes;
+    const auto* fontesPequenas = &FONTES_PEQUENAS_RELOGIO[(pesos.textosPequenos - 400) / 100];
+    const bool orbitron = estado.aparenciaRelogio.familiaHorario == FamiliaHorarioRelogio::ORBITRON;
+    const auto* fontesDigitos = orbitron ? FONTES_DIGITOS_ORBITRON : FONTES_DIGITOS_NOTO;
+    const uint32_t* tamanhos = orbitron ? TAMANHOS_HORARIO_ORBITRON : TAMANHOS_HORARIO_NOTO_SANS;
+    const size_t quantidadeTamanhos = orbitron
+        ? sizeof(TAMANHOS_HORARIO_ORBITRON) / sizeof(*tamanhos)
+        : sizeof(TAMANHOS_HORARIO_NOTO_SANS) / sizeof(*tamanhos);
+    const uint32_t tamanho = tamanhoHorarioValido(
+        estado.aparenciaRelogio.familiaHorario, estado.aparenciaRelogio.tamanhoHorario
+    ) ? estado.aparenciaRelogio.tamanhoHorario :
+        tamanhoHorarioPadrao(estado.aparenciaRelogio.familiaHorario);
+    size_t indiceTamanho = quantidadeTamanhos - 1;
+    for (size_t indice = 0; indice < quantidadeTamanhos; ++indice) {
+        if (tamanhos[indice] == tamanho) {
+            indiceTamanho = indice;
+            break;
+        }
+    }
+    const auto* fonteHorario = fontesDigitos[indiceTamanho + 1][(pesos.horasMinutos - 400) / 100];
+    const auto* fonteSegundos = fontesDigitos[0][(pesos.textosPequenos - 400) / 100];
+    aparenciaRelogioMudou |= fontesPequenasRelogio != fontesPequenas ||
+        fonteHorarioRelogio != fonteHorario || fonteSegundosRelogio != fonteSegundos;
+    fontesPequenasRelogio = fontesPequenas;
+    fonteHorarioRelogio = fonteHorario;
+    fonteSegundosRelogio = fonteSegundos;
+    const bool aparenciaDaTelaMudou = coresMudaram ||
+        (estado.tela == TelaUiTftPoc::RELOGIO && aparenciaRelogioMudou);
+
     const bool inversaoMudou =
         estado.coresInvertidas != coresInvertidasAplicadas;
     if (inversaoMudou) {
@@ -3145,7 +3278,7 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
     const bool podeAtualizarParcial =
         possuiEstadoAnterior &&
         !acordando &&
-        !coresMudaram;
+        !aparenciaDaTelaMudou;
     if (
         podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::CONECTANDO_RADIO_WEB &&
@@ -3199,10 +3332,10 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         !possuiEstadoAnterior ||
         acordando ||
         estado.tela != estadoAnterior.tela;
-    const bool redesenharCores =
+    const bool redesenharAparencia =
         possuiEstadoAnterior &&
         !acordando &&
-        coresMudaram &&
+        aparenciaDaTelaMudou &&
         estado.tela == estadoAnterior.tela &&
         !composicaoAlarmesMudou &&
         !composicaoConfiguracoesMudou;
@@ -3216,7 +3349,7 @@ void processarUiTftPoc(const EstadoUiTftPoc& estado) {
         limparConteudoTela();
         desenharConfiguracoes(estado);
         camposRedesenhados = 1;
-    } else if (redesenharCores) {
+    } else if (redesenharAparencia) {
         if (
             estado.tela == TelaUiTftPoc::CONFIGURACOES &&
             !estado.configuracoesEmLista

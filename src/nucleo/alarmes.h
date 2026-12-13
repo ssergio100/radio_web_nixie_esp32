@@ -83,6 +83,8 @@ struct ProximoAlarme {
     uint8_t minuto = 0;
     char recorrencia[16] = {};
     char fonte[16] = {};
+    uint8_t diaSemana = 0;
+    bool hoje = false;
 };
 
 // Garante o som padrão na FFat e carrega as regras persistidas para a RAM.

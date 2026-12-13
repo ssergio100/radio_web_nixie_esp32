@@ -385,6 +385,9 @@ bool obterProximoAlarme(ProximoAlarme& proximo) {
     proximo.disponivel = true;
     proximo.hora = melhor->hora;
     proximo.minuto = melhor->minuto;
+    proximo.diaSemana = static_cast<uint8_t>(melhorDataLocal.tm_wday);
+    proximo.hoje = melhorDataLocal.tm_year == agoraLocal.tm_year &&
+        melhorDataLocal.tm_yday == agoraLocal.tm_yday;
 
     if (melhor->execucaoUnica) {
         snprintf(

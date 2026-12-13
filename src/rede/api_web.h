@@ -3,6 +3,14 @@
 
 class WebServer;
 
+void responderAparenciaRelogio(WebServer& servidor);
+void atualizarAparenciaRelogioPelaApi(WebServer& servidor);
+void responderCoordenadasPrevisaoClima(WebServer& servidor);
+void atualizarCoordenadasPrevisaoClimaPelaApi(WebServer& servidor);
+void responderConfiguracaoProvedorClima(WebServer& servidor);
+void atualizarConfiguracaoProvedorClimaPelaApi(WebServer& servidor);
+void responderPrevisaoRelogio(WebServer& servidor);
+
 // ===== Alarmes =====
 void responderListaAlarmes(WebServer& servidor);
 void adicionarAlarmePelaApi(WebServer& servidor);

@@ -9,6 +9,7 @@
 #include "src/nucleo/configuracao.h"
 #include "src/audio/dfplayer.h"
 #include "src/nucleo/relogio.h"
+#include "src/perifericos/sensor_clima.h"
 #include "src/render/display_radio.h"
 
 namespace {
@@ -322,6 +323,14 @@ String criarStatusSistemaJson() {
     adicionarStatusChime(documento);
     adicionarStatusWifi(documento);
     adicionarStatusMemoriaEUptime(documento);
+
+    const LeituraSensorClima leitura = obterLeituraSensorClima();
+    JsonObject sensor = documento["sensorClima"].to<JsonObject>();
+    sensor["valido"] = leitura.disponivel && leitura.valida;
+    if (leitura.disponivel && leitura.valida) {
+        sensor["temperaturaDecimosC"] = leitura.temperaturaDecimosC;
+        sensor["umidadeDecimosRh"] = leitura.umidadeDecimosRh;
+    }
 
     String respostaJson;
     serializeJson(documento, respostaJson);

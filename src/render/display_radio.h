@@ -117,6 +117,7 @@ void configurarCoresInterfaceTft(
     uint8_t verdeBase6,
     uint8_t verdeDestaque6
 );
+void configurarAparenciaRelogioTft(const AparenciaRelogio& aparencia);
 
 // Ajusta o PWM do backlight sem alterar o estado de repouso da tela.
 // O valor persistente fica entre 1% e 100%; repouso força 0% temporariamente.
@@ -229,10 +230,11 @@ struct EstadoUiTftPoc {
     uint8_t minuto = 0;
     uint8_t segundo = 0;
     char dataRelogio[40] = {};
+    bool climaAgora = false;
     ColunaPrevisaoClima colunasClima[QUANTIDADE_COLUNAS_PREVISAO_CLIMA];
     bool proximoAlarmeDisponivel = false;
     char proximoAlarmeHorario[6] = {};
-    char proximoAlarmeFonte[16] = {};
+    char proximoAlarmeDia[16] = {};
     bool chimeAtivo = false;
     bool climaValido = false;
     int16_t temperaturaDecimosC = 0;
@@ -240,6 +242,7 @@ struct EstadoUiTftPoc {
     int16_t volume = 0;
     uint8_t corBaseVerde6 = COR_TFT_BASE_VERDE_PADRAO;
     uint8_t corDestaqueVerde6 = COR_TFT_DESTAQUE_VERDE_PADRAO;
+    AparenciaRelogio aparenciaRelogio = {};
     uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigado = true;
     bool coresInvertidas = TFT_CORES_INVERTIDAS;
