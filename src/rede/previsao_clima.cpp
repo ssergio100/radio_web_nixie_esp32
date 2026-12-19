@@ -24,12 +24,13 @@ constexpr int32_t DESLOCAMENTO_RELOGIO = FUSO_HORARIO_UTC_HORAS * 3600;
 constexpr uint32_t VALIDADE_GOOGLE_MS = 60U * 60U * 1000U;
 
 struct CondicaoClima {
-    TipoIconeClima diurna = TipoIconeClima::DESCONHECIDO;
-    TipoIconeClima noturna = TipoIconeClima::DESCONHECIDO;
     int8_t prioridade = -1;
     int16_t desempate = -1;
     bool usaInicioDaHora = false;
     const char* tipoGoogle = nullptr;
+    const char* descricao = nullptr;
+    IconeGoogleV4 v4Dia = IconeGoogleV4::DESCONHECIDO;
+    IconeGoogleV4 v4Noite = IconeGoogleV4::DESCONHECIDO;
 };
 
 struct AmostraClima {
@@ -38,6 +39,7 @@ struct AmostraClima {
     float temperatura = 0.0F;
     CondicaoClima condicao;
     int8_t dia = -1;
+    int8_t diaSolar = -1;
     int8_t precipitacaoPercentual = -1;
     uint8_t flags = 0;
 };
@@ -244,6 +246,29 @@ bool deslocamentoLocalValido(int32_t deslocamento) {
     return deslocamento >= -14 * 3600 && deslocamento <= 14 * 3600;
 }
 
+void aplicarDiaSolar(SnapshotClima& snapshot, int64_t dataCivil, time_t nascer, time_t por) {
+    if (nascer == por) {
+        return;
+    }
+    const auto aplicar = [=](AmostraClima& amostra) {
+        const auto dataLocal = [&amostra](time_t instante) {
+            return (static_cast<int64_t>(instante) + amostra.deslocamentoLocal) / SEGUNDOS_DIA;
+        };
+        if (amostra.dia >= 0 || dataLocal(amostra.instante) != dataCivil ||
+            dataLocal(nascer) != dataCivil || dataLocal(por) != dataCivil) {
+            return;
+        }
+        // Em latitudes elevadas, o intervalo iluminado pode abranger a meia-noite.
+        const bool dia = nascer < por ? amostra.instante >= nascer && amostra.instante < por :
+            amostra.instante >= nascer || amostra.instante < por;
+        amostra.diaSolar = dia ? 1 : 0;
+    };
+    aplicar(snapshot.atual);
+    for (size_t indice = 0; indice < snapshot.quantidadeHorarias; ++indice) {
+        aplicar(snapshot.horarias[indice]);
+    }
+}
+
 bool temperaturaValida(float temperatura) {
     return
         std::isfinite(temperatura) &&
@@ -289,21 +314,24 @@ void criarFiltroOpenMeteo(JsonDocument& filtro) {
     raiz["hourly"]["weather_code"] = true;
     raiz["hourly"]["is_day"] = true;
     raiz["hourly"]["precipitation_probability"] = true;
+    raiz["daily"]["sunrise"] = true;
+    raiz["daily"]["sunset"] = true;
 }
 
 CondicaoClima condicaoOpenMeteo(int codigo) {
-    const auto dia = classificarIconeClima(codigo, 1);
-    return {
-        dia.tipo, classificarIconeClima(codigo, 0).tipo, dia.prioridade,
-        static_cast<int16_t>(codigo), codigoClimaInstantaneo(codigo)
-    };
-}
-
-TipoIconeClima selecionarIcone(const CondicaoClima& condicao, int8_t dia) {
-    if (dia < 0 && condicao.diurna != condicao.noturna) {
-        return TipoIconeClima::DESCONHECIDO;
+    using V = IconeGoogleV4;
+    switch (codigo) {
+#define WMO(numero, prioridade, instantaneo, v4Dia, v4Noite, texto) \
+        case numero: return {prioridade, numero, instantaneo, nullptr, texto, \
+            V::v4Dia, V::v4Noite};
+#include "mapeamento_clima.inc"
+#undef WMO
+        default: {
+            CondicaoClima condicao;
+            condicao.desempate = static_cast<int16_t>(codigo);
+            return condicao;
+        }
     }
-    return dia == 0 ? condicao.noturna : condicao.diurna;
 }
 
 bool lerAmostraAtual(JsonVariantConst origem, int32_t deslocamento, AmostraClima& destino) {
@@ -403,7 +431,7 @@ bool interpretarRespostaOpenMeteo(
         quantidade > PREVISAO_CLIMA_MAXIMO_AMOSTRAS ||
         temperaturas.size() != quantidade ||
         codigos.size() != quantidade ||
-        dias.size() != quantidade
+        (!dias.isNull() && dias.size() != quantidade)
     ) {
         Serial.println("Previsao: arrays horarios desalinhados.");
         return false;
@@ -456,6 +484,16 @@ bool interpretarRespostaOpenMeteo(
         }
     }
     destino.quantidadeHorarias = quantidade;
+    const auto nascentes = documento["daily"]["sunrise"].as<JsonArrayConst>();
+    const auto poentes = documento["daily"]["sunset"].as<JsonArrayConst>();
+    for (size_t indice = 0; indice < nascentes.size(); ++indice) {
+        time_t nascer = 0;
+        time_t por = 0;
+        if (converterIsoLocal(nascentes[indice].as<const char*>(), deslocamento, nascer) &&
+            converterIsoLocal(poentes[indice].as<const char*>(), deslocamento, por)) {
+            aplicarDiaSolar(destino, (static_cast<int64_t>(nascer) + deslocamento) / SEGUNDOS_DIA, nascer, por);
+        }
+    }
     destino.valido = true;
     return true;
 }
@@ -529,7 +567,7 @@ bool consultarOpenMeteo(
         "https://%s/v1/forecast?latitude=%.6f&longitude=%.6f"
         "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,wind_speed_10m"
         "&hourly=temperature_2m,weather_code,is_day,precipitation_probability"
-        "&forecast_days=2&timezone=auto"
+        "&daily=sunrise,sunset&forecast_days=2&timezone=auto"
         "&temperature_unit=celsius&wind_speed_unit=kmh",
         PREVISAO_CLIMA_HOST,
         coordenadas.latitude,
@@ -573,60 +611,24 @@ bool converterIsoUtcGoogle(const char* texto, time_t& instante) {
 }
 
 CondicaoClima condicaoGoogle(const char* codigo) {
-    using Icone = TipoIconeClima;
+    using V = IconeGoogleV4;
     struct Mapeamento {
         const char* codigo;
-        Icone icone;
         int8_t prioridade;
+        V v4Dia;
+        V v4Noite;
+        const char* descricao;
     };
     static constexpr Mapeamento TIPOS[] = {
-        {"CLEAR", Icone::SOL, 0},
-        {"MOSTLY_CLEAR", Icone::PARCIAL, 1},
-        {"PARTLY_CLOUDY", Icone::PARCIAL, 1},
-        {"MOSTLY_CLOUDY", Icone::NUBLADO, 2},
-        {"CLOUDY", Icone::NUBLADO, 2},
-        {"FOG", Icone::NEVOA, 3},
-        {"LIGHT_RAIN_SHOWERS", Icone::CHUVA, 5},
-        {"LIGHT_RAIN", Icone::CHUVA, 5},
-        {"WIND_AND_RAIN", Icone::CHUVA, 5},
-        {"CHANCE_OF_SHOWERS", Icone::CHUVA, 5},
-        {"SCATTERED_SHOWERS", Icone::CHUVA, 5},
-        {"RAIN_SHOWERS", Icone::CHUVA, 5},
-        {"LIGHT_TO_MODERATE_RAIN", Icone::CHUVA, 5},
-        {"RAIN", Icone::CHUVA, 5},
-        {"HEAVY_RAIN_SHOWERS", Icone::CHUVA_FORTE, 6},
-        {"MODERATE_TO_HEAVY_RAIN", Icone::CHUVA_FORTE, 6},
-        {"HEAVY_RAIN", Icone::CHUVA_FORTE, 6},
-        {"RAIN_PERIODICALLY_HEAVY", Icone::CHUVA_FORTE, 6},
-        {"LIGHT_SNOW_SHOWERS", Icone::NEVE, 7},
-        {"CHANCE_OF_SNOW_SHOWERS", Icone::NEVE, 7},
-        {"SCATTERED_SNOW_SHOWERS", Icone::NEVE, 7},
-        {"SNOW_SHOWERS", Icone::NEVE, 7},
-        {"HEAVY_SNOW_SHOWERS", Icone::NEVE, 7},
-        {"LIGHT_TO_MODERATE_SNOW", Icone::NEVE, 7},
-        {"MODERATE_TO_HEAVY_SNOW", Icone::NEVE, 7},
-        {"SNOW", Icone::NEVE, 7},
-        {"LIGHT_SNOW", Icone::NEVE, 7},
-        {"HEAVY_SNOW", Icone::NEVE, 7},
-        {"SNOW_PERIODICALLY_HEAVY", Icone::NEVE, 7},
-        {"BLOWING_SNOW", Icone::NEVE, 7},
-        {"RAIN_AND_SNOW", Icone::CHUVA_E_NEVE, 8},
-        {"FREEZING_RAIN", Icone::CONGELANTE, 8},
-        {"THUNDERSTORM", Icone::TEMPESTADE, 9},
-        {"THUNDERSHOWER", Icone::TEMPESTADE, 9},
-        {"LIGHT_THUNDERSTORM_RAIN", Icone::TEMPESTADE, 9},
-        {"SCATTERED_THUNDERSTORMS", Icone::TEMPESTADE, 9},
-        {"HEAVY_THUNDERSTORM", Icone::TEMPESTADE, 9},
-        {"SNOWSTORM", Icone::NEVE, 7},
-        {"HEAVY_SNOW_STORM", Icone::NEVE, 7},
-        {"HAIL", Icone::GRANIZO, 10},
-        {"HAIL_SHOWERS", Icone::GRANIZO, 10}
+#define GOOGLE(tipo, prioridade, dia, noite, texto) \
+        {tipo, prioridade, V::dia, V::noite, texto},
+#include "mapeamento_clima.inc"
+#undef GOOGLE
     };
-    for (const Mapeamento& tipo : TIPOS) {
+    for (const auto& tipo : TIPOS) {
         if (strcmp(codigo, tipo.codigo) == 0) {
-            const Icone noturna = tipo.icone == Icone::SOL ? Icone::NOITE_LIMPA :
-                tipo.icone == Icone::PARCIAL ? Icone::NOITE_NUBLADA : tipo.icone;
-            return {tipo.icone, noturna, tipo.prioridade, -1, true, tipo.codigo};
+            return {tipo.prioridade, -1, true, tipo.codigo,
+                tipo.descricao, tipo.v4Dia, tipo.v4Noite};
         }
     }
     return {};
@@ -680,6 +682,40 @@ bool consultarJsonGoogle(
     return baixarPrevisaoHttp(url, corpo, chave, campos) &&
         !deserializeJson(documento, corpo.obterDados(), corpo.obterTamanho()) &&
         documento.is<JsonObject>();
+}
+
+void completarDiaSolarGoogle(
+    const CoordenadasPrevisaoClima& coordenadas, const char* chave, SnapshotClima& destino
+) {
+    const auto faltaDia = [](const AmostraClima& amostra) {
+        return amostra.dia < 0 && (amostra.flags & AMOSTRA_CONDICAO) != 0;
+    };
+    bool precisaEventosSolares = faltaDia(destino.atual);
+    for (size_t indice = 0; !precisaEventosSolares && indice < destino.quantidadeHorarias; ++indice) {
+        precisaEventosSolares = faltaDia(destino.horarias[indice]);
+    }
+    if (!precisaEventosSolares) {
+        return;
+    }
+    JsonDocument documento;
+    if (!consultarJsonGoogle("forecast/days:lookup", "&days=2&pageSize=2",
+            "forecastDays.displayDate,forecastDays.sunEvents", coordenadas, chave, documento)) {
+        return;
+    }
+    for (JsonObjectConst dia : documento["forecastDays"].as<JsonArrayConst>()) {
+        const auto data = dia["displayDate"];
+        const int ano = data["year"] | 0;
+        const int mes = data["month"] | 0;
+        const int diaDoMes = data["day"] | 0;
+        const auto sol = dia["sunEvents"];
+        time_t nascer = 0;
+        time_t por = 0;
+        if (ano >= 2000 && dataCivilValida(ano, mes, diaDoMes) &&
+            converterIsoUtcGoogle(sol["sunriseTime"].as<const char*>(), nascer) &&
+            converterIsoUtcGoogle(sol["sunsetTime"].as<const char*>(), por)) {
+            aplicarDiaSolar(destino, diasCivis(ano, mes, diaDoMes), nascer, por);
+        }
+    }
 }
 
 bool consultarGoogleWeather(
@@ -742,6 +778,19 @@ bool consultarGoogleWeather(
             lerPercentualClima(hora["precipitation"]["probability"]["percent"]);
         ++destino.quantidadeHorarias;
     }
+    // currentConditions traz UTC. Usa o deslocamento da hora disponível
+    // mais recente até a amostra atual ou o da primeira hora da previsão.
+    destino.atual.deslocamentoLocal = destino.horarias[0].deslocamentoLocal;
+    for (size_t indice = 1; indice < destino.quantidadeHorarias; ++indice) {
+        const AmostraClima& hora = destino.horarias[indice];
+        if (hora.instante > destino.atual.instante) {
+            break;
+        }
+        destino.atual.deslocamentoLocal = hora.deslocamentoLocal;
+    }
+    // Libera a previsão horária antes de consultar a previsão solar opcional.
+    documento.clear();
+    completarDiaSolarGoogle(coordenadas, chave, destino);
     destino.instanteConsulta = instanteConsulta;
     destino.consultaGoogleMs = consultaGoogleMs;
     destino.fonteGoogle = true;
@@ -835,12 +884,18 @@ int16_t arredondarTemperatura(float valor) {
 }
 
 void preencherCondicaoColuna(const AmostraClima& amostra, ColunaPrevisaoClima& coluna) {
-    coluna.icone = selecionarIcone(amostra.condicao, amostra.dia);
-    coluna.condicaoDisponivel = coluna.icone != TipoIconeClima::DESCONHECIDO;
+    const int8_t dia = amostra.dia >= 0 ? amostra.dia : amostra.diaSolar;
+    const bool noite = dia == 0;
+    coluna.iconeV4 = noite ? amostra.condicao.v4Noite : amostra.condicao.v4Dia;
+    coluna.condicaoDisponivel = coluna.iconeV4 != IconeGoogleV4::DESCONHECIDO;
+    coluna.descricao = amostra.condicao.descricao;
     coluna.codigoWmo = amostra.condicao.desempate;
     coluna.tipoGoogle = amostra.condicao.tipoGoogle;
     coluna.diaAmostra = amostra.dia;
+    coluna.diaIconePadrao = dia < 0 && coluna.condicaoDisponivel;
+    coluna.diaIcone = coluna.diaIconePadrao ? 1 : dia;
     coluna.instanteAmostra = amostra.instante;
+    coluna.deslocamentoAmostra = amostra.deslocamentoLocal;
 }
 
 void preencherColunaFutura(
@@ -916,12 +971,11 @@ void preencherColunaFutura(
 void preencherColunaAtual(
     const SnapshotClima& snapshot,
     time_t agora,
-    const PeriodoDia& periodo,
     ColunaPrevisaoClima& coluna
 ) {
-    preencherRotulo(coluna, periodo, 0);
+    snprintf(coluna.rotulo, sizeof(coluna.rotulo), "Agora");
+    coluna.rotuloDisponivel = true;
     if (!snapshot.valido) {
-        coluna.icone = TipoIconeClima::DESCONHECIDO;
         return;
     }
     const time_t diferenca = snapshot.atual.instante - agora;
@@ -933,7 +987,6 @@ void preencherColunaAtual(
             PREVISAO_CLIMA_ADIANTAMENTO_ATUAL_MAXIMO_SEGUNDOS
         );
     if (!condicaoAtualValida) {
-        coluna.icone = TipoIconeClima::DESCONHECIDO;
         return;
     }
     coluna.umidadePercentual = snapshot.umidadeAtualPercentual;
@@ -1173,7 +1226,6 @@ bool obterPrevisaoClimaRelogio(
     preencherColunaAtual(
         snapshot,
         instanteAgora,
-        PERIODOS[periodoInicial],
         colunas[0]
     );
     const FontePrevisaoClima fonte = !snapshotDisponivel ? FontePrevisaoClima::NENHUMA :

@@ -7,14 +7,6 @@
 #include "src/nucleo/configuracao.h"
 #include "src/perifericos/nixie.h"
 
-// Calibracao usada no exemplo radio_nv3007_nixie: vermelho RGB565 fixo em
-// 31, azul em 0 e ajuste independente do verde de 6 bits para a interface e
-// para os valores de maior destaque.
-constexpr uint8_t COR_TFT_CANAL_VERDE_MINIMO = 0;
-constexpr uint8_t COR_TFT_CANAL_VERDE_MAXIMO = 63;
-constexpr uint8_t COR_TFT_BASE_VERDE_PADRAO = 30;
-constexpr uint8_t COR_TFT_DESTAQUE_VERDE_PADRAO = 38;
-
 constexpr uint16_t corRgb565(uint8_t r, uint8_t g, uint8_t b) {
     return static_cast<uint16_t>(
         ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3)
@@ -36,9 +28,6 @@ enum CorAparenciaRelogio : size_t {
     INFORMACOES_SECUNDARIAS_RELOGIO,
     DIVISORES_RELOGIO,
     ALARME_CHIME_RELOGIO,
-    TINTA_CLIMA_TEXTO,
-    TINTA_CLIMA_AMBAR,
-    TINTA_CLIMA_DESTAQUE,
     SEGUNDOS_RELOGIO,
     MINUTOS_RELOGIO,
     QUANTIDADE_CORES_APARENCIA
@@ -57,9 +46,6 @@ constexpr CampoAparenciaRelogio CAMPOS_APARENCIA_RELOGIO[] = {
     {"COR_RELOGIO_INFORMACOES_SECUNDARIAS", 0xB89458},
     {"COR_RELOGIO_DIVISORES", 0x514027},
     {"COR_RELOGIO_ALARME_CHIME", 0xFFA000},
-    {"WEATHER_INK_TEXT", 0xD9CFB7},
-    {"WEATHER_INK_AMBER", 0xE8B104},
-    {"WEATHER_INK_ACCENT", 0xF37736},
     {"COR_RELOGIO_SEGUNDOS", 0xB89458},
     {"COR_RELOGIO_MINUTOS", 0xFF5800}
 };
@@ -94,11 +80,25 @@ constexpr uint32_t tamanhoHorarioPadrao(FamiliaHorarioRelogio familia) {
 
 bool tamanhoHorarioValido(FamiliaHorarioRelogio familia, uint32_t tamanho);
 
+constexpr uint32_t COR_ORIGINAL_V4 = 0xFFFFFFFFU;
+constexpr const char* COMPONENTES_CLIMA_V4[] = {
+    "sun", "moon", "cloud", "rain", "snow", "lightning", "ice"
+};
+constexpr size_t QUANTIDADE_COMPONENTES_V4 = sizeof(COMPONENTES_CLIMA_V4) / sizeof(*COMPONENTES_CLIMA_V4);
+
+struct AparenciaIconesClima {
+    uint32_t coresV4[QUANTIDADE_COMPONENTES_V4] = {
+        COR_ORIGINAL_V4, COR_ORIGINAL_V4, COR_ORIGINAL_V4, COR_ORIGINAL_V4,
+        COR_ORIGINAL_V4, COR_ORIGINAL_V4, COR_ORIGINAL_V4
+    };
+};
+
 struct AparenciaRelogio {
     uint32_t cores[QUANTIDADE_CORES_APARENCIA];
     PesosFontesRelogio fontes;
     FamiliaHorarioRelogio familiaHorario = FamiliaHorarioRelogio::NOTO_SANS;
     uint32_t tamanhoHorario = 56;
+    AparenciaIconesClima iconesClima;
 };
 
 AparenciaRelogio carregarAparenciaRelogio();
@@ -137,8 +137,6 @@ constexpr uint16_t OPCOES_DURACAO_PROTECAO_NIXIE_MS[] = {
 struct ConfiguracoesUsuario {
     uint16_t repousoTftMinutos = 0;
     uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
-    uint8_t corBaseVerde6 = COR_TFT_BASE_VERDE_PADRAO;
-    uint8_t corDestaqueVerde6 = COR_TFT_DESTAQUE_VERDE_PADRAO;
     bool coresInvertidasTft = TFT_CORES_INVERTIDAS;
     int8_t atenuacaoPcm5102aDb = ATENUACAO_DIGITAL_PCM5102A_DB;
     uint16_t intervaloProtecaoNixieMin =

@@ -55,7 +55,6 @@ enum class ModoInterface {
     LISTA_NIXIES,
     CONFIGURAR_REPOUSO_TFT,
     CONFIGURAR_BRILHO_TFT,
-    CONFIGURAR_CORES_TFT,
     CONFIGURAR_INVERSAO_TFT,
     LISTA_AUDIO,
     CONFIGURAR_AUDIO
@@ -143,10 +142,6 @@ ConfiguracoesUsuario configuracoesUsuario;
 uint8_t indiceConfiguracaoSelecionada = 0;
 uint16_t repousoTftEmAjuste = 0;
 uint8_t brilhoTftEmAjuste = BRILHO_TFT_PADRAO_PERCENTUAL;
-uint8_t corBaseVerde6EmAjuste = COR_TFT_BASE_VERDE_PADRAO;
-uint8_t corDestaqueVerde6EmAjuste = COR_TFT_DESTAQUE_VERDE_PADRAO;
-uint8_t corBaseVerde6AntesDaPrevia = COR_TFT_BASE_VERDE_PADRAO;
-uint8_t corDestaqueVerde6AntesDaPrevia = COR_TFT_DESTAQUE_VERDE_PADRAO;
 bool coresInvertidasTftEmAjuste = TFT_CORES_INVERTIDAS;
 bool coresInvertidasTftAntesDaPrevia = TFT_CORES_INVERTIDAS;
 uint8_t indiceAudioSelecionado = 0;
@@ -304,10 +299,6 @@ void setup() {
     );
     configurarAtenuacaoDfPlayer(0);
     configurarBrilhoTft(configuracoesUsuario.brilhoTftPercentual);
-    configurarCoresInterfaceTft(
-        configuracoesUsuario.corBaseVerde6,
-        configuracoesUsuario.corDestaqueVerde6
-    );
     configurarInversaoCoresTft(configuracoesUsuario.coresInvertidasTft);
     iniciarControles();
     momentoUltimaAtividadeTftMs = millis();
@@ -1193,7 +1184,6 @@ void processarLeituraControles(
         case ModoInterface::LISTA_NIXIES:
         case ModoInterface::CONFIGURAR_REPOUSO_TFT:
         case ModoInterface::CONFIGURAR_BRILHO_TFT:
-        case ModoInterface::CONFIGURAR_CORES_TFT:
         case ModoInterface::CONFIGURAR_INVERSAO_TFT:
             processarControlesConfiguracoes(leitura);
             return;
@@ -1855,7 +1845,7 @@ void apresentarConfiguracoes() {
             "A: entra · B: volta",
             sizeof(dados.indicadorTopoDireito)
         );
-        dados.quantidadeItens = 6;
+        dados.quantidadeItens = 5;
         dados.itemSelecionado = indiceConfiguracaoSelecionada;
 
         char repouso[12];
@@ -1884,12 +1874,6 @@ void apresentarConfiguracoes() {
         );
         preencherItemConfiguracao(
             dados.itens[2],
-            "Cor da interface",
-            "A base · B destaque",
-            "Ajustar"
-        );
-        preencherItemConfiguracao(
-            dados.itens[3],
             "Inversão de cores",
             "Ajuste do painel",
             configuracoesUsuario.coresInvertidasTft
@@ -1897,13 +1881,13 @@ void apresentarConfiguracoes() {
                 : "Normal"
         );
         preencherItemConfiguracao(
-            dados.itens[4],
+            dados.itens[3],
             "Nixies",
             "",
             "Ajustar"
         );
         preencherItemConfiguracao(
-            dados.itens[5],
+            dados.itens[4],
             "Áudio",
             "Amplificador TPA2016D2",
             "Ajustar"
@@ -1948,24 +1932,6 @@ void apresentarConfiguracoes() {
                 "%u%%",
                 static_cast<unsigned>(brilhoTftEmAjuste)
             );
-        } else if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
-            strlcpy(
-                dados.titulo,
-                "Cor da interface",
-                sizeof(dados.titulo)
-            );
-            strlcpy(
-                dados.rotulo,
-                "Base / destaque",
-                sizeof(dados.rotulo)
-            );
-            snprintf(
-                dados.valor,
-                sizeof(dados.valor),
-                "G6 %u / G6 %u",
-                static_cast<unsigned>(corBaseVerde6EmAjuste),
-                static_cast<unsigned>(corDestaqueVerde6EmAjuste)
-            );
         } else {
             strlcpy(
                 dados.titulo,
@@ -1981,9 +1947,7 @@ void apresentarConfiguracoes() {
         }
         strlcpy(
             dados.ajuda,
-            modoInterface == ModoInterface::CONFIGURAR_CORES_TFT
-                ? "A gira: base · B gira: destaque"
-                : "B gira: altera · A confirma",
+            "B gira: altera · A confirma",
             sizeof(dados.ajuda)
         );
     }
@@ -2000,19 +1964,11 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
                 restaurarParametrosNixie();
             } else {
                 modoInterface = ModoInterface::LISTA_CONFIGURACOES;
-                indiceConfiguracaoSelecionada = 4;
+                indiceConfiguracaoSelecionada = 3;
             }
             apresentarConfiguracoes();
         } else {
-            if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
-                corBaseVerde6EmAjuste = corBaseVerde6AntesDaPrevia;
-                corDestaqueVerde6EmAjuste =
-                    corDestaqueVerde6AntesDaPrevia;
-                configurarCoresInterfaceTft(
-                    corBaseVerde6EmAjuste,
-                    corDestaqueVerde6EmAjuste
-                );
-            } else if (modoInterface == ModoInterface::CONFIGURAR_BRILHO_TFT) {
+            if (modoInterface == ModoInterface::CONFIGURAR_BRILHO_TFT) {
                 configurarBrilhoTft(configuracoesUsuario.brilhoTftPercentual);
             } else if (
                 modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
@@ -2035,7 +1991,7 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             deslocarIndiceLimitado(
                 indiceConfiguracaoSelecionada,
                 leitura.deslocamentoEncoderVolume,
-                6
+                5
             )
         );
         apresentarConfiguracoes();
@@ -2051,24 +2007,6 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             )
         );
         apresentarConfiguracoes();
-    } else if (
-        modoInterface == ModoInterface::CONFIGURAR_CORES_TFT &&
-        leitura.deslocamentoEncoderVolume != 0
-    ) {
-        const uint8_t anterior = corBaseVerde6EmAjuste;
-        corBaseVerde6EmAjuste = static_cast<uint8_t>(constrain(
-            static_cast<long>(corBaseVerde6EmAjuste) +
-                leitura.deslocamentoEncoderVolume,
-            static_cast<long>(COR_TFT_CANAL_VERDE_MINIMO),
-            static_cast<long>(COR_TFT_CANAL_VERDE_MAXIMO)
-        ));
-        if (anterior != corBaseVerde6EmAjuste) {
-            configurarCoresInterfaceTft(
-                corBaseVerde6EmAjuste,
-                corDestaqueVerde6EmAjuste
-            );
-            apresentarConfiguracoes();
-        }
     }
 
     if (leitura.deslocamentoEncoderNavegacao != 0) {
@@ -2101,21 +2039,6 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             if (alterou) {
                 configurarBrilhoTft(brilhoTftEmAjuste);
             }
-        } else if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
-            const uint8_t anterior = corDestaqueVerde6EmAjuste;
-            corDestaqueVerde6EmAjuste = static_cast<uint8_t>(constrain(
-                static_cast<long>(corDestaqueVerde6EmAjuste) +
-                    leitura.deslocamentoEncoderNavegacao,
-                static_cast<long>(COR_TFT_CANAL_VERDE_MINIMO),
-                static_cast<long>(COR_TFT_CANAL_VERDE_MAXIMO)
-            ));
-            alterou = anterior != corDestaqueVerde6EmAjuste;
-            if (alterou) {
-                configurarCoresInterfaceTft(
-                    corBaseVerde6EmAjuste,
-                    corDestaqueVerde6EmAjuste
-                );
-            }
         } else if (
             modoInterface == ModoInterface::CONFIGURAR_INVERSAO_TFT
         ) {
@@ -2140,7 +2063,7 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
 
     if (modoInterface == ModoInterface::LISTA_NIXIES) {
         modoInterface = ModoInterface::LISTA_CONFIGURACOES;
-        indiceConfiguracaoSelecionada = 4;
+        indiceConfiguracaoSelecionada = 3;
     } else if (modoInterface == ModoInterface::LISTA_CONFIGURACOES) {
         if (indiceConfiguracaoSelecionada == 0) {
             repousoTftEmAjuste = configuracoesUsuario.repousoTftMinutos;
@@ -2149,20 +2072,12 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
             brilhoTftEmAjuste = configuracoesUsuario.brilhoTftPercentual;
             modoInterface = ModoInterface::CONFIGURAR_BRILHO_TFT;
         } else if (indiceConfiguracaoSelecionada == 2) {
-            corBaseVerde6EmAjuste = configuracoesUsuario.corBaseVerde6;
-            corDestaqueVerde6EmAjuste =
-                configuracoesUsuario.corDestaqueVerde6;
-            corBaseVerde6AntesDaPrevia = corBaseVerde6EmAjuste;
-            corDestaqueVerde6AntesDaPrevia =
-                corDestaqueVerde6EmAjuste;
-            modoInterface = ModoInterface::CONFIGURAR_CORES_TFT;
-        } else if (indiceConfiguracaoSelecionada == 3) {
             coresInvertidasTftEmAjuste =
                 configuracoesUsuario.coresInvertidasTft;
             coresInvertidasTftAntesDaPrevia =
                 configuracoesUsuario.coresInvertidasTft;
             modoInterface = ModoInterface::CONFIGURAR_INVERSAO_TFT;
-        } else if (indiceConfiguracaoSelecionada == 4) {
+        } else if (indiceConfiguracaoSelecionada == 3) {
             modoInterface = ModoInterface::LISTA_NIXIES;
             indiceConfiguracaoSelecionada = 0;
         } else {
@@ -2180,19 +2095,12 @@ void processarControlesConfiguracoes(const LeituraControles& leitura) {
         salvarPreferenciasInterface();
         modoInterface = ModoInterface::LISTA_CONFIGURACOES;
         indiceConfiguracaoSelecionada = 1;
-    } else if (modoInterface == ModoInterface::CONFIGURAR_CORES_TFT) {
-        configuracoesUsuario.corBaseVerde6 = corBaseVerde6EmAjuste;
-        configuracoesUsuario.corDestaqueVerde6 =
-            corDestaqueVerde6EmAjuste;
-        salvarPreferenciasInterface();
-        modoInterface = ModoInterface::LISTA_CONFIGURACOES;
-        indiceConfiguracaoSelecionada = 2;
     } else {
         configuracoesUsuario.coresInvertidasTft =
             coresInvertidasTftEmAjuste;
         salvarPreferenciasInterface();
         modoInterface = ModoInterface::LISTA_CONFIGURACOES;
-        indiceConfiguracaoSelecionada = 3;
+        indiceConfiguracaoSelecionada = 2;
     }
     apresentarConfiguracoes();
 }

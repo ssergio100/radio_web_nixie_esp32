@@ -1038,6 +1038,27 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
     servidor.on("/api/aparencia", HTTP_PUT, []() {
         atualizarAparenciaRelogioPelaApi(servidor);
     });
+    servidor.on("/api/aparencia/icones-v4", HTTP_POST, []() {
+        responderGaleriaGoogleV4(servidor);
+    });
+
+
+#if RADIO_UI_TFT_POC
+    servidor.on("/layout_relogio.js", HTTP_GET, []() {
+        if (!enviarArquivoDaFfat("/layout_relogio.js", "application/javascript")) {
+            servidor.send(404, "text/plain", "Editor de layout não encontrado");
+        }
+    });
+    servidor.on("/api/aparencia/layout", HTTP_GET, []() {
+        responderLayoutRelogio(servidor);
+    });
+    servidor.on("/api/aparencia/layout", HTTP_PUT, []() {
+        atualizarLayoutRelogioPelaApi(servidor);
+    });
+    servidor.on("/api/aparencia/layout/previa", HTTP_POST, []() {
+        responderPreviaLayoutRelogio(servidor);
+    });
+#endif
 
     servidor.on("/api/clima/coordenadas", HTTP_GET, []() {
         responderCoordenadasPrevisaoClima(servidor);

@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <time.h>
 
-#include "src/render/icones_clima.h"
+#include "src/render/google_weather_v4.h"
 
 constexpr size_t QUANTIDADE_COLUNAS_PREVISAO_CLIMA = 3;
 
@@ -30,11 +30,15 @@ struct ColunaPrevisaoClima {
     int8_t precipitacaoPercentual = -1;
     int16_t ventoKmh = -1;
     FontePrevisaoClima fonte = FontePrevisaoClima::NENHUMA;
-    TipoIconeClima icone = TipoIconeClima::DESCONHECIDO;
+    IconeGoogleV4 iconeV4 = IconeGoogleV4::DESCONHECIDO;
+    const char* descricao = nullptr;
     int16_t codigoWmo = -1;
     const char* tipoGoogle = nullptr;
     int8_t diaAmostra = -1;
+    int8_t diaIcone = -1;
+    bool diaIconePadrao = false;
     time_t instanteAmostra = 0;
+    int32_t deslocamentoAmostra = 0;
 };
 
 struct OrigemPrevisaoClima {

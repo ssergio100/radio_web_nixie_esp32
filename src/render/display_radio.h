@@ -5,18 +5,8 @@
 
 #include "src/nucleo/configuracao.h"
 #include "src/nucleo/configuracoes_usuario.h"
+#include "src/nucleo/layout_relogio.h"
 #include "src/rede/previsao_clima.h"
-
-// ===== Tema e paleta do TFT =====
-
-struct PaletaUiTft {
-    uint16_t primaria;
-    uint16_t destaque;
-    uint16_t secundaria;
-    uint16_t atenuada;
-    uint16_t superficie;
-    uint16_t fundo;
-};
 
 void iniciarDisplay();
 
@@ -113,11 +103,10 @@ void mostrarConfiguracoes(const DadosDisplayConfiguracoes& dados);
 
 // Atualiza somente o modelo; a tarefa dedicada recompõe a tela com a nova
 // paleta fora do caminho crítico dos encoders.
-void configurarCoresInterfaceTft(
-    uint8_t verdeBase6,
-    uint8_t verdeDestaque6
-);
 void configurarAparenciaRelogioTft(const AparenciaRelogio& aparencia);
+bool publicarLayoutRelogio(const LayoutRelogio& layout, bool radio = false);
+bool obterPreviaLayoutRelogio(const LayoutRelogio& layout, bool climaAgora,
+    CaixaLayoutRelogio* caixas, CaixaLayoutRelogio* contornos, uint16_t* pixels, const AparenciaRelogio* tema, const bool* mostrarProvedor, bool radio = false);
 
 // Ajusta o PWM do backlight sem alterar o estado de repouso da tela.
 // O valor persistente fica entre 1% e 100%; repouso força 0% temporariamente.
@@ -236,13 +225,13 @@ struct EstadoUiTftPoc {
     char proximoAlarmeHorario[6] = {};
     char proximoAlarmeDia[16] = {};
     bool chimeAtivo = false;
+    bool coracaoAceso = false;
     bool climaValido = false;
     int16_t temperaturaDecimosC = 0;
     uint8_t umidadePercentual = 0;
     int16_t volume = 0;
-    uint8_t corBaseVerde6 = COR_TFT_BASE_VERDE_PADRAO;
-    uint8_t corDestaqueVerde6 = COR_TFT_DESTAQUE_VERDE_PADRAO;
     AparenciaRelogio aparenciaRelogio = {};
+    LayoutRelogio layoutRelogio = {};
     uint8_t brilhoTftPercentual = BRILHO_TFT_PADRAO_PERCENTUAL;
     bool tftLigado = true;
     bool coresInvertidas = TFT_CORES_INVERTIDAS;
@@ -273,6 +262,8 @@ struct MetricasUiTftPoc {
 
 bool iniciarUiTftPoc();
 void processarUiTftPoc(const EstadoUiTftPoc& estado);
+bool renderizarPreviaLayoutRelogio(const EstadoUiTftPoc& estado,
+    CaixaLayoutRelogio* caixas, CaixaLayoutRelogio* contornos, uint16_t* pixels);
 MetricasUiTftPoc obterMetricasUiTftPoc();
 
 #endif
