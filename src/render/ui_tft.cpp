@@ -1,3 +1,4 @@
+#include "src/render/estudio.h"
 #include "src/render/display_radio.h"
 
 #if RADIO_UI_TFT_POC
@@ -3707,7 +3708,10 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
         return;
     }
 
+    static bool usavaEstudio = false;
+    const bool usarEstudio = telaTemLayout && estudioAtivo();
     const bool podeAtualizarParcial =
+        usarEstudio == usavaEstudio &&
         possuiEstadoAnterior &&
         !acordando &&
         !aparenciaDaTelaMudou;
@@ -3762,7 +3766,19 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
         estado.tela != estadoAnterior.tela;
     const uint32_t inicioUs = micros();
     uint32_t camposRedesenhados = 0;
-    if (composicaoAlarmesMudou) {
+    usavaEstudio = usarEstudio && desenharEstudio(estado, telaInteiraMudou,
+        [](int x, int y, int largura, int altura, const uint16_t* pixels) {
+            tft.startWrite();
+            tft.writeAddrWindow(x, y, largura, altura);
+            for (int j = y; j < y + altura; ++j) {
+                memcpy(linhaCampo, pixels + j * TFT_LARGURA + x, largura * sizeof(uint16_t));
+                tft.writePixels(linhaCampo, largura);
+            }
+            tft.endWrite();
+        });
+    if (usavaEstudio) {
+        camposRedesenhados = 1;
+    } else if (composicaoAlarmesMudou) {
         limparConteudoTela();
         desenharConfiguracaoAlarmes(estado);
         camposRedesenhados = 1;

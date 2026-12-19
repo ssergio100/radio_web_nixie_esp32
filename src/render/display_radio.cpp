@@ -1,3 +1,4 @@
+#include "src/render/estudio.h"
 #include "src/render/display_radio.h"
 #include "src/audio/audio_radio.h"
 #include "src/nucleo/alarmes.h"
@@ -24,6 +25,7 @@ namespace {
     uint32_t momentoAlteracaoModeloTftMs = 0;
     StatusAudio ultimoStatusAudioTft = {};
     bool statusAudioTftDisponivel = false;
+    char ipEstudio[16] = {};
     bool wifiTftLigado = false;
     bool wifiTftConectado = false;
     int16_t wifiTftRssi = 0;
@@ -47,6 +49,7 @@ namespace {
     bool statusAudioTftMudou(const StatusAudio& atual) {
         return
             !statusAudioTftDisponivel ||
+            atual.estado != ultimoStatusAudioTft.estado ||
             atual.bitrate != ultimoStatusAudioTft.bitrate ||
             atual.bufferMilissegundos != ultimoStatusAudioTft.bufferMilissegundos ||
             strcmp(atual.codec, ultimoStatusAudioTft.codec) != 0;
@@ -254,14 +257,14 @@ namespace {
         preencherCabecalhoPrincipal(estado);
         estado.coracaoAceso = pulsoCoracaoAtivo;
         estado.climaAgora = climaAgoraRelogio;
-        if (!radio || radioUsaPrevisao) {
+        if (!radio || radioUsaPrevisao || estudioAtivo()) {
             memcpy(estado.colunasClima, colunasClimaRelogio, sizeof(estado.colunasClima));
         }
         estado.wifiLigado = wifiTftLigado;
         estado.proximoAlarmeDisponivel =
             proximoAlarmeRelogio.disponivel;
         if (proximoAlarmeRelogio.disponivel &&
-            (!radio || !layout.elementos[LAYOUT_PROXIMO_ALARME].oculto)) {
+            (!radio || estudioAtivo() || !layout.elementos[LAYOUT_PROXIMO_ALARME].oculto)) {
             snprintf(
                 estado.proximoAlarmeHorario,
                 sizeof(estado.proximoAlarmeHorario),
@@ -279,8 +282,7 @@ namespace {
         estado.layoutRelogio = layout;
     }
 
-    void preencherEstadoRadio(EstadoUiTftPoc& estado, const LayoutRelogio* layoutPrevia = nullptr) {
-        preencherEstadoRelogio(estado, true, layoutPrevia);
+    void preencherDadosRadio(EstadoUiTftPoc& estado) {
         copiarTextoTft(
             estado.estacao,
             sizeof(estado.estacao),
@@ -305,6 +307,12 @@ namespace {
         }
         estado.wifiConectado = wifiTftConectado;
         estado.wifiRssi = wifiTftRssi;
+        if (estudioAtivo()) copiarTextoTft(estado.wifiIp, sizeof(estado.wifiIp), ipEstudio);
+    }
+
+    void preencherEstadoRadio(EstadoUiTftPoc& estado, const LayoutRelogio* layoutPrevia = nullptr) {
+        preencherEstadoRelogio(estado, true, layoutPrevia);
+        preencherDadosRadio(estado);
     }
 
     void preencherEstadoUiTftPoc(EstadoUiTftPoc& estado) {
@@ -354,6 +362,7 @@ namespace {
             case TelaDisplay::RELOGIO:
                 estado.tela = TelaUiTftPoc::RELOGIO;
                 preencherEstadoRelogio(estado);
+                if (estudioAtivo()) preencherDadosRadio(estado);
                 break;
 
             case TelaDisplay::ALARME:
@@ -591,7 +600,7 @@ namespace {
         bool horarioMudou =
             disponivelAgora != horarioRelogioDisponivel;
         if (disponivelAgora) {
-            const bool segundosVisiveis = telaAtual != TelaDisplay::RADIO ||
+            const bool segundosVisiveis = estudioAtivo() || telaAtual != TelaDisplay::RADIO ||
                 !layoutRadioAtual.elementos[LAYOUT_SEGUNDOS].oculto;
             const bool minutosVisiveis = telaAtual != TelaDisplay::RADIO ||
                 !layoutRadioAtual.elementos[LAYOUT_MINUTOS].oculto;
@@ -653,7 +662,7 @@ namespace {
 
         bool previsaoMudou = false;
         if (telaAtual == TelaDisplay::RELOGIO ||
-            (telaAtual == TelaDisplay::RADIO && radioUsaPrevisao)) {
+            (telaAtual == TelaDisplay::RADIO && (radioUsaPrevisao || estudioAtivo()))) {
             ColunaPrevisaoClima colunasAgora[
                 QUANTIDADE_COLUNAS_PREVISAO_CLIMA
             ] = {};
@@ -697,6 +706,10 @@ namespace {
         const StatusAudio status = obterStatusAudio();
         const bool conectado = WiFi.status() == WL_CONNECTED;
         const int16_t rssi = conectado ? WiFi.RSSI() : 0;
+        if (estudioAtivo() && conectado) {
+            const IPAddress ip = WiFi.localIP();
+            snprintf(ipEstudio, sizeof(ipEstudio), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+        }
         const bool mudou =
             statusAudioTftMudou(status) ||
             conectado != wifiTftConectado ||
@@ -907,6 +920,52 @@ void configurarAparenciaRelogioTft(const AparenciaRelogio& aparencia) {
 }
 
 #if RADIO_UI_TFT_POC
+void atualizarDisplayEstudio() {
+    BloqueioDisplay bloqueio;
+    if (bloqueio.foiAdquirido()) solicitarApresentacao();
+}
+
+bool capturarEstadoEstudio(EstadoUiTftPoc& estado) {
+    {
+        BloqueioDisplay bloqueio;
+        if (!bloqueio.foiAdquirido() || !disponivel) return false;
+        memset(&estado, 0, sizeof(estado));
+        estado.volume = volumeBarraInferior;
+        preencherDadosRadio(estado);
+    }
+    struct tm agora = {};
+    estado.horarioDisponivel = obterDataHoraLocal(agora);
+    if (estado.horarioDisponivel) {
+        estado.hora = agora.tm_hour;
+        estado.minuto = agora.tm_min;
+        estado.segundo = agora.tm_sec;
+        formatarDataCabecalhoRelogioTft(agora, estado.dataRelogio, sizeof(estado.dataRelogio));
+    }
+    ProximoAlarme alarme{};
+    estado.proximoAlarmeDisponivel = obterProximoAlarme(alarme);
+    if (estado.proximoAlarmeDisponivel) {
+        snprintf(estado.proximoAlarmeHorario, sizeof(estado.proximoAlarmeHorario), "%02u:%02u", alarme.hora, alarme.minuto);
+        copiarTextoTft(estado.proximoAlarmeDia, sizeof(estado.proximoAlarmeDia),
+            alarme.hoje ? "Hoje" : nomeDiaSemanaRelogioTft(alarme.diaSemana, true));
+    }
+    const auto sensor = obterLeituraSensorClima();
+    estado.climaValido = sensor.disponivel && sensor.valida;
+    estado.temperaturaDecimosC = sensor.temperaturaDecimosC;
+    estado.umidadePercentual = arredondarUmidadePercentual(sensor.umidadeDecimosRh);
+    obterPrevisaoClimaRelogio(estado.horarioDisponivel ? &agora : nullptr, estado.colunasClima);
+    estado.wifiConectado = WiFi.status() == WL_CONNECTED;
+    if (estado.wifiConectado) {
+        estado.wifiRssi = WiFi.RSSI();
+        WiFi.localIP().toString().toCharArray(estado.wifiIp, sizeof(estado.wifiIp));
+    }
+    const auto audio = obterStatusAudio();
+    estado.dadosWebValidos = audio.estado == EstadoAudio::TOCANDO;
+    estado.bitrate = audio.bitrate;
+    estado.bufferMs = audio.bufferMilissegundos;
+    copiarTextoTft(estado.codec, sizeof(estado.codec), audio.codec);
+    return true;
+}
+
 bool publicarLayoutRelogio(const LayoutRelogio& layout, bool radio) {
     {
         BloqueioDisplay bloqueio;
@@ -1156,11 +1215,11 @@ void processarDisplay() {
         const bool forcarAtualizacao = atualizacaoPendente;
         atualizacaoPendente = false;
 
-        if (telaAtual == TelaDisplay::RELOGIO) {
+        if (telaAtual == TelaDisplay::RELOGIO || telaAtual == TelaDisplay::RADIO) {
             atualizarTelaRelogio(forcarAtualizacao);
-        } else if (telaAtual == TelaDisplay::RADIO) {
-            atualizarTelaRelogio(forcarAtualizacao);
-            atualizarDadosRadioWeb(forcarAtualizacao);
+            if (telaAtual == TelaDisplay::RADIO || estudioAtivo()) {
+                atualizarDadosRadioWeb(forcarAtualizacao);
+            }
         }
 
 #if RADIO_UI_TFT_POC

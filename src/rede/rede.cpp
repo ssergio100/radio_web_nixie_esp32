@@ -1,3 +1,4 @@
+#include "src/render/estudio.h"
 #include "src/rede/rede.h"
 
 #include <Arduino.h>
@@ -711,6 +712,7 @@ String obterNomeArquivoSeguro(
         nome == "." ||
         nome == ".." ||
         nome.startsWith(".") ||
+        nome.equalsIgnoreCase("studio1.bin") || nome.equalsIgnoreCase("studio2.bin") ||
         nome == "alarme_padrao.wav" ||
         nome == "alarmes.tmp" ||
         nome == "alarmes.bak" ||
@@ -1044,6 +1046,13 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
 
 
 #if RADIO_UI_TFT_POC
+    iniciarEstudio(servidor);
+    servidor.on("/estudio", HTTP_GET, []() {
+        servidor.sendHeader("Cache-Control", "no-store");
+        if (!enviarPaginaHtmlDaFfat("/editor_tft_autonomo.html")) {
+            servidor.send(404, "text/plain", "Envie editor_tft_autonomo.html pelo menu Arquivos.");
+        }
+    });
     servidor.on("/layout_relogio.js", HTTP_GET, []() {
         if (!enviarArquivoDaFfat("/layout_relogio.js", "application/javascript")) {
             servidor.send(404, "text/plain", "Editor de layout não encontrado");
