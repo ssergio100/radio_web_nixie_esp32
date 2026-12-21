@@ -2,9 +2,8 @@
 
 Projeto PlatformIO independente para separar o codec e o transporte HTTP dos
 demais serviços do rádio. Ele usa o mesmo ESP32-S3 N16R8, PCM5102A, TPA2016D2
-e configuração de rede do firmware principal. A ESP32-audioI2S está fixada no
-commit `59bf36b214580ad2d1157748cd0268c9376d6640`, tag oficial 3.4.7 e base da
-cópia anteriormente vendorizada no projeto.
+e configuração de rede do firmware principal. O exemplo usa a mesma cópia local da
+[ESP32-audioI2S](../../lib/ESP32-audioI2S/README.md) do firmware principal.
 
 O teste percorre, na ordem do programa principal, todas as estações confirmadas
 como AAC: Antena 1, BBC Radio 6 Music, Nova Brasil, Antena 1 Newradio, Clube FM
