@@ -1,6 +1,7 @@
 #include "src/render/estudio.h"
 
 #if RADIO_UI_TFT_POC
+#include "src/nucleo/radios.h"
 #include <ArduinoJson.h>
 #include <FFat.h>
 #include <Preferences.h>
@@ -9,6 +10,7 @@
 #include <esp_heap_caps.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -24,7 +26,8 @@ constexpr const char* ARQUIVOS[] = {"", "/studio1.bin", "/studio2.bin", "/layout
 // Os índices fazem parte do formato TFT1. Novos campos entram no final.
 enum Campo : uint8_t {
     HORA, MINUTO, SEGUNDO, DATA, ALARME, INTERNO, SENSOR, TEMP, CLIMA, CHUVA, UMIDADE, VENTO,
-    MAXIMA, MINIMA, RADIO, ESTADO, VOLUME, CODEC, BITRATE, BUFFER, WIFI, IP, RAM, DESCRICAO, TOTAL
+    MAXIMA, MINIMA, RADIO, ESTADO, VOLUME, CODEC, BITRATE, BUFFER, WIFI, IP, RAM, DESCRICAO, WIFI_LIGADO, WIFI_CONECTADO, QUALIDADE_WIFI, ESTADO_ALARME, ESTADO_CHIME, CLIMA_PROXIMO, CLIMA_SEGUINTE, MINIMA_SEGUINTE, MAXIMA_SEGUINTE, PROVEDOR_CLIMA, POSICAO_RADIO, TOTAL_RADIOS,
+    PERIODO_PROXIMO, PERIODO_SEGUINTE, ESTRELAS_RADIO, TOTAL
 };
 struct CampoEstudio {
     const char* id;
@@ -40,17 +43,94 @@ constexpr CampoEstudio campos[] = {
     {"alarme","Relógio","Próximo alarme","text"},
     {"interno","Ambiente","Temp. interna","decimal","°C",1},
     {"sensor","Ambiente","Umidade interna","percentage","%"},
-    {"temp","Clima","Temperatura","integer","°C"}, {"clima","Clima","Condição","icon"},
+    {"temp","Clima","Temperatura atual","integer","°C"}, {"clima","Clima","Clima · Agora","icon"},
     {"chuva","Clima","Chuva","percentage","%"}, {"umidade","Clima","Umidade","percentage","%"},
     {"vento","Clima","Vento","integer"," km/h"}, {"max","Clima","Máxima do próximo período","integer","°C"},
     {"minima","Clima","Mínima do próximo período","integer","°C"},
-    {"radio","Rádio","Emissora","text"}, {"estado","Rádio","Estado","text"},
+    {"radio","Rádio","Emissora","text"}, {"estado","Rádio","Estado","enum"},
     {"volume","Rádio","Volume","integer"}, {"codec","Áudio","Codec","text"},
     {"bitrate","Áudio","Bitrate","integer"," kbps"}, {"buffer","Áudio","Buffer","decimal"," s",1},
     {"wifi","Rede","Sinal Wi-Fi","integer"," dBm"}, {"ip","Rede","IP","text"},
-    {"ram","Sistema","RAM livre","integer"," KB"}, {"descricao","Clima","Descrição","text"}
+    {"ram","Sistema","RAM livre","integer"," KB"}, {"descricao","Clima","Descrição","text"},
+    {"wifiLigado","Rede","Wi-Fi habilitado","boolean"},
+    {"wifiConectado","Rede","Wi-Fi conectado","boolean"},
+    {"wifiQualidade","Rede","Wi-Fi","enum"},
+    {"estadoAlarme","Relógio","Alarme","enum"},
+    {"chime","Relógio","Chime","enum"},
+    {"climaProximo","Clima","Clima · Próximo período","icon"},
+    {"climaSeguinte","Clima","Clima · Período seguinte","icon"},
+    {"minimaSeguinte","Clima","Mínima do período seguinte","integer","°C"},
+    {"maxSeguinte","Clima","Máxima do período seguinte","integer","°C"},
+    {"provedorClima","Clima","Provedor do clima","enum"},
+    {"posicaoRadio","Rádio","Posição da emissora","integer"},
+    {"totalRadios","Rádio","Total de emissoras","integer"},
+    {"periodoProximo","Clima","Nome do próximo período","text"},
+    {"periodoSeguinte","Clima","Nome do período seguinte","text"},
+    {"estrelasRadio","Rádio","Estrelas da emissora","integer"}
 };
 static_assert(sizeof(campos) / sizeof(*campos) == TOTAL);
+// O catálogo e as barras de temas já gravados usam os mesmos limites.
+struct EscalaBarra {
+    int minimo, maximo;
+};
+EscalaBarra escalaBarra(int campo) {
+    switch (campo) {
+        case VOLUME: return {VOLUME_MINIMO,VOLUME_MAXIMO};
+        case HORA: return {0,23};
+        case MINUTO: case SEGUNDO: return {0,59};
+        case ESTRELAS_RADIO: return {0,5};
+        case BUFFER: return {0,100};
+        default: return {0,strcmp(campos[campo].tipo,"percentage")==0 ? 100 : 0};
+    }
+}
+
+struct EstadoWifi {
+    const char* valor;
+    const char* nome;
+};
+constexpr EstadoWifi ESTADOS_WIFI[]={
+    {"Desabilitado","Desabilitado"}, {"Desconectado","Habilitado, sem conexão"},
+    {"Fraco","Sinal fraco"}, {"Regular","Sinal regular"},
+    {"Bom","Sinal bom"}, {"Excelente","Sinal excelente"}
+};
+const EstadoWifi& estadoWifi(const EstadoUiTftPoc& e) {
+    if (!e.wifiLigado) return ESTADOS_WIFI[0];
+    if (!e.wifiConectado) return ESTADOS_WIFI[1];
+    if (e.wifiRssi>=-55) return ESTADOS_WIFI[5];
+    if (e.wifiRssi>=-67) return ESTADOS_WIFI[4];
+    if (e.wifiRssi>=-75) return ESTADOS_WIFI[3];
+    return ESTADOS_WIFI[2];
+}
+constexpr const char* ESTADOS_RADIO[]={"Selecionada","Conectando...","Bufferizando...","Reproduzindo","Reconectando...","Mudo"};
+
+constexpr const char* ESTADOS_ATIVACAO[]={"Desabilitado","Habilitado"};
+
+void incluirEstados(JsonObject variavel,int campo) {
+    if (strcmp(campos[campo].tipo,"enum") && strcmp(campos[campo].tipo,"boolean")) return;
+    auto opcoes=variavel["options"].to<JsonArray>();
+    auto adicionar=[&](const char* valor,const char* nome) {
+        auto item=opcoes.add<JsonObject>();
+        item["value"]=valor;
+        item["label"]=nome;
+    };
+    if (campo==WIFI_LIGADO || campo==WIFI_CONECTADO) {
+        adicionar("true",campo==WIFI_LIGADO?"Habilitado":"Conectado");
+        adicionar("false",campo==WIFI_LIGADO?"Desabilitado":"Desconectado");
+    } else if (campo==ESTADO_ALARME || campo==ESTADO_CHIME) {
+        for (auto nome : ESTADOS_ATIVACAO) adicionar(nome,nome);
+    } else if (campo==PROVEDOR_CLIMA) {
+        adicionar("google","Google");
+        adicionar("openMeteo","Open-Meteo");
+    } else if (campo==QUALIDADE_WIFI) {
+        for (const auto& estado : ESTADOS_WIFI) adicionar(estado.valor,estado.nome);
+    } else {
+        for (auto nome : ESTADOS_RADIO) adicionar(nome,nome);
+    }
+}
+
+constexpr Campo IMAGENS_CLIMA[]={CLIMA,CLIMA_PROXIMO,CLIMA_SEGUINTE};
+static_assert(sizeof(IMAGENS_CLIMA)/sizeof(*IMAGENS_CLIMA)==QUANTIDADE_COLUNAS_PREVISAO_CLIMA);
+
 struct Valores {
     char texto[TOTAL][72];
     void ler(const EstadoUiTftPoc& e) {
@@ -62,6 +142,8 @@ struct Valores {
             snprintf(texto[SEGUNDO], 72, "%02u", e.segundo);
             strlcpy(texto[DATA], e.dataRelogio, 72);
         }
+        strlcpy(texto[ESTADO_ALARME],ESTADOS_ATIVACAO[e.alarmeHabilitado?1:0],72);
+        strlcpy(texto[ESTADO_CHIME],ESTADOS_ATIVACAO[e.chimeAtivo?1:0],72);
         if (e.proximoAlarmeDisponivel)
             snprintf(texto[ALARME], 72, "%s às %s", e.proximoAlarmeDia, e.proximoAlarmeHorario);
         if (e.climaValido) {
@@ -69,24 +151,43 @@ struct Valores {
             numero(SENSOR, e.umidadePercentual);
         }
         const auto& c = e.colunasClima[0];
+        // A visibilidade da marca no layout nativo não deve apagar a variável do Estúdio.
+        if (e.fontePrevisao==FontePrevisaoClima::GOOGLE) strcpy(texto[PROVEDOR_CLIMA],"google");
+        else if (e.fontePrevisao==FontePrevisaoClima::OPEN_METEO) strcpy(texto[PROVEDOR_CLIMA],"openMeteo");
         if (c.temperaturaMinimaDisponivel) numero(TEMP, c.temperaturaMinimaC);
-        if (c.condicaoDisponivel && c.iconeV4 != IconeGoogleV4::DESCONHECIDO)
-            strlcpy(texto[CLIMA], nomeIconeGoogleV4(c.iconeV4), 72);
+        for (size_t i=0;i<QUANTIDADE_COLUNAS_PREVISAO_CLIMA;++i) {
+            const auto& coluna=e.colunasClima[i];
+            if (coluna.condicaoDisponivel && coluna.iconeV4!=IconeGoogleV4::DESCONHECIDO)
+                strlcpy(texto[IMAGENS_CLIMA[i]],nomeIconeGoogleV4(coluna.iconeV4),72);
+        }
         if (c.descricao) strlcpy(texto[DESCRICAO], c.descricao, 72);
         if (c.precipitacaoPercentual >= 0) numero(CHUVA, c.precipitacaoPercentual);
         if (c.umidadePercentual >= 0) numero(UMIDADE, c.umidadePercentual);
         if (c.ventoKmh >= 0) numero(VENTO, c.ventoKmh);
-        const auto& proximo = e.colunasClima[1];
-        if (proximo.temperaturaMaximaDisponivel) numero(MAXIMA, proximo.temperaturaMaximaC);
-        if (proximo.temperaturaMinimaDisponivel) numero(MINIMA, proximo.temperaturaMinimaC);
+        auto extremos = [&](const ColunaPrevisaoClima& periodo, Campo minima, Campo maxima) {
+            if (periodo.temperaturaMinimaDisponivel) numero(minima, periodo.temperaturaMinimaC);
+            if (periodo.temperaturaMaximaDisponivel) numero(maxima, periodo.temperaturaMaximaC);
+        };
+        if (e.colunasClima[1].rotuloDisponivel)
+            strlcpy(texto[PERIODO_PROXIMO], e.colunasClima[1].rotulo, sizeof(texto[PERIODO_PROXIMO]));
+        if (e.colunasClima[2].rotuloDisponivel)
+            strlcpy(texto[PERIODO_SEGUINTE], e.colunasClima[2].rotulo, sizeof(texto[PERIODO_SEGUINTE]));
+        extremos(e.colunasClima[1], MINIMA, MAXIMA);
+        extremos(e.colunasClima[2], MINIMA_SEGUINTE, MAXIMA_SEGUINTE);
         strlcpy(texto[RADIO], e.estacao, 72);
         strlcpy(texto[ESTADO], e.radioWebMutada ? "Mudo" : e.estadoWeb, 72);
+        if (e.posicaoRadioWeb) numero(POSICAO_RADIO, e.posicaoRadioWeb);
+        numero(TOTAL_RADIOS, obterQuantidadeRadios());
+        numero(ESTRELAS_RADIO, e.estrelasWeb);
         numero(VOLUME, e.volume);
         if (e.dadosWebValidos) {
             strlcpy(texto[CODEC], e.codec, 72);
             if (e.bitrate) numero(BITRATE, e.bitrate / 1000);
             snprintf(texto[BUFFER], 72, "%.1f", e.bufferMs / 1000.0);
         }
+        strcpy(texto[WIFI_LIGADO],e.wifiLigado?"true":"false");
+        strcpy(texto[WIFI_CONECTADO],e.wifiConectado?"true":"false");
+        strlcpy(texto[QUALIDADE_WIFI],estadoWifi(e).valor,72);
         if (e.wifiConectado) {
             numero(WIFI, e.wifiRssi);
             strlcpy(texto[IP], e.wifiIp, 72);
@@ -116,6 +217,13 @@ void enviarCatalogo(WebServer& web) {
     valores.ler(leitura->estado);
     JsonDocument doc;
     doc["version"] = 1;
+    doc["booleanIcons"] = true;
+    doc["iconRules"] = 1;
+    doc["dynamicImages"] = 1;
+    doc["pulseIcons"] = 1;
+    doc["weatherSettings"] = 1;
+    doc["containers"] = 1;
+    doc["scrollText"] = 1;
     doc["transfer"] = "TFZ1";
     incluirRecursos(doc);
     JsonArray icones = doc["icons"].to<JsonArray>();
@@ -131,6 +239,20 @@ void enviarCatalogo(WebServer& web) {
         v["type"] = c.tipo;
         v["unit"] = c.unidade;
         v["precision"] = c.precisao;
+        const auto escala=escalaBarra(i);
+        if (escala.maximo>escala.minimo) {
+            v["barMin"]=escala.minimo;
+            v["barMax"]=escala.maximo;
+        }
+        if (i==BUFFER) {
+            v["barMode"]="buffer";
+            if (leitura->estado.bufferTotalBytes)
+                v["bufferTotalBytes"]=leitura->estado.bufferTotalBytes;
+            if (leitura->estado.dadosWebValidos)
+                v["bufferBytes"]=leitura->estado.bufferBytes;
+        }
+        if (i==ALARME || i==WIFI || i==WIFI_LIGADO || i==WIFI_CONECTADO) v["iconSelectable"]=false;
+        incluirEstados(v,i);
         if (valores.texto[i][0]) v["value"] = valores.texto[i];
         else v["value"] = nullptr;
     }
@@ -167,19 +289,80 @@ struct Glifo {
     uint8_t altura, topo;
 };
 struct Fonte { Glifo glifos[256]; };
-enum Tipo : uint8_t { FORMA, IMAGEM, TEMPO, TEXTO, BARRA, MASCARA, TEMPO_A8 };
+enum Tipo : uint8_t { FORMA, IMAGEM, TEMPO, TEXTO, BARRA, MASCARA, TEMPO_A8, CONDICIONAL, REGRAS, IMAGEM_DINAMICA, PULSO, CONTEINER };
+// Índices compartilhados com ops no Estúdio. A última regra é sempre a alternativa.
+enum class Teste : uint8_t {
+    Outra, Igual, Diferente, Maior, MaiorIgual, Menor, MenorIgual, Entre, Contem, Presente, Ausente
+};
+struct Variante {
+    Teste teste;
+    const char* texto;
+    double inicio, fim;
+    const uint8_t* imagem;
+    uint16_t cor;
+    uint8_t canais;
+};
+bool campoNumerico(uint8_t campo) {
+    const auto* tipo=campos[campo].tipo;
+    return !strcmp(tipo,"integer") || !strcmp(tipo,"decimal") || !strcmp(tipo,"percentage");
+}
+bool lerLimite(Leitor& r,const char*& texto,double& numero,bool numerico) {
+    const auto n=r.u8();
+    if (!n || n>71) return false;
+    texto=reinterpret_cast<const char*>(r.ler(n+1));
+    if (!texto || texto[n] || memchr(texto,0,n)) return false;
+    if (!numerico) return true;
+    char* fim=nullptr;
+    numero=strtod(texto,&fim);
+    return fim==texto+n && std::isfinite(numero);
+}
+bool lerTeste(Leitor& r,Variante& v,uint8_t campo,bool ultima) {
+    v.teste=static_cast<Teste>(r.u8());
+    if (!r.ok || v.teste>Teste::Ausente || (v.teste==Teste::Outra)!=ultima) return false;
+    if (ultima || v.teste>=Teste::Presente) return true;
+    const bool numerico=campoNumerico(campo);
+    if (v.teste>=Teste::Maior && v.teste<=Teste::Entre && !numerico) return false;
+    if (v.teste==Teste::Contem && strcmp(campos[campo].tipo,"text")) return false;
+    if (!lerLimite(r,v.texto,v.inicio,numerico)) return false;
+    if (!strcmp(campos[campo].tipo,"boolean") && strcmp(v.texto,"true") && strcmp(v.texto,"false")) return false;
+    if (v.teste!=Teste::Entre) return true;
+    const char* segundo=nullptr;
+    return lerLimite(r,segundo,v.fim,true) && v.inicio<=v.fim;
+}
+bool atende(const Variante& v,const char* valor,bool numerico,double numero) {
+    if (v.teste==Teste::Outra) return true;
+    if (!*valor) return v.teste==Teste::Ausente;
+    switch (v.teste) {
+        case Teste::Presente: return true;
+        case Teste::Igual: return numerico?numero==v.inicio:!strcmp(valor,v.texto);
+        case Teste::Diferente: return numerico?numero!=v.inicio:strcmp(valor,v.texto)!=0;
+        case Teste::Maior: return numero>v.inicio;
+        case Teste::MaiorIgual: return numero>=v.inicio;
+        case Teste::Menor: return numero<v.inicio;
+        case Teste::MenorIgual: return numero<=v.inicio;
+        case Teste::Entre: return numero>=v.inicio && numero<=v.fim;
+        case Teste::Contem: return strstr(valor,v.texto)!=nullptr;
+        default: return false;
+    }
+}
 struct Camada {
+    const Variante* regras;
     int x, y, w, h;
     uint16_t cor, trilha, tamanho;
     uint8_t tipo, alinhamento, campo;
     uint32_t maximo;
     const uint8_t* recurso;
+    const uint8_t* alternativo;
+    uint8_t canais, canaisAlternativos;
     const Fonte* fonte;
     char exibido[192];
     int largura, topo, altura, valor;
 };
 struct Tela {
     uint16_t fundo, quantidade;
+    bool animada;
+    uint32_t ultimoQuadro;
+    uint32_t inicioMovimento;
     Camada itens[MAX_CAMADAS];
 };
 uint32_t calcularAssinatura(const uint8_t* dados,size_t n) {
@@ -192,7 +375,10 @@ struct Recurso {
     uint32_t tamanho, soma;
 };
 struct Programa {
-    Recurso recursos[MAX_FONTES+2*MAX_CAMADAS+2];
+    static constexpr int MAX_VARIANTES=256;
+    Variante variantes[MAX_VARIANTES];
+    size_t usadas=0;
+    Recurso recursos[MAX_FONTES+4*MAX_CAMADAS+2+MAX_VARIANTES];
     size_t quantidade=0;
     void registrar(const uint8_t* dados,uint32_t n) {
         if (dados && n) recursos[quantidade++]={dados,n,calcularAssinatura(dados,n)};
@@ -209,9 +395,14 @@ struct Programa {
     size_t tamanho;
     Fonte fontes[MAX_FONTES];
     Tela telas[2];
+    int corMinutos = -1;
+    int corSegundos = -1;
     Valores dados;
     uint16_t pixels[L*A];
     bool primeira;
+    uint8_t telasComPulso = 0;
+    int segundoAnterior = -1;
+    uint32_t segundosDecorridos = 0;
     bool carregar(size_t n);
 };
 bool Programa::carregar(size_t n) {
@@ -253,14 +444,108 @@ bool Programa::carregar(size_t n) {
         tela.fundo = r.u16();
         tela.quantidade = r.u16();
         if (tela.quantidade > MAX_CAMADAS) return false;
+        int fimGrupo=-1;
+        bool rolagem=false;
         for (int i=0;i<tela.quantidade;++i) {
             auto& o = tela.itens[i];
             o.tipo = r.u8();
             o.x = r.u16(); o.y = r.u16(); o.w = r.u16(); o.h = r.u16();
             o.cor = r.u16();
-            if (!o.w || !o.h || o.x+o.w>L || o.y+o.h>A) return false;
+            // O texto fixo chega rasterizado. Só a janela visível é composta no display.
+            const bool faixa=rolagem && i<=fimGrupo && (o.tipo==MASCARA || o.tipo==IMAGEM);
+            if (!o.w || !o.h || o.x>=L || o.w>(faixa?8192:L-o.x) || o.y+o.h>A) return false;
             switch (o.tipo) {
                 case FORMA: break;
+                case CONTEINER:
+                    if (i<=fimGrupo) return false;
+                    o.tamanho=r.u8(); // Filhos contíguos na ordem de composição.
+                    o.canais=r.u8(); // Bit 0 transparente, bit 1 sentido para a direita.
+                    o.maximo=r.u16(); // Pixels por segundo, zero para estático.
+                    o.trilha=r.u16(); // Intervalo entre repetições em pixels.
+                    fimGrupo=i+o.tamanho;
+                    if (fimGrupo>=tela.quantidade || o.canais>3 || o.maximo>120 || o.trilha>L) return false;
+                    rolagem=o.tamanho && o.maximo;
+                    if (rolagem) tela.animada=true;
+                    break;
+                case REGRAS: {
+                    o.campo=r.u8();
+                    o.tamanho=r.u8();
+                    if (o.campo>=TOTAL || !o.tamanho || o.tamanho>33 || usadas+o.tamanho>MAX_VARIANTES) return false;
+                    o.regras=variantes+usadas;
+                    o.valor=-1;
+                    for (int j=0;j<o.tamanho;++j) {
+                        auto& v=variantes[usadas++];
+                        if (!lerTeste(r,v,o.campo,j==o.tamanho-1)) return false;
+                        v.canais=r.u8();
+                        if (!v.canais) continue;
+                        v.cor=r.u16();
+                        if (v.canais==2) {
+                            const auto indice=r.u8();
+                            if (indice>=j || !o.regras[indice].imagem) return false;
+                            v.imagem=o.regras[indice].imagem;
+                            v.canais=o.regras[indice].canais;
+                        } else {
+                            if (v.canais!=1 && v.canais!=3) return false;
+                            const auto n=o.w*o.h*v.canais;
+                            v.imagem=r.ler(n);
+                            if (!v.imagem) return false;
+                            registrar(v.imagem,n);
+                        }
+                    }
+                    break;
+                }
+                case PULSO: {
+                    o.tamanho = r.u16();
+                    o.canais = r.u8();
+                    if (!o.tamanho || o.tamanho > 3600 || (o.canais != 1 && o.canais != 3)) return false;
+                    const size_t bytesImagem = o.w * o.h * o.canais;
+                    o.recurso = r.ler(bytesImagem);
+                    if (!o.recurso) return false;
+                    registrar(o.recurso, bytesImagem);
+                    telasComPulso |= (&tela == &telas[0]) ? 1 : 2;
+                    break;
+                }
+                case CONDICIONAL: {
+                    o.campo=r.u8();
+                    if (o.campo>=TOTAL || strcmp(campos[o.campo].tipo,"boolean")) return false;
+                    auto lerImagem=[&](uint8_t canais) -> const uint8_t* {
+                        if (canais!=1 && canais!=3) return nullptr;
+                        const auto n=o.w*o.h*canais;
+                        const auto* imagem=r.ler(n);
+                        registrar(imagem,n);
+                        return imagem;
+                    };
+                    o.canais=r.u8();
+                    o.recurso=lerImagem(o.canais);
+                    o.trilha=r.u16();
+                    o.canaisAlternativos=r.u8();
+                    if (!r.ok || !o.recurso) return false;
+                    if (!o.canaisAlternativos && o.canais==1) {
+                        o.canaisAlternativos=1;
+                        o.alternativo=o.recurso;
+                    } else o.alternativo=lerImagem(o.canaisAlternativos);
+                    if (!o.alternativo) return false;
+                    o.valor=-1;
+                    break;
+                }
+                case IMAGEM_DINAMICA: {
+                    const auto campo=r.u8(), canais=r.u8(), anterior=r.u8();
+                    if (!r.ok || (canais!=1 && canais!=3)) return false;
+                    size_t coluna=0;
+                    while (coluna<QUANTIDADE_COLUNAS_PREVISAO_CLIMA && IMAGENS_CLIMA[coluna]!=campo) ++coluna;
+                    if (coluna==QUANTIDADE_COLUNAS_PREVISAO_CLIMA) return false;
+                    o.campo=coluna;
+                    o.tipo=canais==1?TEMPO_A8:TEMPO;
+                    if (anterior!=255) {
+                        if (anterior>=i) return false;
+                        const auto& origem=tela.itens[anterior];
+                        if (origem.tipo!=o.tipo || origem.w!=o.w || origem.h!=o.h) return false;
+                        o.recurso=origem.recurso;
+                        break;
+                    }
+                    // Sem referência anterior, a coleção vem logo após o cabeçalho.
+                    [[fallthrough]];
+                }
                 case IMAGEM: case TEMPO: case MASCARA: case TEMPO_A8: {
                     const int canais=(o.tipo==MASCARA || o.tipo==TEMPO_A8)?1:3;
                     const int imagens=(o.tipo==TEMPO || o.tipo==TEMPO_A8)?ICONES:1;
@@ -278,7 +563,18 @@ bool Programa::carregar(size_t n) {
                     o.recurso = r.ler(o.tamanho);
                     if (!o.recurso || o.tamanho>500) return false;
                     for (int j=0;j<o.tamanho;++j) {
-                        if (!o.recurso[j] && (++j>=o.tamanho || o.recurso[j]>=TOTAL)) return false;
+                        if (o.recurso[j]) continue;
+                        if (++j>=o.tamanho || o.recurso[j]>=TOTAL) return false;
+                        if (&tela != &telas[0]) continue;
+                        // O campo isolado tem prioridade sobre textos compostos.
+                        if (o.recurso[j] == MINUTO && (corMinutos < 0 || o.tamanho == 2)) corMinutos = o.cor;
+                        if (o.recurso[j] == SEGUNDO && (corSegundos < 0 || o.tamanho == 2)) corSegundos = o.cor;
+                    }
+                    // Editores antigos gravavam {radio} com largura automática até a borda direita.
+                    if (i>fimGrupo && o.tamanho == 2 && o.recurso[0] == 0 && o.recurso[1] == RADIO) {
+                        if (o.alinhamento == 0 && o.x + o.w == L) o.w = L - 2 * 11;
+                        o.x = (L - o.w) / 2;
+                        o.alinhamento = 1;
                     }
                     break;
                 }
@@ -307,7 +603,8 @@ bool atualizarTexto(Camada& o, const Valores& dados) {
         if (o.recurso[i]) { novo[n++] = o.recurso[i]; continue; }
         const auto campo = o.recurso[++i];
         const char* valor = dados.texto[campo==CLIMA ? DESCRICAO : campo];
-        if (!*valor) valor = "-";
+        if (!*valor) continue;
+        if (!strcmp(campos[campo].tipo,"boolean")) valor=valor[0]=='t'?"Sim":"Não";
         // A tabela do navegador usa Latin-1. O firmware recebe UTF-8.
         while (*valor && n+1<sizeof(novo)) {
             uint8_t c = *valor++;
@@ -358,14 +655,15 @@ struct Area {
     }
 };
 
-void compor(const Camada& o, uint16_t* pixels, const Area& area) {
-    const int x0=max(o.x,area.x), x1=min(o.x+o.w,area.direita);
+void compor(const Camada& o, uint16_t* pixels, const Area& area, int dx=0) {
+    const int origemX=o.x+dx;
+    const int x0=max(origemX,area.x), x1=min(origemX+o.w,area.direita);
     const int y0=max(o.y,area.y), y1=min(o.y+o.h,area.base);
     if (x0>=x1 || y0>=y1) return;
     if (o.tipo==TEXTO) {
         if (!o.largura) return;
         const int largura=min(o.w,o.largura);
-        const int inicio=o.x+((o.w-largura)*o.alinhamento+1)/2;
+        const int inicio=origemX+((o.w-largura)*o.alinhamento+1)/2;
         int pos=0;
         for (const char* c=o.exibido; *c; ++c) {
             const auto& g=glifo(o,*c);
@@ -385,19 +683,33 @@ void compor(const Camada& o, uint16_t* pixels, const Area& area) {
         return;
     }
     if ((o.tipo==TEMPO || o.tipo==TEMPO_A8) && (o.valor<0 || o.valor>=ICONES)) return;
+    if (o.tipo==PULSO && !o.valor) return;
+    const bool condicional=o.tipo==CONDICIONAL || o.tipo==REGRAS || o.tipo==PULSO;
+    if (condicional && o.valor<0) return;
+    const bool alternar=o.tipo==CONDICIONAL && !o.valor;
+    const auto* recurso=alternar?o.alternativo:o.recurso;
+    auto cor=alternar?o.trilha:o.cor;
+    auto canais=alternar?o.canaisAlternativos:o.canais;
+    if (o.tipo==REGRAS) {
+        const auto& variante=o.regras[o.valor];
+        if (!variante.imagem) return;
+        recurso=variante.imagem;
+        cor=variante.cor;
+        canais=variante.canais;
+    }
     for (int y=y0;y<y1;++y) {
         auto* linha=pixels+y*L;
-        if (o.tipo==MASCARA || o.tipo==TEMPO_A8) {
+        if (o.tipo==MASCARA || o.tipo==TEMPO_A8 || (condicional && canais==1)) {
             const int imagem=o.tipo==TEMPO_A8?o.valor:0;
-            const auto* alfa=o.recurso+imagem*o.w*o.h+(y-o.y)*o.w+x0-o.x;
-            for (int x=x0;x<x1;++x) linha[x]=mesclar(linha[x],o.cor,*alfa++);
-        } else if (o.tipo==IMAGEM || o.tipo==TEMPO) {
-            const auto* src=o.recurso+((o.tipo==TEMPO?o.valor:0)*o.w*o.h+(y-o.y)*o.w+x0-o.x)*3;
+            const auto* alfa=recurso+imagem*o.w*o.h+(y-o.y)*o.w+(x0-origemX);
+            for (int x=x0;x<x1;++x) linha[x]=mesclar(linha[x],cor,*alfa++);
+        } else if (o.tipo==IMAGEM || o.tipo==TEMPO || condicional) {
+            const auto* src=recurso+((o.tipo==TEMPO?o.valor:0)*o.w*o.h+(y-o.y)*o.w+x0-origemX)*3;
             for (int x=x0;x<x1;++x,src+=3)
                 linha[x]=mesclar(linha[x],src[0]|(src[1]<<8),src[2]);
         } else {
             for (int x=x0;x<x1;++x)
-                linha[x]=o.tipo==BARRA && x-o.x>=o.valor ? o.trilha : o.cor;
+                linha[x]=o.tipo==BARRA && x-origemX>=o.valor ? o.trilha : o.cor;
         }
     }
 }
@@ -406,6 +718,7 @@ void compor(const Camada& o, uint16_t* pixels, const Area& area) {
 std::mutex acesso;
 std::shared_ptr<Programa> ativo;
 std::atomic<bool> habilitado{false};
+std::atomic<uint8_t> telasComPulsoAtivas{0};
 uint8_t arquivoAtual=0;
 std::shared_ptr<Programa> obterPrograma() {
     std::lock_guard<std::mutex> trava(acesso);
@@ -519,6 +832,7 @@ bool ativar(uint8_t indice,bool persistir=true) {
     {
         std::lock_guard<std::mutex> trava(acesso);
         ativo.swap(novo);
+        telasComPulsoAtivas.store(ativo ? ativo->telasComPulso : 0);
         habilitado.store(indice!=0);
     }
     arquivoAtual=indice;
@@ -570,38 +884,193 @@ void receber(WebServer& web) {
 
 bool estudioAtivo() { return habilitado.load(); }
 
-bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio enviar) {
+void aplicarCoresAuxiliaresEstudio(AparenciaRelogio& aparencia) {
+    const auto programa = obterPrograma();
+    if (!programa) return;
+
+    const int fundo = programa->telas[0].fundo;
+    int minutos = programa->corMinutos;
+    int segundos = programa->corSegundos;
+    if (minutos == fundo) minutos = -1;
+    if (segundos == fundo) segundos = -1;
+    if (minutos < 0 && segundos < 0) {
+        const int brilho = 30 * (fundo >> 11) + 29 * ((fundo >> 5) & 63) + 11 * (fundo & 31);
+        minutos = brilho >= 1550 ? 0 : 0xffff;
+    }
+    if (minutos < 0) minutos = segundos;
+    if (segundos < 0) segundos = minutos;
+
+    // A aparência nativa recebe RGB888, enquanto o Studio entrega RGB565.
+    const auto rgb = [](int cor) -> uint32_t {
+        return ((cor & 0xf800) << 8) | ((cor & 0x07e0) << 5) | ((cor & 31) << 3);
+    };
+    auto& cores = aparencia.cores;
+    cores[FUNDO_RELOGIO] = rgb(fundo);
+    cores[DATA_TEMPERATURAS_RELOGIO] = cores[INFORMACOES_SECUNDARIAS_RELOGIO] = rgb(minutos);
+    cores[HORAS_RELOGIO] = cores[ALARME_CHIME_RELOGIO] = cores[DIVISORES_RELOGIO] = rgb(segundos);
+}
+
+bool estudioUsaPulso(bool radio) { return (telasComPulsoAtivas.load() & (radio ? 2 : 1)) != 0; }
+
+static void avancarCarrosseis(Tela& tela, Area& area) {
+    const uint32_t agora=millis();
+    if (agora-tela.ultimoQuadro<67) return;
+    tela.ultimoQuadro=agora;
+    const uint64_t tempo=agora-tela.inicioMovimento;
+    for (int i=0;i<tela.quantidade;++i) {
+        auto& o=tela.itens[i];
+        if (o.tipo!=CONTEINER || !o.maximo || !o.tamanho) continue;
+        int esquerda=o.x, direita=o.x+o.w;
+        for (int j=1;j<=o.tamanho;++j) {
+            const auto& filho=tela.itens[i+j];
+            int largura=filho.w;
+            if (filho.tipo==TEXTO) {
+                const int texto=min(filho.w,filho.largura);
+                largura=texto+((filho.w-texto)*filho.alinhamento+1)/2;
+            }
+            esquerda=min(esquerda,filho.x);
+            direita=max(direita,filho.x+largura);
+        }
+        o.largura=direita-esquerda+o.trilha;
+        const int fase=(tempo*o.maximo/1000)%o.largura;
+        const int dx=(o.canais&2)?fase:-fase;
+        if (dx!=o.valor) {
+            o.valor=dx;
+            area.incluir(o,o.w,o.h);
+        }
+        i+=o.tamanho;
+    }
+}
+
+static void pintarArea(Programa& p,const Tela& tela,const Area& area,EnviarAreaEstudio enviar) {
+    if (area.x>=area.direita) return;
+    for (int y=area.y;y<area.base;++y)
+        std::fill(p.pixels+y*L+area.x,p.pixels+y*L+area.direita,tela.fundo);
+    for (int i=0;i<tela.quantidade;++i) {
+        const auto& o=tela.itens[i];
+        if (o.tipo!=CONTEINER) {
+            compor(o,p.pixels,area);
+            continue;
+        }
+        const Area corte{max(area.x,o.x),max(area.y,o.y),min(area.direita,o.x+o.w),min(area.base,o.y+o.h)};
+        if (corte.x<corte.direita && corte.y<corte.base) {
+            if (!(o.canais&1)) compor(o,p.pixels,corte);
+            for (int j=1;j<=o.tamanho;++j) {
+                const auto& filho=tela.itens[i+j];
+                compor(filho,p.pixels,corte,o.valor);
+                if (o.valor) compor(filho,p.pixels,corte,o.valor+(o.valor>0?-o.largura:o.largura));
+            }
+        }
+        i+=o.tamanho;
+    }
+    enviar(area.x,area.y,area.direita-area.x,area.base-area.y,p.pixels);
+}
+
+// O DisplayService reutiliza os valores e glifos do último desenho completo do modelo.
+bool animarEstudio(bool radio,EnviarAreaEstudio enviar) {
+    auto programa=obterPrograma();
+    if (!programa || programa->primeira || !estudioAtivo()) return false;
+    auto& tela=programa->telas[radio?1:0];
+    if (!tela.animada) return false;
+    Area area;
+    avancarCarrosseis(tela,area);
+    pintarArea(*programa,tela,area,enviar);
+    return true;
+}
+
+bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio enviar,bool& animada) {
     if (!estudioAtivo()) return false;
     auto programa=obterPrograma();
     if (!programa) return false;
     auto& p=*programa;
     auto& tela=p.telas[e.tela==TelaUiTftPoc::RADIO_WEB?1:0];
+    animada=tela.animada;
     p.dados.ler(e);
+    if (p.telasComPulso && e.horarioDisponivel) {
+        const int segundo = e.hora * 3600 + e.minuto * 60 + e.segundo;
+        // Mantém intervalos não divisores de 60 inclusive na virada do minuto.
+        if (p.segundoAnterior >= 0 && segundo != p.segundoAnterior)
+            p.segundosDecorridos += (segundo - p.segundoAnterior + 86400) % 86400;
+        p.segundoAnterior = segundo;
+    }
     Area area;
-    if (inteira || p.primeira) area={0,0,L,A};
+    if (inteira || p.primeira) {
+        area={0,0,L,A};
+        tela.inicioMovimento=millis();
+        tela.ultimoQuadro=tela.inicioMovimento-67;
+    }
     p.primeira=false;
+    Camada* grupo=nullptr;
+    int fimGrupo=-1;
     for (int i=0;i<tela.quantidade;++i) {
         auto& o=tela.itens[i];
+        if (o.tipo==CONTEINER) {
+            grupo=&o;
+            fimGrupo=i+o.tamanho;
+            continue;
+        }
+        Area alterada;
         if (o.tipo==TEXTO) {
             const int largura=o.largura, altura=o.altura;
             if (atualizarTexto(o,p.dados)) {
-                area.incluir(o,largura,altura);
-                area.incluir(o,o.largura,o.altura);
+                alterada.incluir(o,largura,altura);
+                alterada.incluir(o,o.largura,o.altura);
             }
-        } else if (o.tipo==TEMPO || o.tipo==TEMPO_A8 || o.tipo==BARRA) {
-            int valor=int(e.colunasClima[0].iconeV4);
-            if (o.tipo==BARRA) {
-                const double proporcao=atof(p.dados.texto[o.campo])/o.maximo;
+        } else if (o.tipo==PULSO) {
+            // Em meios segundos, o intervalo de N segundos tem N etapas acesas e N apagadas.
+            const uint32_t fase = (p.segundosDecorridos % o.tamanho) * 2 + (e.coracaoAceso ? 0 : 1);
+            const int aceso = e.horarioDisponivel && fase < o.tamanho;
+            if (o.valor != aceso) {
+                o.valor = aceso;
+                alterada.incluir(o,o.w,o.h);
+            }
+        } else if (o.tipo==REGRAS) {
+            const char* texto=p.dados.texto[o.campo];
+            if (o.valor>=0 && !strcmp(o.exibido,texto)) continue;
+            strlcpy(o.exibido,texto,sizeof(o.exibido));
+            const bool numerico=campoNumerico(o.campo);
+            const double numero=numerico?atof(texto):0;
+            for (int j=0;j<o.tamanho;++j) {
+                if (!atende(o.regras[j],texto,numerico,numero)) continue;
+                if (o.valor!=j) {
+                    o.valor=j;
+                    alterada.incluir(o,o.w,o.h);
+                }
+                break;
+            }
+        } else if (o.tipo==TEMPO || o.tipo==TEMPO_A8 || o.tipo==BARRA || o.tipo==CONDICIONAL) {
+            int valor;
+            if (o.tipo==CONDICIONAL) {
+                const char estado=p.dados.texto[o.campo][0];
+                valor=estado=='t'?1:estado=='f'?0:-1;
+            } else if (o.tipo==BARRA) {
+                // A duração em segundos varia com o bitrate. A ocupação é medida em bytes.
+                double proporcao;
+                if (o.campo==BUFFER) {
+                    proporcao=e.dadosWebValidos && e.bufferTotalBytes
+                        ? double(e.bufferBytes)/e.bufferTotalBytes : 0.0;
+                } else {
+                    const auto escala=escalaBarra(o.campo);
+                    const int limite=escala.maximo>escala.minimo ? escala.maximo : int(o.maximo);
+                    const char* texto=p.dados.texto[o.campo];
+                    proporcao=*texto ? (atof(texto)-escala.minimo)/(limite-escala.minimo) : 0.0;
+                }
                 valor=int(o.w*constrain(proporcao,0.0,1.0)+0.5);
+            } else {
+                const auto& coluna=e.colunasClima[o.campo];
+                valor=coluna.condicaoDisponivel?int(coluna.iconeV4):-1;
             }
-            if (valor!=o.valor) {o.valor=valor;area.incluir(o,o.w,o.h);}
+            if (valor!=o.valor) {o.valor=valor;alterada.incluir(o,o.w,o.h);}
+        }
+        if (alterada.x>=alterada.direita) continue;
+        if (i<=fimGrupo) area.incluir(*grupo,grupo->w,grupo->h);
+        else {
+            area.x=min(area.x,alterada.x); area.y=min(area.y,alterada.y);
+            area.direita=max(area.direita,alterada.direita); area.base=max(area.base,alterada.base);
         }
     }
-    if (area.x>=area.direita) return true;
-    for (int y=area.y;y<area.base;++y)
-        std::fill(p.pixels+y*L+area.x,p.pixels+y*L+area.direita,tela.fundo);
-    for (int i=0;i<tela.quantidade;++i) compor(tela.itens[i],p.pixels,area);
-    enviar(area.x,area.y,area.direita-area.x,area.base-area.y,p.pixels);
+    if (tela.animada) avancarCarrosseis(tela,area);
+    pintarArea(p,tela,area,enviar);
     return true;
 }
 
@@ -617,6 +1086,23 @@ void iniciarEstudio(WebServer& web) {
     web.on("/api/variaveis",HTTP_GET,[&web](){
         if (web.header("Origin")=="null") web.sendHeader("Access-Control-Allow-Origin","null");
         enviarCatalogo(web);
+    });
+    web.on("/api/clima/atualizar",HTTP_POST,[&web](){
+        if (!autorizado(web)) return web.send(403,"text/plain","Requisição inválida.");
+        if (!solicitarAtualizacaoClima()) return web.send(503,"text/plain","Serviço de clima indisponível.");
+        web.send(202,"text/plain","OK");
+    });
+    web.on("/api/clima/original",HTTP_GET,[&web](){
+        web.sendHeader("Cache-Control","no-store");
+        const String parte=web.arg("parte");
+        const String ciclo=web.arg("ciclo");
+        const uint32_t numero=strtoul(ciclo.c_str(),nullptr,10);
+        if (parte.length()!=1 || parte[0]<'0' || parte[0]>'2' || !numero || String(numero)!=ciclo)
+            return web.send(400,"text/plain","Resposta inválida.");
+        const auto original=obterJsonOriginalClima(numero,parte[0]-'0');
+        if (!original.dados) return web.send(404,"text/plain","Resposta indisponível. Reabra o diagnóstico.");
+        // A referência mantém os bytes vivos durante o envio, sem bloquear a tarefa de previsão.
+        web.send_P(200,"application/json",reinterpret_cast<const char*>(original.dados.get()),original.tamanho);
     });
     web.on("/api/estudio/status",HTTP_GET,[&web](){
         auto programa=obterPrograma();

@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <esp_heap_caps.h>
+#include <array>
 #include <NetworkClientSecure.h>
 #include <cmath>
 #include <cstdio>
@@ -77,6 +79,18 @@ PreferenciasProvedorClima preferenciasProvedorAtuais;
 char chaveApiGoogleAtual[TAMANHO_MAXIMO_CHAVE_API_GOOGLE + 1] = {};
 uint32_t revisaoConfiguracao = 0;
 bool servicoIniciado = false;
+bool atualizandoClima = true;
+uint32_t cicloPublicado = 0;
+// O índice 0 contém Open-Meteo ou condições atuais Google. 1 e 2 são horas e dias Google.
+using RespostasClima = std::array<JsonOriginalClima, 3>;
+RespostasClima respostasPublicadas;
+
+void invalidarClima() {
+    ++revisaoConfiguracao;
+    atualizandoClima = true;
+    snapshotPublicado = {};
+    respostasPublicadas = {};
+}
 
 class CorpoHttpLimitado : public Stream {
 public:
@@ -128,6 +142,13 @@ public:
 
     size_t obterTamanho() const {
         return tamanho;
+    }
+
+    JsonOriginalClima copiarOriginal() const {
+        auto* copia = static_cast<uint8_t*>(heap_caps_malloc(tamanho, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!copia) return {};
+        memcpy(copia, dados, tamanho);
+        return {std::shared_ptr<const uint8_t>(copia, free), tamanho};
     }
 
     bool ultrapassouLimite() const {
@@ -558,7 +579,7 @@ bool baixarPrevisaoHttp(
 bool consultarOpenMeteo(
     time_t instanteConsulta,
     const CoordenadasPrevisaoClima& coordenadas,
-    SnapshotClima& destino
+    SnapshotClima& destino, RespostasClima& respostas
 ) {
     char url[512];
     snprintf(
@@ -578,6 +599,7 @@ bool consultarOpenMeteo(
     if (!baixarPrevisaoHttp(url, corpo)) {
         return false;
     }
+    respostas[0] = corpo.copiarOriginal();
     return interpretarRespostaOpenMeteo(
         corpo.obterDados(),
         corpo.obterTamanho(),
@@ -670,7 +692,7 @@ bool consultarJsonGoogle(
     const char* campos,
     const CoordenadasPrevisaoClima& coordenadas,
     const char* chave,
-    JsonDocument& documento
+    JsonDocument& documento, JsonOriginalClima& original
 ) {
     char url[256];
     snprintf(url, sizeof(url),
@@ -679,13 +701,14 @@ bool consultarJsonGoogle(
         recurso, coordenadas.latitude, coordenadas.longitude, parametros
     );
     CorpoHttpLimitado corpo(PREVISAO_CLIMA_MAXIMO_CORPO_BYTES);
-    return baixarPrevisaoHttp(url, corpo, chave, campos) &&
-        !deserializeJson(documento, corpo.obterDados(), corpo.obterTamanho()) &&
+    if (!baixarPrevisaoHttp(url, corpo, chave, campos)) return false;
+    original = corpo.copiarOriginal();
+    return !deserializeJson(documento, corpo.obterDados(), corpo.obterTamanho()) &&
         documento.is<JsonObject>();
 }
 
 void completarDiaSolarGoogle(
-    const CoordenadasPrevisaoClima& coordenadas, const char* chave, SnapshotClima& destino
+    const CoordenadasPrevisaoClima& coordenadas, const char* chave, SnapshotClima& destino, RespostasClima& respostas
 ) {
     const auto faltaDia = [](const AmostraClima& amostra) {
         return amostra.dia < 0 && (amostra.flags & AMOSTRA_CONDICAO) != 0;
@@ -699,7 +722,8 @@ void completarDiaSolarGoogle(
     }
     JsonDocument documento;
     if (!consultarJsonGoogle("forecast/days:lookup", "&days=2&pageSize=2",
-            "forecastDays.displayDate,forecastDays.sunEvents", coordenadas, chave, documento)) {
+            "forecastDays.displayDate,forecastDays.sunEvents", coordenadas, chave, documento, respostas[2])) {
+        respostas[2] = {};
         return;
     }
     for (JsonObjectConst dia : documento["forecastDays"].as<JsonArrayConst>()) {
@@ -722,7 +746,7 @@ bool consultarGoogleWeather(
     time_t instanteConsulta,
     const CoordenadasPrevisaoClima& coordenadas,
     const char* chave,
-    SnapshotClima& destino
+    SnapshotClima& destino, RespostasClima& respostas
 ) {
     constexpr size_t HORAS_GOOGLE = 24;
     const uint32_t consultaGoogleMs = millis();
@@ -731,7 +755,7 @@ bool consultarGoogleWeather(
     if (!consultarJsonGoogle(
             "currentConditions:lookup", "",
             "currentTime,temperature,relativeHumidity,isDaytime,weatherCondition.type,wind.speed",
-            coordenadas, chave, documento
+            coordenadas, chave, documento, respostas[0]
         ) ||
         !lerAmostraGoogle(documento.as<JsonObjectConst>(),
             documento["currentTime"].as<const char*>(), destino.atual)) {
@@ -754,7 +778,7 @@ bool consultarGoogleWeather(
             "forecastHours.interval.startTime,forecastHours.temperature,"
             "forecastHours.isDaytime,forecastHours.weatherCondition.type,"
             "forecastHours.displayDateTime.utcOffset,forecastHours.precipitation.probability.percent",
-            coordenadas, chave, documento
+            coordenadas, chave, documento, respostas[1]
         )) {
         return false;
     }
@@ -790,7 +814,7 @@ bool consultarGoogleWeather(
     }
     // Libera a previsão horária antes de consultar a previsão solar opcional.
     documento.clear();
-    completarDiaSolarGoogle(coordenadas, chave, destino);
+    completarDiaSolarGoogle(coordenadas, chave, destino, respostas);
     destino.instanteConsulta = instanteConsulta;
     destino.consultaGoogleMs = consultaGoogleMs;
     destino.fonteGoogle = true;
@@ -802,25 +826,27 @@ bool consultarPrevisao(
     time_t instanteConsulta,
     const CoordenadasPrevisaoClima& coordenadas,
     const char* chaveGoogle,
-    SnapshotClima& destino
+    SnapshotClima& destino, RespostasClima& respostas
 ) {
     if (chaveGoogle[0] != '\0') {
-        if (consultarGoogleWeather(instanteConsulta, coordenadas, chaveGoogle, destino)) {
+        if (consultarGoogleWeather(instanteConsulta, coordenadas, chaveGoogle, destino, respostas)) {
             return true;
         }
         Serial.println("Previsao: Google indisponivel; consultando Open-Meteo.");
     }
-    return consultarOpenMeteo(instanteConsulta, coordenadas, destino);
+    respostas = {};
+    return consultarOpenMeteo(instanteConsulta, coordenadas, destino, respostas);
 }
 
 void descartarPrevisaoGoogleExpirada() {
     if (snapshotPublicado.fonteGoogle &&
         millis() - snapshotPublicado.consultaGoogleMs >= VALIDADE_GOOGLE_MS) {
         snapshotPublicado = {};
+        respostasPublicadas = {};
     }
 }
 
-bool copiarSnapshot(SnapshotClima* destino, PreferenciasProvedorClima& preferencias) {
+bool copiarSnapshot(SnapshotClima* destino, PreferenciasProvedorClima& preferencias, OrigemPrevisaoClima* origem) {
     if (mutexSnapshot == nullptr) {
         return false;
     }
@@ -831,6 +857,13 @@ bool copiarSnapshot(SnapshotClima* destino, PreferenciasProvedorClima& preferenc
     }
     descartarPrevisaoGoogleExpirada();
     preferencias = preferenciasProvedorAtuais;
+    if (origem) {
+        origem->atualizando = atualizandoClima;
+        origem->falhou = snapshotPublicado.consultaFalhou;
+        origem->ciclo = cicloPublicado;
+        for (size_t i = 0; i < respostasPublicadas.size(); ++i)
+            if (respostasPublicadas[i].dados) origem->respostas |= 1U << i;
+    }
     if (destino != nullptr && snapshotPublicado.valido) {
         *destino = snapshotPublicado;
     }
@@ -841,14 +874,17 @@ bool copiarSnapshot(SnapshotClima* destino, PreferenciasProvedorClima& preferenc
 void publicarResultadoConsulta(
     const SnapshotClima& origem,
     bool sucesso,
-    uint32_t revisaoConsulta
+    uint32_t revisaoConsulta, RespostasClima& respostas
 ) {
     if (xSemaphoreTake(mutexSnapshot, portMAX_DELAY) != pdTRUE) {
         return;
     }
     // Uma consulta em andamento pode terminar depois de mudar as configurações.
     if (revisaoConsulta == revisaoConfiguracao) {
+        atualizandoClima = false;
         if (sucesso) {
+            ++cicloPublicado;
+            respostasPublicadas.swap(respostas);
             snapshotPublicado = origem;
         } else {
             snapshotPublicado.consultaFalhou = true;
@@ -1072,11 +1108,18 @@ void tarefaPrevisaoClima(void*) {
         }
 
         if (deveConsultar) {
+            // Uma atualização manual durante uma consulta em curso aproveita o mesmo ciclo.
+            if (xSemaphoreTake(mutexSnapshot, portMAX_DELAY) != pdTRUE) continue;
+            const bool vigente = revisaoConsulta == revisaoConfiguracao;
+            if (vigente) atualizandoClima = true;
+            xSemaphoreGive(mutexSnapshot);
+            if (!vigente) continue;
             ultimoDiaTentativa = diaAtual;
             SnapshotClima novo;
             const time_t instanteConsulta = instanteDaAmostra(agora);
-            const bool sucesso = consultarPrevisao(instanteConsulta, coordenadas, chaveGoogle, novo);
-            publicarResultadoConsulta(novo, sucesso, revisaoConsulta);
+            RespostasClima respostas;
+            const bool sucesso = consultarPrevisao(instanteConsulta, coordenadas, chaveGoogle, novo, respostas);
+            publicarResultadoConsulta(novo, sucesso, revisaoConsulta, respostas);
             if (sucesso) {
                 possuiConsulta = true;
                 falhouUltimaConsulta = false;
@@ -1097,6 +1140,27 @@ void tarefaPrevisaoClima(void*) {
 }
 
 } // namespace
+
+bool solicitarAtualizacaoClima() {
+    if (!servicoIniciado || xSemaphoreTake(mutexSnapshot, pdMS_TO_TICKS(100)) != pdTRUE) return false;
+    if (!atualizandoClima) {
+        ++revisaoConfiguracao;
+        atualizandoClima = true;
+    }
+    xSemaphoreGive(mutexSnapshot);
+    return true;
+}
+
+JsonOriginalClima obterJsonOriginalClima(uint32_t ciclo, unsigned indice) {
+    if (!mutexSnapshot || indice >= respostasPublicadas.size() ||
+        xSemaphoreTake(mutexSnapshot, pdMS_TO_TICKS(100)) != pdTRUE) return {};
+    descartarPrevisaoGoogleExpirada();
+    JsonOriginalClima resposta;
+    if (ciclo == cicloPublicado && snapshotPublicado.valido)
+        resposta = respostasPublicadas[indice];
+    xSemaphoreGive(mutexSnapshot);
+    return resposta;
+}
 
 void iniciarPrevisaoClima() {
     if (servicoIniciado) {
@@ -1139,8 +1203,7 @@ void configurarCoordenadasPrevisaoClima(const CoordenadasPrevisaoClima& coordena
     if (coordenadas.latitude != coordenadasAtuais.latitude ||
         coordenadas.longitude != coordenadasAtuais.longitude) {
         coordenadasAtuais = coordenadas;
-        ++revisaoConfiguracao;
-        snapshotPublicado = {};
+        invalidarClima();
     }
     xSemaphoreGive(mutexSnapshot);
 }
@@ -1153,8 +1216,7 @@ void configurarChaveApiGooglePrevisao(const char* chave) {
     if (strcmp(chaveApiGoogleAtual, chave) != 0) {
         strlcpy(chaveApiGoogleAtual, chave, sizeof(chaveApiGoogleAtual));
         if (preferenciasProvedorAtuais.preferirGoogle) {
-            ++revisaoConfiguracao;
-            snapshotPublicado = {};
+            invalidarClima();
         }
     }
     xSemaphoreGive(mutexSnapshot);
@@ -1166,8 +1228,7 @@ void configurarPreferenciasProvedorClima(const PreferenciasProvedorClima& prefer
         return;
     }
     if (preferencias.preferirGoogle != preferenciasProvedorAtuais.preferirGoogle) {
-        ++revisaoConfiguracao;
-        snapshotPublicado = {};
+        invalidarClima();
     }
     preferenciasProvedorAtuais = preferencias;
     xSemaphoreGive(mutexSnapshot);
@@ -1187,9 +1248,9 @@ bool obterPrevisaoClimaRelogio(
 
     SnapshotClima snapshot;
     PreferenciasProvedorClima preferencias;
-    bool snapshotDisponivel = copiarSnapshot(agora != nullptr ? &snapshot : nullptr, preferencias);
+    if (origem) *origem = {};
+    bool snapshotDisponivel = copiarSnapshot(agora != nullptr ? &snapshot : nullptr, preferencias, origem);
     if (origem != nullptr) {
-        *origem = {};
         origem->climaAgora = preferencias.climaAgora;
     }
     if (agora == nullptr) {
@@ -1234,7 +1295,9 @@ bool obterPrevisaoClimaRelogio(
         colunas[0].fonte = fonte;
     }
     if (origem != nullptr) {
-        *origem = {fonte, snapshot.instanteConsulta, deslocamentoLocal, preferencias.climaAgora};
+        origem->fonte = fonte;
+        origem->instanteConsulta = snapshot.instanteConsulta;
+        origem->deslocamentoLocal = deslocamentoLocal;
     }
     for (size_t indice = 1; indice < QUANTIDADE_COLUNAS_PREVISAO_CLIMA; ++indice) {
         const int sequencia = periodoInicial + indice;

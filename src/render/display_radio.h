@@ -122,7 +122,6 @@ void mostrarTelaRelogio();
 void sincronizarRelogioTftComAlarmes();
 
 // Ilustração de transição usada enquanto o Rádio Web conecta o stream.
-void mostrarTelaConectandoRadioWeb();
 
 // Sobrepõe temporariamente a interface enquanto um alarme está tocando.
 void mostrarAlarme(
@@ -144,7 +143,6 @@ void processarDisplay();
 enum class TelaUiTftPoc : uint8_t {
     MENSAGEM,
     CONFIGURACAO_WIFI,
-    CONECTANDO_RADIO_WEB,
     RADIO_WEB,
     RELOGIO,
     ALARME,
@@ -208,6 +206,8 @@ struct EstadoUiTftPoc {
     uint32_t momentoEventoEncoderAlarmeUs = 0;
     uint32_t bitrate = 0;
     uint32_t bufferMs = 0;
+    uint32_t bufferBytes = 0;
+    uint32_t bufferTotalBytes = 0;
     bool wifiLigado = false;
     bool wifiConectado = false;
     bool dadosWebValidos = false;
@@ -220,7 +220,9 @@ struct EstadoUiTftPoc {
     uint8_t segundo = 0;
     char dataRelogio[40] = {};
     bool climaAgora = false;
+    FontePrevisaoClima fontePrevisao = FontePrevisaoClima::NENHUMA;
     ColunaPrevisaoClima colunasClima[QUANTIDADE_COLUNAS_PREVISAO_CLIMA];
+    bool alarmeHabilitado = false;
     bool proximoAlarmeDisponivel = false;
     char proximoAlarmeHorario[6] = {};
     char proximoAlarmeDia[16] = {};
@@ -261,6 +263,7 @@ struct MetricasUiTftPoc {
 };
 
 bool iniciarUiTftPoc();
+void animarUiTftPoc();
 void processarUiTftPoc(const EstadoUiTftPoc& estado);
 bool renderizarPreviaLayoutRelogio(const EstadoUiTftPoc& estado,
     CaixaLayoutRelogio* caixas, CaixaLayoutRelogio* contornos, uint16_t* pixels);

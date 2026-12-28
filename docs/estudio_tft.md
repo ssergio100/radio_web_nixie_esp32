@@ -26,7 +26,8 @@ permissões de rede local do navegador.
 
 - `GET /api/variaveis` fornece o catálogo versão 1, a amostra de dados, os
   índices de cada variável e a ordem dos ícones meteorológicos. Os campos
-  `max` e `minima` pertencem ao próximo período. Valores ausentes vêm nulos.
+  `temp` (Agora), `minima` e `max` (próximo período), `minimaSeguinte` e
+  `maxSeguinte` (período seguinte) usam °C. Valores ausentes vêm nulos.
 - `POST /api/estudio` recebe um único arquivo multipart com cabeçalho
   `X-Estudio: TFT1`. O navegador prepara as imagens e os glifos. Variáveis
   manuais sem correspondente no firmware podem ser simuladas, mas precisam
@@ -73,6 +74,157 @@ A chave NVS
 índice zero seleciona o renderizador nativo. Durante uma substituição, os
 dois projetos precisam caber juntos na PSRAM. Em caso de erro de carregamento
 na inicialização, o display usa as telas nativas.
+
+## Seleção múltipla
+
+Na prévia ou nas camadas, use Ctrl, Cmd ou Shift com clique para adicionar ou
+remover elementos. Em telas de toque, ative **Vários**. Ctrl+A seleciona a tela
+inteira e Esc limpa a seleção. Arraste um dos elementos ou use as setas
+(Shift para passos de 10 px). X e Y correspondem aos menores valores da
+seleção. Ao alcançar uma borda, o conjunto para sem perder o espaçamento.
+
+O painel permite mudar visibilidade e cor, além das propriedades comuns aos
+tipos selecionados. Em ícones condicionais, a cor afeta o estado em edição.
+É possível desfazer cada operação em conjunto. A seleção é temporária.
+
+## Suíte de temas
+
+Em **Temas → Servidor**, informe o endereço da [suíte Docker](../theme-server/README.md).
+**Enviar tema atual** publica as duas telas com as prévias do momento.
+**Aplicar** confirma e envia as duas telas ao rádio sem trocar a edição atual.
+**Abrir no Estúdio** carrega o tema apenas no editor e permite desfazer. A lixeira remove permanentemente o tema da suíte após confirmação.
+O serviço é opcional e o navegador se comunica com ele diretamente.
+
+## Catálogo do Estúdio
+
+O tema guarda a composição visual e os identificadores usados nos vínculos.
+Importar um tema ou carregar o projeto do rádio mantém o catálogo da sessão,
+inclusive edições manuais e exclusões. O Estúdio ignora catálogos embutidos
+em temas antigos. Para reutilizar variáveis próprias em outra sessão, salve e
+importe o catálogo separadamente ou consulte o equipamento.
+
+## Posição da emissora e Noto Sans
+
+Em **Variável → Rádio**, use `{posicaoRadio}/{totalRadios}` para exibir, por exemplo,
+`3/25`. A posição começa em 1 e fica vazia antes da seleção. O total vem do cadastro.
+
+Em **Tipografia → Família**, escolha **Noto Sans · nativa**. O Estúdio usa as
+máscaras A4 do firmware nos pesos 400, 500, 600 e 700. Há texto em 12, 13, 14 e
+15 px e dígitos de largura fixa também em 21, 44, 50 e 56 px. Outros tamanhos
+usam a máscara mais próxima redimensionada no navegador. Caracteres ausentes
+na face pequena selecionada usam a de 12 px. O navegador precisa oferecer
+`DecompressionStream`. O pacote continua usando o formato de máscaras do Estúdio.
+
+Após alterar as fontes do firmware, execute `python3 tools/ui_assets/embed_studio_noto.py`
+na raiz para atualizar a cópia compactada no HTML.
+
+## Imagem dinâmica
+
+Em **Inserir → Imagem dinâmica**, escolha Agora (`clima`), Próximo período
+(`climaProximo`) ou Período seguinte (`climaSeguinte`). O painel permite trocar a origem e simular a condição.
+A simulação só afeta a prévia. O TFT usa o identificador da própria coluna
+da previsão e deixa a imagem vazia quando não há condição disponível.
+
+O catálogo anuncia `dynamicImages: 1`. A camada 9 guarda três bytes após o
+cabeçalho comum: índice da variável gráfica, canais (1 ou 3) e referência.
+O valor 255 indica que os pixels da coleção seguem em ordem de catálogo.
+Outros valores apontam para uma camada anterior da mesma tela, com as
+mesmas dimensões e formato. Máscaras A8 admitem cores diferentes por camada.
+
+## Pulso dos segundos
+
+Em **Inserir → Ícone**, escolha o coração ou outro ícone e selecione
+**Alternar ícone por → Segundos · piscar**. Defina o intervalo entre 1 e
+3.600 segundos. O ícone fica aceso por metade do intervalo e apagado pela outra metade. Pause a simulação para ver o ícone
+continuamente durante a edição. **Estático** remove o pulso.
+
+O tema salva o intervalo em `pulseEvery`. O firmware anuncia `pulseIcons: 1`.
+A camada 10 usa o cabeçalho comum, o intervalo em segundos (uint16), a
+quantidade de canais (1 ou 3) e uma única imagem A8 ou RGB565 com alfa.
+O próprio DisplayService sincroniza o pulso com o relógio do aparelho.
+
+## Ícones condicionais
+
+Todo ícone da biblioteca e todo SVG importado entram como elementos estáticos.
+Para associar um estado, escolha uma variável em **Alternar ícone por**.
+Os vínculos do modelo inicial pertencem às camadas do modelo.
+Para booleanos e listas, o Estúdio mostra automaticamente os estados do
+catálogo. Selecione uma linha para simular e editar o estado ou clique na
+miniatura para trocar o ícone. Posição e tamanho são compartilhados. Cada
+estado pode ter suas próprias cores ou ocultar a camada. Sem valor, o ícone
+fica oculto. A simulação não altera o equipamento.
+
+O endpoint `/api/variaveis` envia `options` como pares de `value` e `label`.
+O vínculo usa o valor, mesmo se mudar o nome ou a ordem. Em **Variáveis**,
+cadastre uma **Lista** com um estado por linha, como `0 = Parado` e
+`1 = Funcionando`. Use até 32 estados. Booleanos usam `true` e `false`.
+Uma variável manual só pode ser enviada se o equipamento fornecer o campo
+correspondente. Ao atualizar o catálogo, estados removidos perdem a variante.
+
+O seletor de ícones oferece apenas **Wi-Fi** (`wifiQualidade`). O firmware
+verifica primeiro se está desabilitado, depois se está sem conexão. Quando
+conectado, classifica o sinal em excelente (≥ −55 dBm), bom (≥ −67), regular
+(≥ −75) ou fraco (abaixo de −75), nessa ordem. O catálogo marca os campos
+auxiliares com `iconSelectable: false`. Os textos continuam aceitando
+`wifiLigado`, `wifiConectado` e `wifi` (dBm). As barras aceitam o valor numérico.
+
+**Alarme** (`estadoAlarme`) mostra Habilitado se houver algum alarme ativo
+e Desabilitado se nenhum estiver ativo. Durante o toque, a tela nativa de alarme tem prioridade sobre os
+layouts do Estúdio. O texto `alarme` continua informando o próximo horário.
+**Chime** (`chime`) reflete a configuração habilitada ou desabilitada, não
+a duração do toque. O sino vem da máscara A4 de 12 × 15 px do firmware.
+Por padrão, a variante desabilitada fica oculta. Escolha o recurso
+no campo **Alternar ícone por**.
+
+`provedorClima` indica a fonte efetiva da previsão (Google ou Open-Meteo).
+Sem previsão válida a marca fica oculta. No Estúdio, controle a exibição
+pela visibilidade da camada. A opção de mostrar a marca na tela nativa
+continua independente.
+
+Em variáveis livres, vale a primeira regra atendida. A última alternativa
+começa oculta. Intervalos incluem os limites e o texto distingue maiúsculas
+de minúsculas. Sem valor, apenas a regra de ausência ou a alternativa vale.
+
+O catálogo anuncia `iconRules: 1`. A camada 8 contém o índice da variável e
+a quantidade de variantes (32 regras mais uma alternativa, até 256 entradas
+por projeto). Cada entrada contém o operador, zero a dois operandos UTF-8
+com comprimento de um byte, até 71 bytes e terminador nulo, e o formato
+da imagem. Formato 0 oculta a camada. Os demais incluem a cor RGB565 e
+os pixels A8 (1), RGB565+A8 (3) ou o índice de uma imagem anterior (2).
+As comparações usam o valor bruto da variável, sem unidade. O firmware
+só reavalia as regras ao mudar o valor e invalida a região ao trocar de variante.
+
+## Contêiner e carrossel
+
+1. Adicione um **Contêiner** pela barra de ferramentas.
+2. Selecione um ou mais elementos e escolha o destino no campo **Contêiner**. A sobreposição sozinha não vincula elementos. Para desvincular, selecione **Sem contêiner**.
+3. Escolha fundo transparente ou uma cor da paleta. Em **Movimento**, mantenha o grupo estático ou selecione o sentido do carrossel. A velocidade vai de 1 a 120 px/s. O intervalo acrescenta de 0 a 428 px entre repetições.
+4. Use **Pausar** para ajustar as posições iniciais. A lista de camadas permite selecionar elementos mesmo quando estiverem fora do recorte.
+
+As posições iniciais continuam nas coordenadas do display de 428 × 142 px. O contêiner recorta o conteúdo e move todos os filhos juntos. A repetição inclui a largura da janela, o conteúdo que se estende para fora dela e o intervalo. Ocultar o contêiner oculta o conjunto. Excluir só o contêiner solta os filhos em suas posições iniciais.
+
+O projeto guarda o vínculo em `parentId`. Cada contêiner ocupa uma camada, sem aninhamento. O pacote TFT usa o tipo 11 seguido das camadas vinculadas, exigindo `containers: 1` no catálogo. O DisplayService reaproveita o buffer da tela e limita o avanço a um quadro a cada 67 ms. A região é recomposta quando há deslocamento em pixels ou mudança de dados.
+
+## Clima do rádio
+
+O Estúdio mostra **Rádio → Clima** quando o catálogo anuncia `weatherSettings: 1`.
+A busca de cidade consulta o geocodificador da Open-Meteo no navegador. As coordenadas
+também podem ser digitadas. Cada botão de gravação atualiza somente a configuração
+indicada no rádio. A chave não volta ao navegador nem integra o tema. Use uma rede
+confiável, pois a interface local do rádio usa HTTP.
+
+**Rever dados do rádio** lê a previsão disponível. **Atualizar previsão** solicita
+um ciclo pela tarefa existente. O resumo e a prévia usam `GET /api/clima/previsao`.
+O navegador acompanha a atualização por até 45 segundos e interrompe a espera ao fechar
+a janela. Não é preciso reenviar o tema.
+
+O download usa `GET /api/clima/original?ciclo=N&parte=P`. Cada arquivo contém os
+bytes do corpo HTTP recebido, antes da leitura pelo ArduinoJson, sem remontar o JSON.
+A parte 0 é a resposta da Open-Meteo ou as condições atuais do Google. As partes
+1 e 2 são as horas e os dias do Google, quando consultados. Os campos solicitados
+continuam sendo os mesmos do firmware. Só ficam em PSRAM as respostas do último
+ciclo válido do provedor efetivo. Uma falha de alocação pode impedir o download
+sem impedir a previsão. A troca de configuração invalida as respostas afetadas.
 
 ## Conferência no aparelho
 

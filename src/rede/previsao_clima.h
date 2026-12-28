@@ -2,6 +2,7 @@
 #define PREVISAO_CLIMA_H
 
 #include <stdint.h>
+#include <memory>
 #include <time.h>
 
 #include "src/render/google_weather_v4.h"
@@ -41,11 +42,23 @@ struct ColunaPrevisaoClima {
     int32_t deslocamentoAmostra = 0;
 };
 
+struct JsonOriginalClima {
+    std::shared_ptr<const uint8_t> dados;
+    size_t tamanho = 0;
+};
+
+bool solicitarAtualizacaoClima();
+JsonOriginalClima obterJsonOriginalClima(uint32_t ciclo, unsigned indice);
+
 struct OrigemPrevisaoClima {
     FontePrevisaoClima fonte = FontePrevisaoClima::NENHUMA;
     time_t instanteConsulta = 0;
     int32_t deslocamentoLocal = 0;
     bool climaAgora = false;
+    uint32_t ciclo = 0;
+    uint8_t respostas = 0;
+    bool atualizando = false;
+    bool falhou = false;
 };
 
 // Inicia uma única tarefa de aquisição. Ela nunca liga o Wi-Fi e só consulta

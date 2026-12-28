@@ -19,7 +19,7 @@ O comando regrava somente `src/render/google_weather_v4_assets.inc`. Use `--sour
 - O asset registra os pixels originais e as contribuições visíveis de cada componente nas sobreposições. As linhas têm índice para permitir recorte. Um dicionário local reduz os registros repetidos sem alterar os pixels.
 - O TFT, a prévia editável e a galeria V4 usam o mesmo compositor. As cores personalizadas mudam a referência cromática do componente e mantêm a variação tonal e a cobertura alfa. O padrão usa os pixels originais. A coleção fornecida não tem estrelas separadas.
 - Os ajustes ficam em `weatherIcons.googleV4` no JSON de aparência. `null` conserva a cor original do componente. O seletor e as três tintas da coleção removida são descartados ao ler temas legados. As cores V4 já salvas são preservadas.
-- A previsão, o TFT, a prévia conectada e o JSON usam a seleção de `src/rede/mapeamento_clima.inc`. O indicador de luz vem da mesma amostra que o código. Para sincronizar a interface Web independente após editar a tabela, execute `python3 tools/ui_assets/sync_weather_mapping.py`.
+- A previsão, o TFT, a prévia conectada e o JSON usam a seleção de `src/rede/mapeamento_clima.inc`. O indicador de luz vem da mesma amostra que o código.
 
 ## Equivalências da previsão
 

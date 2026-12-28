@@ -460,8 +460,6 @@ WebServer servidor(80);
 bool servidorAtivo = false;
 
 const char* ARQUIVO_PAGINA_PRINCIPAL = "/index.html";
-const char* ARQUIVO_PAGINA_UPLOAD = "/upload.html";
-const char* ARQUIVO_PAGINA_ALARMES = "/alarmes.html";
 const char* ARQUIVO_ESTILO_COMUM = "/comum.css";
 const char* ARQUIVO_SCRIPT_COMUM = "/comum.js";
 
@@ -477,8 +475,7 @@ const char PAGINA_RECUPERACAO_UPLOAD[] PROGMEM = R"HTML(
     <h1>Recuperação de arquivos</h1>
 
     <p>
-        O arquivo upload.html não foi encontrado na FFat.
-        Use este formulário mínimo para restaurá-lo.
+        Envie comum.css, comum.js e index.html, um por vez. Depois abra o <a href="/upload">painel</a>.
     </p>
 
     <form
@@ -563,43 +560,68 @@ void abrirScriptComum() {
     );
 }
 
+void abrirRecuperacao() {
+    servidor.send_P(200, "text/html; charset=utf-8", PAGINA_RECUPERACAO_UPLOAD);
+}
+
 void abrirPagina() {
-    if (enviarPaginaHtmlDaFfat(ARQUIVO_PAGINA_PRINCIPAL)) {
-        return;
+    servidor.sendHeader("Cache-Control", "no-cache");
+    if (!FFat.exists(ARQUIVO_ESTILO_COMUM) || !FFat.exists(ARQUIVO_SCRIPT_COMUM) ||
+        !enviarPaginaHtmlDaFfat(ARQUIVO_PAGINA_PRINCIPAL)) {
+        abrirRecuperacao();
     }
-
-    servidor.send(
-        404,
-        "text/plain",
-        "Arquivo index.html não encontrado"
-    );
 }
 
-void abrirPaginaUpload() {
-    if (enviarPaginaHtmlDaFfat(ARQUIVO_PAGINA_UPLOAD)) {
-        return;
+bool arquivoExcluivel(const String& nome) {
+    static const char* const protegidos[] = {
+        "index.html", "comum.css", "comum.js",
+        "editor_tft_autonomo.html", "alarme_padrao.wav",
+        "radios.json", "alarmes.json", "radios.tmp", "alarmes.tmp", "radios.bak", "alarmes.bak",
+        "studio1.bin", "studio2.bin", "layout1.bin", "layout2.bin"
+    };
+    if (nome.isEmpty() || nome.startsWith(".") || nome.indexOf('/') >= 0 ||
+        nome.indexOf('\\') >= 0 || nome.indexOf(':') >= 0) return false;
+    for (const char* protegido : protegidos) {
+        if (nome.equalsIgnoreCase(protegido)) return false;
     }
-
-    servidor.send_P(
-        200,
-        "text/html; charset=utf-8",
-        PAGINA_RECUPERACAO_UPLOAD
-    );
+    return true;
 }
 
-void abrirPaginaAlarmes() {
-    if (enviarPaginaHtmlDaFfat(ARQUIVO_PAGINA_ALARMES)) {
+void excluirArquivo() {
+    const String nome = servidor.arg("nome");
+    if (!arquivoExcluivel(nome)) {
+        servidor.send(403, "text/plain", "Arquivo protegido ou nome inválido.");
         return;
     }
 
-    servidor.send(
-        404,
-        "text/plain",
-        "Arquivo alarmes.html não encontrado"
-    );
+    // Exige o nome real listado na raiz, evitando aliases curtos da FAT.
+    File raiz = FFat.open("/");
+    if (!raiz) {
+        servidor.send(500, "text/plain", "Falha ao abrir a FFat.");
+        return;
+    }
+    bool encontrado = false;
+    while (File arquivo = raiz.openNextFile()) {
+        if (!arquivo.isDirectory() && nome == arquivo.name()) {
+            encontrado = true;
+            break;
+        }
+    }
+    raiz.close();
+    if (!encontrado) {
+        servidor.send(404, "text/plain", "Arquivo não encontrado.");
+        return;
+    }
+    const String caminho = "/" + nome;
+    if (!FFat.remove(caminho.c_str())) {
+        servidor.send(500, "text/plain", "Não foi possível excluir o arquivo.");
+        return;
+    }
+    servidor.send(204);
 }
 
 void listarArquivos() {
+    servidor.sendHeader("Cache-Control", "no-store");
     JsonDocument documento;
 
     JsonArray lista =
@@ -608,28 +630,18 @@ void listarArquivos() {
     File raiz =
         FFat.open("/");
 
-    if (raiz) {
-        File arquivo =
-            raiz.openNextFile();
-
-        while (arquivo) {
-            if (!arquivo.isDirectory()) {
-                JsonObject item =
-                    lista.add<JsonObject>();
-
-                item["nome"] =
-                    arquivo.name();
-
-                item["tamanho"] =
-                    arquivo.size();
-            }
-
-            arquivo.close();
-            arquivo = raiz.openNextFile();
-        }
-
-        raiz.close();
+    if (!raiz) {
+        servidor.send(500, "text/plain", "Falha ao abrir a FFat.");
+        return;
     }
+    while (File arquivo = raiz.openNextFile()) {
+        if (arquivo.isDirectory()) continue;
+        JsonObject item = lista.add<JsonObject>();
+        item["nome"] = arquivo.name();
+        item["excluivel"] = arquivoExcluivel(arquivo.name());
+        item["tamanho"] = arquivo.size();
+    }
+    raiz.close();
 
     String resposta;
 
@@ -997,7 +1009,7 @@ void responderResultadoUpload(WebServer& servidor) {
 bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
     // Um ESP32 novo ainda não possui um sistema de arquivos na partição.
     // A formatação na falha torna o formulário incorporado de /upload
-    // acessível para restaurar index.html, alarmes.html e upload.html.
+    // acessível para restaurar os arquivos do painel.
     if (!FFat.begin(true)) {
         Serial.println(
             "Falha ao iniciar o FFat."
@@ -1006,11 +1018,10 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
         return false;
     }
 
-    servidor.on(
-        "/",
-        HTTP_GET,
-        abrirPagina
-    );
+    servidor.on("/", HTTP_GET, abrirPagina);
+    servidor.on("/alarmes", HTTP_GET, abrirPagina);
+    servidor.on("/upload", HTTP_GET, abrirPagina);
+    servidor.on("/recuperacao", HTTP_GET, abrirRecuperacao);
 
     servidor.on(
         "/api/radios",
@@ -1020,52 +1031,17 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
         }
     );
 
-    servidor.on(
-        "/alarmes",
-        HTTP_GET,
-        abrirPaginaAlarmes
-    );
-
-    servidor.on("/aparencia", HTTP_GET, []() {
-        servidor.sendHeader("Cache-Control", "no-store");
-        if (!enviarPaginaHtmlDaFfat("/editor_tema_nv3007.html")) {
-            servidor.send(404, "text/plain", "Editor de aparência não encontrado");
-        }
-    });
-
-    servidor.on("/api/aparencia", HTTP_GET, []() {
-        responderAparenciaRelogio(servidor);
-    });
-
-    servidor.on("/api/aparencia", HTTP_PUT, []() {
-        atualizarAparenciaRelogioPelaApi(servidor);
-    });
-    servidor.on("/api/aparencia/icones-v4", HTTP_POST, []() {
-        responderGaleriaGoogleV4(servidor);
-    });
-
-
 #if RADIO_UI_TFT_POC
     iniciarEstudio(servidor);
+    servidor.on("/aparencia", HTTP_GET, []() {
+        servidor.sendHeader("Location", "/estudio");
+        servidor.send(302);
+    });
     servidor.on("/estudio", HTTP_GET, []() {
         servidor.sendHeader("Cache-Control", "no-store");
         if (!enviarPaginaHtmlDaFfat("/editor_tft_autonomo.html")) {
             servidor.send(404, "text/plain", "Envie editor_tft_autonomo.html pelo menu Arquivos.");
         }
-    });
-    servidor.on("/layout_relogio.js", HTTP_GET, []() {
-        if (!enviarArquivoDaFfat("/layout_relogio.js", "application/javascript")) {
-            servidor.send(404, "text/plain", "Editor de layout não encontrado");
-        }
-    });
-    servidor.on("/api/aparencia/layout", HTTP_GET, []() {
-        responderLayoutRelogio(servidor);
-    });
-    servidor.on("/api/aparencia/layout", HTTP_PUT, []() {
-        atualizarLayoutRelogioPelaApi(servidor);
-    });
-    servidor.on("/api/aparencia/layout/previa", HTTP_POST, []() {
-        responderPreviaLayoutRelogio(servidor);
     });
 #endif
 
@@ -1197,12 +1173,7 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
         responderStatusSistema
     );
 
-    servidor.on(
-        "/upload",
-        HTTP_GET,
-        abrirPaginaUpload
-    );
-
+    servidor.on("/api/arquivos", HTTP_DELETE, excluirArquivo);
     servidor.on(
         "/api/arquivos",
         HTTP_GET,

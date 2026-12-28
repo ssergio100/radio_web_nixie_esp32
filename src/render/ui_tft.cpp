@@ -14,7 +14,6 @@
 #include "src/render/google_weather_v4.h"
 #include "src/render/minecraft_428x142.h"
 #include "src/render/ui_tft_fontes_aa.h"
-#include "docs/nova_interface/conectando/tela_conectando_428x142.h"
 
 namespace {
 
@@ -309,13 +308,6 @@ static_assert(
     sizeof(minecraft_pixels) / sizeof(minecraft_pixels[0]) ==
         TFT_LARGURA * TFT_ALTURA,
     "Splash Minecraft incompativel com o NV3007"
-);
-static_assert(
-    TELA_CONECTANDO_LARGURA == TFT_LARGURA &&
-    TELA_CONECTANDO_ALTURA == TFT_ALTURA &&
-    sizeof(TELA_CONECTANDO_RGB565) / sizeof(TELA_CONECTANDO_RGB565[0]) ==
-        TFT_LARGURA * TFT_ALTURA,
-    "Tela Conectando incompativel com o NV3007"
 );
 
 Arduino_DataBus* barramentoTft = new Arduino_ESP32SPI(
@@ -3523,9 +3515,6 @@ void desenharEstado(const EstadoUiTftPoc& estado) {
         case TelaUiTftPoc::CONFIGURACAO_WIFI:
             desenharWifi(estado);
             break;
-        case TelaUiTftPoc::CONECTANDO_RADIO_WEB:
-            desenharImagemCompletaRgb565(TELA_CONECTANDO_RGB565);
-            break;
         case TelaUiTftPoc::RADIO_WEB:
             desenharRadioWeb(estado);
             break;
@@ -3650,6 +3639,26 @@ bool iniciarUiTftPoc() {
     return disponivel;
 }
 
+static bool carrosselAtivo=false;
+static void enviarAreaEstudio(int x, int y, int largura, int altura, const uint16_t* pixels) {
+    tft.startWrite();
+    tft.writeAddrWindow(x, y, largura, altura);
+    for (int j = y; j < y + altura; ++j) {
+        memcpy(linhaCampo, pixels + j * TFT_LARGURA + x, largura * sizeof(uint16_t));
+        tft.writePixels(linhaCampo, largura);
+    }
+    tft.endWrite();
+}
+
+void animarUiTftPoc() {
+    static uint32_t ultimoQuadro=0;
+    if (!carrosselAtivo || millis()-ultimoQuadro<67) return;
+    if (mutexRenderRelogio && xSemaphoreTake(mutexRenderRelogio,0)!=pdTRUE) return;
+    ultimoQuadro=millis();
+    carrosselAtivo=animarEstudio(estadoAnterior.tela==TelaUiTftPoc::RADIO_WEB,enviarAreaEstudio);
+    if (mutexRenderRelogio) xSemaphoreGive(mutexRenderRelogio);
+}
+
 static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
     if (!disponivel) {
         return;
@@ -3695,6 +3704,7 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
         brilhoTftAplicado = estado.brilhoTftPercentual;
     }
     if (!estado.tftLigado) {
+        carrosselAtivo=false;
         estadoAnterior = estado;
         possuiEstadoAnterior = true;
         return;
@@ -3715,14 +3725,6 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
         possuiEstadoAnterior &&
         !acordando &&
         !aparenciaDaTelaMudou;
-    if (
-        podeAtualizarParcial &&
-        estado.tela == TelaUiTftPoc::CONECTANDO_RADIO_WEB &&
-        estadoAnterior.tela == TelaUiTftPoc::CONECTANDO_RADIO_WEB
-    ) {
-        estadoAnterior = estado;
-        return;
-    }
     const bool atualizacaoParcialWeb =
         podeAtualizarParcial &&
         estado.tela == TelaUiTftPoc::RADIO_WEB &&
@@ -3766,16 +3768,8 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
         estado.tela != estadoAnterior.tela;
     const uint32_t inicioUs = micros();
     uint32_t camposRedesenhados = 0;
-    usavaEstudio = usarEstudio && desenharEstudio(estado, telaInteiraMudou,
-        [](int x, int y, int largura, int altura, const uint16_t* pixels) {
-            tft.startWrite();
-            tft.writeAddrWindow(x, y, largura, altura);
-            for (int j = y; j < y + altura; ++j) {
-                memcpy(linhaCampo, pixels + j * TFT_LARGURA + x, largura * sizeof(uint16_t));
-                tft.writePixels(linhaCampo, largura);
-            }
-            tft.endWrite();
-        });
+    carrosselAtivo=false;
+    usavaEstudio = usarEstudio && desenharEstudio(estado,telaInteiraMudou,enviarAreaEstudio,carrosselAtivo);
     if (usavaEstudio) {
         camposRedesenhados = 1;
     } else if (composicaoAlarmesMudou) {
@@ -3801,7 +3795,7 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
             estadoAnterior
         );
     } else {
-        if (telaInteiraMudou && !telaTemLayout && estado.tela != TelaUiTftPoc::CONECTANDO_RADIO_WEB) {
+        if (telaInteiraMudou && !telaTemLayout) {
             tft.fillScreen(paletaAtual.fundo);
         }
         desenharEstado(estado);

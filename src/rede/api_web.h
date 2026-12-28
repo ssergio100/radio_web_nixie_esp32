@@ -3,12 +3,6 @@
 
 class WebServer;
 
-void responderAparenciaRelogio(WebServer& servidor);
-void atualizarAparenciaRelogioPelaApi(WebServer& servidor);
-void responderGaleriaGoogleV4(WebServer& servidor);
-void responderLayoutRelogio(WebServer& servidor);
-void atualizarLayoutRelogioPelaApi(WebServer& servidor);
-void responderPreviaLayoutRelogio(WebServer& servidor);
 void responderCoordenadasPrevisaoClima(WebServer& servidor);
 void atualizarCoordenadasPrevisaoClimaPelaApi(WebServer& servidor);
 void responderConfiguracaoProvedorClima(WebServer& servidor);

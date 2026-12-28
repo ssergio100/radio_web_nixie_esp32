@@ -51,6 +51,8 @@ namespace {
             !statusAudioTftDisponivel ||
             atual.estado != ultimoStatusAudioTft.estado ||
             atual.bitrate != ultimoStatusAudioTft.bitrate ||
+            atual.bufferTotalBytes != ultimoStatusAudioTft.bufferTotalBytes ||
+            (!atual.bitrate && atual.bufferBytes != ultimoStatusAudioTft.bufferBytes) ||
             atual.bufferMilissegundos != ultimoStatusAudioTft.bufferMilissegundos ||
             strcmp(atual.codec, ultimoStatusAudioTft.codec) != 0;
     }
@@ -94,7 +96,6 @@ namespace {
     enum class TelaDisplay {
         MENSAGEM,
         CONFIGURACAO_WIFI,
-        CONECTANDO_RADIO_WEB,
         RADIO,
         RELOGIO,
         ALARME,
@@ -131,6 +132,7 @@ namespace {
     bool horarioRelogioDisponivel = false;
     ProximoAlarme proximoAlarmeRelogio;
     bool climaAgoraRelogio = false;
+    FontePrevisaoClima fontePrevisaoRelogio = FontePrevisaoClima::NENHUMA;
     ColunaPrevisaoClima colunasClimaRelogio[
         QUANTIDADE_COLUNAS_PREVISAO_CLIMA
     ];
@@ -226,20 +228,24 @@ namespace {
             copiarTextoTft(estado.dataRelogio, sizeof(estado.dataRelogio), estado.titulo);
         }
         estado.chimeAtivo = chimeAtivoRelogio;
+        estado.alarmeHabilitado = proximoAlarmeRelogio.disponivel || obterStatusAlarmes().quantidadeAtivos > 0;
         estado.climaValido = climaRelogioValido;
         estado.temperaturaDecimosC = temperaturaRelogioDecimosC;
         estado.umidadePercentual = umidadeRelogioPercentual;
     }
 
     void atualizarPulsoCoracao() {
+        const bool radio = telaAtual == TelaDisplay::RADIO;
+        const auto& layout = radio ? layoutRadioAtual : layoutRelogioAtual;
+        const bool estudio = estudioAtivo();
         const bool visivel = tftLigadoAtual && horarioRelogioDisponivel &&
-            ((telaAtual == TelaDisplay::RELOGIO && !layoutRelogioAtual.elementos[LAYOUT_CORACAO].oculto) ||
-             (telaAtual == TelaDisplay::RADIO && !layoutRadioAtual.elementos[LAYOUT_CORACAO].oculto));
+            (radio || telaAtual == TelaDisplay::RELOGIO) &&
+            (estudio ? estudioUsaPulso(radio) : !layout.elementos[LAYOUT_CORACAO].oculto);
         const int segundo = visivel ? segundoRelogioExibido : -1;
         const uint32_t agoraMs = millis();
         bool aceso = visivel && pulsoCoracaoAtivo &&
-            agoraMs - inicioPulsoCoracaoMs < DURACAO_PULSO_CORACAO_MS;
-        if (segundo >= 0 && segundoAnteriorCoracao >= 0 && segundo != segundoAnteriorCoracao) {
+            agoraMs - inicioPulsoCoracaoMs < (estudio ? 500U : DURACAO_PULSO_CORACAO_MS);
+        if (segundo >= 0 && (estudio || segundoAnteriorCoracao >= 0) && segundo != segundoAnteriorCoracao) {
             inicioPulsoCoracaoMs = agoraMs;
             aceso = true;
         }
@@ -257,6 +263,7 @@ namespace {
         preencherCabecalhoPrincipal(estado);
         estado.coracaoAceso = pulsoCoracaoAtivo;
         estado.climaAgora = climaAgoraRelogio;
+        estado.fontePrevisao = fontePrevisaoRelogio;
         if (!radio || radioUsaPrevisao || estudioAtivo()) {
             memcpy(estado.colunasClima, colunasClimaRelogio, sizeof(estado.colunasClima));
         }
@@ -304,6 +311,8 @@ namespace {
             copiarTextoTft(estado.codec, sizeof(estado.codec), ultimoStatusAudioTft.codec);
             estado.bitrate = ultimoStatusAudioTft.bitrate;
             estado.bufferMs = ultimoStatusAudioTft.bufferMilissegundos;
+            estado.bufferBytes = ultimoStatusAudioTft.bufferBytes;
+            estado.bufferTotalBytes = ultimoStatusAudioTft.bufferTotalBytes;
         }
         estado.wifiConectado = wifiTftConectado;
         estado.wifiRssi = wifiTftRssi;
@@ -324,6 +333,9 @@ namespace {
         estado.momentoAlteracaoMs = momentoAlteracaoModeloTftMs;
         estado.volume = volumeBarraInferior;
         estado.aparenciaRelogio = aparenciaRelogioAtual;
+        if (telaAtual != TelaDisplay::RELOGIO && telaAtual != TelaDisplay::RADIO && estudioAtivo()) {
+            aplicarCoresAuxiliaresEstudio(estado.aparenciaRelogio);
+        }
         estado.brilhoTftPercentual = brilhoTftPercentualAtual;
         estado.tftLigado = tftLigadoAtual;
         estado.coresInvertidas = coresInvertidasAtual;
@@ -348,10 +360,6 @@ namespace {
                     sizeof(estado.wifiIp),
                     enderecoConfiguracaoWifi
                 );
-                break;
-
-            case TelaDisplay::CONECTANDO_RADIO_WEB:
-                estado.tela = TelaUiTftPoc::CONECTANDO_RADIO_WEB;
                 break;
 
             case TelaDisplay::RADIO:
@@ -668,7 +676,9 @@ namespace {
             ] = {};
             OrigemPrevisaoClima origem;
             obterPrevisaoClimaRelogio(disponivelAgora ? &dataHora : nullptr, colunasAgora, &origem);
-            previsaoMudou = climaAgoraRelogio != origem.climaAgora;
+            previsaoMudou = climaAgoraRelogio != origem.climaAgora ||
+                fontePrevisaoRelogio != origem.fonte;
+            fontePrevisaoRelogio = origem.fonte;
             climaAgoraRelogio = origem.climaAgora;
             if (!colunasClimaIguais(colunasAgora, colunasClimaRelogio)) {
                 memcpy(
@@ -942,7 +952,9 @@ bool capturarEstadoEstudio(EstadoUiTftPoc& estado) {
         formatarDataCabecalhoRelogioTft(agora, estado.dataRelogio, sizeof(estado.dataRelogio));
     }
     ProximoAlarme alarme{};
+    estado.chimeAtivo = obterConfiguracaoChime().ativo;
     estado.proximoAlarmeDisponivel = obterProximoAlarme(alarme);
+    estado.alarmeHabilitado = estado.proximoAlarmeDisponivel || obterStatusAlarmes().quantidadeAtivos > 0;
     if (estado.proximoAlarmeDisponivel) {
         snprintf(estado.proximoAlarmeHorario, sizeof(estado.proximoAlarmeHorario), "%02u:%02u", alarme.hora, alarme.minuto);
         copiarTextoTft(estado.proximoAlarmeDia, sizeof(estado.proximoAlarmeDia),
@@ -952,7 +964,10 @@ bool capturarEstadoEstudio(EstadoUiTftPoc& estado) {
     estado.climaValido = sensor.disponivel && sensor.valida;
     estado.temperaturaDecimosC = sensor.temperaturaDecimosC;
     estado.umidadePercentual = arredondarUmidadePercentual(sensor.umidadeDecimosRh);
-    obterPrevisaoClimaRelogio(estado.horarioDisponivel ? &agora : nullptr, estado.colunasClima);
+    OrigemPrevisaoClima origem;
+    obterPrevisaoClimaRelogio(estado.horarioDisponivel ? &agora : nullptr, estado.colunasClima, &origem);
+    estado.fontePrevisao = origem.fonte;
+    estado.wifiLigado = wifiLigado();
     estado.wifiConectado = WiFi.status() == WL_CONNECTED;
     if (estado.wifiConectado) {
         estado.wifiRssi = WiFi.RSSI();
@@ -962,6 +977,8 @@ bool capturarEstadoEstudio(EstadoUiTftPoc& estado) {
     estado.dadosWebValidos = audio.estado == EstadoAudio::TOCANDO;
     estado.bitrate = audio.bitrate;
     estado.bufferMs = audio.bufferMilissegundos;
+    estado.bufferBytes = audio.bufferBytes;
+    estado.bufferTotalBytes = audio.bufferTotalBytes;
     copiarTextoTft(estado.codec, sizeof(estado.codec), audio.codec);
     return true;
 }
@@ -1115,6 +1132,7 @@ void mostrarTelaRelogio() {
     momentoUltimaConsultaRelogioMs = 0;
     horarioRelogioDisponivel = false;
     proximoAlarmeRelogio = proximo;
+    fontePrevisaoRelogio = FontePrevisaoClima::NENHUMA;
     for (auto& coluna : colunasClimaRelogio) {
         coluna = {};
     }
@@ -1134,16 +1152,6 @@ void sincronizarRelogioTftComAlarmes() {
 
     proximoAlarmeRelogio = proximo;
     momentoUltimaConsultaRelogioMs = 0;
-    solicitarApresentacao();
-}
-
-void mostrarTelaConectandoRadioWeb() {
-    BloqueioDisplay bloqueio;
-    if (!bloqueio.foiAdquirido() || !disponivel) {
-        return;
-    }
-
-    telaAtual = TelaDisplay::CONECTANDO_RADIO_WEB;
     solicitarApresentacao();
 }
 
@@ -1239,6 +1247,8 @@ void processarDisplay() {
     if (processarTft) {
         // SPI e renderizacao permanecem fora do mutex do modelo.
         processarUiTftPoc(estadoTft);
+    } else if (tftPocDisponivel) {
+        animarUiTftPoc();
     }
 #endif
 }

@@ -164,7 +164,6 @@ unsigned long momentoSelecaoRadioMs = 0;
 unsigned long momentoUltimaAtividadeSelecaoMs = 0;
 
 bool ativacaoRadioPendente = false;
-bool telaConectandoRadioWebAtiva = false;
 
 bool alarmeEmExecucao = false;
 bool alarmeObservouAudioAtivo = false;
@@ -4349,7 +4348,6 @@ void processarControlesAlarmes(const LeituraControles& leitura) {
 
 void colocarFontesSistemaEmStandby() {
     ativacaoRadioPendente = false;
-    telaConectandoRadioWebAtiva = false;
 
     if (!suspenderAudio()) {
         Serial.println(
@@ -4398,7 +4396,6 @@ void entrarEstadoRadioWeb() {
     }
     encerrarPreviaDfPlayer();
 
-    telaConectandoRadioWebAtiva = false;
     if (!sincronizarRadioAtualComCatalogo()) {
         mostrarMensagem(
             "Nenhuma rádio cadastrada · use a interface Web"
@@ -4406,8 +4403,7 @@ void entrarEstadoRadioWeb() {
         return;
     }
 
-    telaConectandoRadioWebAtiva = true;
-    mostrarTelaConectandoRadioWeb();
+    mostrarRadioNoDisplay(indiceRadioAtual, "Conectando...");
     ativacaoRadioPendente = true;
     estadoEquipamento = EstadoEquipamento::RELOGIO;
     modoInterface = ModoInterface::PRINCIPAL;
@@ -4426,7 +4422,6 @@ void entrarEstadoRadioWeb() {
     // recriados. O tempo percebido passa a ser o maior dos dois, não a soma.
     if (!retomarAudio(volumeAtual)) {
         Serial.println("Falha ao preparar decoder para Radio Web.");
-        telaConectandoRadioWebAtiva = false;
         ativacaoRadioPendente = false;
         estadoEquipamento = EstadoEquipamento::RELOGIO;
         desligarWifi();
@@ -4449,6 +4444,7 @@ void processarAtivacaoRadioWeb() {
     ativacaoRadioPendente = false;
     modoInterface = ModoInterface::PRINCIPAL;
     solicitarReproducaoRadio(indiceRadioAtual);
+    atualizarDisplayEstadoAudio(true);
 
     Serial.println("Estado do equipamento: Radio Web.");
 }
@@ -4684,17 +4680,11 @@ void solicitarReproducaoRadio(int indiceRadio) {
         );
 
     if (!comandoAceito) {
-        const bool eraTelaConectando = telaConectandoRadioWebAtiva;
-        telaConectandoRadioWebAtiva = false;
         mostrarMensagem(
             "Comando rejeitado"
         );
 
-        if (!eraTelaConectando) {
-            mostrarRadioNoDisplay(
-                indiceRadioAtual
-            );
-        }
+        mostrarRadioNoDisplay(indiceRadioAtual);
 
         return;
     }
@@ -4710,10 +4700,6 @@ void mostrarRadioNoDisplay(
     int indiceRadio,
     const char* estado
 ) {
-    if (telaConectandoRadioWebAtiva) {
-        return;
-    }
-
     const Radio* radio =
         obterRadio(indiceRadio);
 
@@ -4765,17 +4751,7 @@ void atualizarDisplayEstadoAudio(
     StatusAudio statusAudio =
         obterStatusAudio();
 
-    const bool concluirOuAbortarTransicao =
-        telaConectandoRadioWebAtiva &&
-        (
-            statusAudio.estado == EstadoAudio::TOCANDO ||
-            statusAudio.estado == EstadoAudio::ERRO
-        );
-    if (
-        !forcarAtualizacao &&
-        statusAudio.estado == ultimoEstadoApresentado &&
-        !concluirOuAbortarTransicao
-    ) {
+    if (!forcarAtualizacao && statusAudio.estado == ultimoEstadoApresentado) {
         return;
     }
 
@@ -4805,17 +4781,14 @@ void atualizarDisplayEstadoAudio(
             break;
 
         case EstadoAudio::TOCANDO:
-            telaConectandoRadioWebAtiva = false;
             mostrarRadioNoDisplay(indiceRadioAtual);
             break;
 
         case EstadoAudio::RECONECTANDO:
-            telaConectandoRadioWebAtiva = false;
             mostrarRadioNoDisplay(indiceRadioAtual, "Reconectando...");
             break;
 
         case EstadoAudio::ERRO:
-            telaConectandoRadioWebAtiva = false;
             mostrarMensagem("Falha ao abrir a estação");
             break;
 
