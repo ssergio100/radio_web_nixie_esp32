@@ -27,7 +27,7 @@ constexpr const char* ARQUIVOS[] = {"", "/studio1.bin", "/studio2.bin", "/layout
 enum Campo : uint8_t {
     HORA, MINUTO, SEGUNDO, DATA, ALARME, INTERNO, SENSOR, TEMP, CLIMA, CHUVA, UMIDADE, VENTO,
     MAXIMA, MINIMA, RADIO, ESTADO, VOLUME, CODEC, BITRATE, BUFFER, WIFI, IP, RAM, DESCRICAO, WIFI_LIGADO, WIFI_CONECTADO, QUALIDADE_WIFI, ESTADO_ALARME, ESTADO_CHIME, CLIMA_PROXIMO, CLIMA_SEGUINTE, MINIMA_SEGUINTE, MAXIMA_SEGUINTE, PROVEDOR_CLIMA, POSICAO_RADIO, TOTAL_RADIOS,
-    PERIODO_PROXIMO, PERIODO_SEGUINTE, ESTRELAS_RADIO, TOTAL
+    PERIODO_PROXIMO, PERIODO_SEGUINTE, ESTRELAS_RADIO, AUDIO_NIVEL, AUDIO_SATURADO, AUDIO_PICO_DB, TOTAL
 };
 struct CampoEstudio {
     const char* id;
@@ -66,7 +66,10 @@ constexpr CampoEstudio campos[] = {
     {"totalRadios","Rádio","Total de emissoras","integer"},
     {"periodoProximo","Clima","Nome do próximo período","text"},
     {"periodoSeguinte","Clima","Nome do período seguinte","text"},
-    {"estrelasRadio","Rádio","Estrelas da emissora","integer"}
+    {"estrelasRadio","Rádio","Estrelas da emissora","integer"},
+    {"audioNivel","Áudio","Nível de áudio","percentage","%"},
+    {"audioSaturado","Áudio","Saturação persistente","boolean"},
+    {"audioPicoDb","Áudio","Pico digital","decimal"," dBFS",1}
 };
 static_assert(sizeof(campos) / sizeof(*campos) == TOTAL);
 // O catálogo e as barras de temas já gravados usam os mesmos limites.
@@ -113,7 +116,10 @@ void incluirEstados(JsonObject variavel,int campo) {
         item["value"]=valor;
         item["label"]=nome;
     };
-    if (campo==WIFI_LIGADO || campo==WIFI_CONECTADO) {
+    if (campo==AUDIO_SATURADO) {
+        adicionar("true","Sim");
+        adicionar("false","Não");
+    } else if (campo==WIFI_LIGADO || campo==WIFI_CONECTADO) {
         adicionar("true",campo==WIFI_LIGADO?"Habilitado":"Conectado");
         adicionar("false",campo==WIFI_LIGADO?"Desabilitado":"Desconectado");
     } else if (campo==ESTADO_ALARME || campo==ESTADO_CHIME) {
@@ -180,6 +186,9 @@ struct Valores {
         numero(TOTAL_RADIOS, obterQuantidadeRadios());
         numero(ESTRELAS_RADIO, e.estrelasWeb);
         numero(VOLUME, e.volume);
+        numero(AUDIO_NIVEL, e.audioNivel);
+        snprintf(texto[AUDIO_PICO_DB], 72, "%.1f", e.audioPicoDecimosDb / 10.0);
+        strcpy(texto[AUDIO_SATURADO],e.audioSaturado?"true":"false");
         if (e.dadosWebValidos) {
             strlcpy(texto[CODEC], e.codec, 72);
             if (e.bitrate) numero(BITRATE, e.bitrate / 1000);
@@ -221,6 +230,10 @@ void enviarCatalogo(WebServer& web) {
     doc["iconRules"] = 1;
     doc["dynamicImages"] = 1;
     doc["pulseIcons"] = 1;
+    doc["barCondition"] = 1;
+    doc["needle"] = 1;
+    doc["needleCondition"] = 1;
+    doc["fitText"] = 1;
     doc["weatherSettings"] = 1;
     doc["containers"] = 1;
     doc["scrollText"] = 1;
@@ -289,7 +302,7 @@ struct Glifo {
     uint8_t altura, topo;
 };
 struct Fonte { Glifo glifos[256]; };
-enum Tipo : uint8_t { FORMA, IMAGEM, TEMPO, TEXTO, BARRA, MASCARA, TEMPO_A8, CONDICIONAL, REGRAS, IMAGEM_DINAMICA, PULSO, CONTEINER };
+enum Tipo : uint8_t { FORMA, IMAGEM, TEMPO, TEXTO, BARRA, MASCARA, TEMPO_A8, CONDICIONAL, REGRAS, IMAGEM_DINAMICA, PULSO, CONTEINER, BARRA_CONDICIONAL, PONTEIRO, TEXTO_AJUSTADO, PONTEIRO_CONDICIONAL };
 // Índices compartilhados com ops no Estúdio. A última regra é sempre a alternativa.
 enum class Teste : uint8_t {
     Outra, Igual, Diferente, Maior, MaiorIgual, Menor, MenorIgual, Entre, Contem, Presente, Ausente
@@ -350,6 +363,10 @@ struct Camada {
     int x, y, w, h;
     uint16_t cor, trilha, tamanho;
     uint8_t tipo, alinhamento, campo;
+    uint16_t minimoTexto, escalaTexto;
+    uint8_t condicaoBarra;
+    uint16_t corAlerta;
+    bool alertaBarra;
     uint32_t maximo;
     const uint8_t* recurso;
     const uint8_t* alternativo;
@@ -401,6 +418,8 @@ struct Programa {
     uint16_t pixels[L*A];
     bool primeira;
     uint8_t telasComPulso = 0;
+    // Bits 0/1 indicam medidores no relógio/rádio e 2/3 indicam ponteiros de áudio.
+    uint8_t telasComMedidor = 0;
     int segundoAnterior = -1;
     uint32_t segundosDecorridos = 0;
     bool carregar(size_t n);
@@ -441,6 +460,10 @@ bool Programa::carregar(size_t n) {
         registrar(inicioFonte,r.p-inicioFonte);
     }
     for (auto& tela : telas) {
+        const auto registrarMedidor = [&](uint8_t campo) {
+            if (campo == AUDIO_NIVEL || campo == AUDIO_SATURADO || campo == AUDIO_PICO_DB)
+                telasComMedidor |= (&tela == &telas[0]) ? 1 : 2;
+        };
         tela.fundo = r.u16();
         tela.quantidade = r.u16();
         if (tela.quantidade > MAX_CAMADAS) return false;
@@ -554,7 +577,11 @@ bool Programa::carregar(size_t n) {
                     registrar(o.recurso,tamanhoImagem);
                     break;
                 }
+                case TEXTO_AJUSTADO:
                 case TEXTO: {
+                    o.minimoTexto = o.tipo == TEXTO_AJUSTADO ? r.u16() : 0;
+                    if (o.tipo == TEXTO_AJUSTADO && (!o.minimoTexto || o.minimoTexto > 1024)) return false;
+                    o.tipo = TEXTO;
                     const auto indice = r.u8();
                     o.alinhamento = r.u8();
                     if (indice >= qtd || o.alinhamento>2) return false;
@@ -565,26 +592,50 @@ bool Programa::carregar(size_t n) {
                     for (int j=0;j<o.tamanho;++j) {
                         if (o.recurso[j]) continue;
                         if (++j>=o.tamanho || o.recurso[j]>=TOTAL) return false;
+                        registrarMedidor(o.recurso[j]);
                         if (&tela != &telas[0]) continue;
                         // O campo isolado tem prioridade sobre textos compostos.
                         if (o.recurso[j] == MINUTO && (corMinutos < 0 || o.tamanho == 2)) corMinutos = o.cor;
                         if (o.recurso[j] == SEGUNDO && (corSegundos < 0 || o.tamanho == 2)) corSegundos = o.cor;
                     }
                     // Editores antigos gravavam {radio} com largura automática até a borda direita.
-                    if (i>fimGrupo && o.tamanho == 2 && o.recurso[0] == 0 && o.recurso[1] == RADIO) {
+                    if (!o.minimoTexto && i>fimGrupo && o.tamanho == 2 && o.recurso[0] == 0 && o.recurso[1] == RADIO) {
                         if (o.alinhamento == 0 && o.x + o.w == L) o.w = L - 2 * 11;
                         o.x = (L - o.w) / 2;
                         o.alinhamento = 1;
                     }
                     break;
                 }
+                case PONTEIRO_CONDICIONAL:
+                case PONTEIRO:
+                case BARRA_CONDICIONAL:
                 case BARRA:
                     o.campo = r.u8(); o.maximo = r.u32(); o.trilha = r.u16();
                     if (o.campo>=TOTAL || !o.maximo || o.maximo>100000) return false;
+                    o.condicaoBarra = TOTAL;
+                    o.alertaBarra = false;
+                    if (o.tipo == PONTEIRO || o.tipo == PONTEIRO_CONDICIONAL) {
+                        if (o.h < 32 || o.w != 2 * o.h || !campoNumerico(o.campo)) return false;
+                        const size_t tamanhoMascara = o.w * o.h;
+                        o.recurso = r.ler(tamanhoMascara);
+                        if (!o.recurso) return false;
+                        registrar(o.recurso, tamanhoMascara);
+                    }
+                    if (o.tipo == BARRA_CONDICIONAL || o.tipo == PONTEIRO_CONDICIONAL) {
+                        o.condicaoBarra = r.u8();
+                        o.corAlerta = r.u16();
+                        if (o.condicaoBarra >= TOTAL || strcmp(campos[o.condicaoBarra].tipo,"boolean")) return false;
+                        o.tipo = o.tipo == PONTEIRO_CONDICIONAL ? PONTEIRO : BARRA;
+                    }
                     break;
                 default: return false;
             }
             if (!r.ok) return false;
+            if (o.tipo == BARRA || o.tipo == PONTEIRO || o.tipo == REGRAS || o.tipo == CONDICIONAL)
+                registrarMedidor(o.campo);
+            if (o.tipo == BARRA || o.tipo == PONTEIRO) registrarMedidor(o.condicaoBarra);
+            if (o.tipo == PONTEIRO && o.campo == AUDIO_NIVEL)
+                telasComMedidor |= (&tela == &telas[0]) ? 4 : 8;
         }
     }
     primeira = true;
@@ -619,6 +670,19 @@ bool atualizarTexto(Camada& o, const Valores& dados) {
             novo[n++] = c=='.' && campos[campo].precisao ? ',' : c;
         }
     }
+    // Reserva espaço para reticências quando nem a fonte mínima cabe.
+    if (o.minimoTexto) {
+        const int limite = o.w * 1024 / o.minimoTexto;
+        int largura = 0;
+        for (size_t i = 0; i < n; ++i) largura += glifo(o, novo[i]).largura;
+        if (largura > limite) {
+            const int ponto = glifo(o, '.').largura;
+            const int pontos = min(3, limite / ponto);
+            while (n && (largura + pontos * ponto > limite || n + pontos >= sizeof(novo)))
+                largura -= glifo(o, novo[--n]).largura;
+            for (int i = 0; i < pontos; ++i) novo[n++] = '.';
+        }
+    }
     novo[n] = 0;
     if (!strcmp(novo,o.exibido)) return false;
     memcpy(o.exibido,novo,n+1);
@@ -631,6 +695,11 @@ bool atualizarTexto(Camada& o, const Valores& dados) {
         abaixo = max(abaixo, int(g.altura)-g.topo);
     }
     o.altura = min(o.h, o.topo + abaixo);
+    if (o.minimoTexto) {
+        const int natural = o.topo + abaixo;
+        o.escalaTexto = min(1024, min(o.w * 1024 / max(1, o.largura), o.h * 1024 / max(1, natural)));
+        o.altura = (natural * o.escalaTexto + 512) / 1024;
+    }
     return true;
 }
 
@@ -655,14 +724,78 @@ struct Area {
     }
 };
 
+struct Agulha {
+    float cx, cy, vx, vy, raio, espessura, eixo;
+
+    Agulha(const Camada& o, int origemX, int valor)
+        : cx(origemX + o.w * 0.5f), cy(o.y + o.h * 0.93f),
+          raio(o.h * 0.735f), espessura(max(0.65f, o.h * 0.011f)), eixo(max(2.f, o.h * 0.045f)) {
+        const float angulo = (valor - 500) * 0.0022f;
+        vx = sinf(angulo);
+        vy = -cosf(angulo);
+    }
+
+    void incluirEm(Area& area, const Camada& o) const {
+        // Inclui o eixo, a ponta arredondada e a cobertura do antialiasing.
+        const float pontaX = cx + raio * vx, pontaY = cy + raio * vy;
+        const float margem = espessura + 0.5f, base = eixo + 0.5f;
+        area.x = min(area.x, max(o.x, int(floorf(min(cx - base, pontaX - margem)))));
+        area.y = min(area.y, max(o.y, int(floorf(min(cy - base, pontaY - margem)))));
+        area.direita = max(area.direita, min(o.x + o.w, int(ceilf(max(cx + base, pontaX + margem)))));
+        area.base = max(area.base, min(o.y + o.h, int(ceilf(cy + base))));
+    }
+};
+
+// O editor envia a escala como máscara alfa. Só a agulha se move no TFT.
+void comporPonteiro(const Camada& o, uint16_t* pixels, int origemX,
+                    int x0, int x1, int y0, int y1) {
+    const Agulha agulha(o, origemX, o.valor);
+    const float cx = agulha.cx, cy = agulha.cy, vx = agulha.vx, vy = agulha.vy;
+    const float raio = agulha.raio, espessura = agulha.espessura, eixo = agulha.eixo;
+    for (int y = y0; y < y1; ++y) {
+        const auto* mascara = o.recurso + (y - o.y) * o.w;
+        // Corte entre 60% e a próxima marca, sem dividir o traço de 60%.
+        const float inclinacao = o.h < 52 ? 0.34252487f : 0.28214862f;
+        const float limite = cx + (cy - y - 0.5f) * inclinacao;
+        auto* linha = pixels + y * L;
+        for (int x = x0; x < x1; ++x) {
+            const uint8_t alpha = mascara[x - origemX];
+            if (!alpha) continue;
+            const bool alerta = o.alertaBarra && x + 0.5f >= limite;
+            linha[x] = mesclar(linha[x], alerta ? o.corAlerta : o.trilha, alpha);
+        }
+        const float dy = y + 0.5f - cy;
+        const float centro = cx + dy * vx / vy;
+        const float margem = (espessura + 1) / -vy;
+        const bool base = fabsf(dy) < eixo + 1;
+        const int inicio = max(x0, int(base ? min(cx - eixo - 1, centro - margem) : centro - margem));
+        const int fim = min(x1, int(base ? max(cx + eixo + 1, centro + margem) : centro + margem) + 2);
+        for (int x = inicio; x < fim; ++x) {
+            const float dx = x + 0.5f - cx;
+            const float t = constrain(dx * vx + dy * vy, 0.f, raio);
+            const float a = dx - t * vx, b = dy - t * vy;
+            float cobertura = espessura + 0.5f - sqrtf(a*a + b*b);
+            if (base) cobertura = max(cobertura, eixo + 0.5f - sqrtf(dx*dx + dy*dy));
+            if (cobertura > 0)
+                linha[x] = mesclar(linha[x], o.cor, uint8_t(min(1.f, cobertura) * 255));
+        }
+    }
+}
+
 void compor(const Camada& o, uint16_t* pixels, const Area& area, int dx=0) {
     const int origemX=o.x+dx;
     const int x0=max(origemX,area.x), x1=min(origemX+o.w,area.direita);
     const int y0=max(o.y,area.y), y1=min(o.y+o.h,area.base);
     if (x0>=x1 || y0>=y1) return;
+    if (o.tipo == PONTEIRO) {
+        comporPonteiro(o, pixels, origemX, x0, x1, y0, y1);
+        return;
+    }
     if (o.tipo==TEXTO) {
         if (!o.largura) return;
-        const int largura=min(o.w,o.largura);
+        const auto ajustar = [&](int v) { return (v * o.escalaTexto + 512) / 1024; };
+        const int largura = o.minimoTexto ? ajustar(o.largura) : min(o.w,o.largura);
+        const int topo = o.y + (o.minimoTexto ? (o.h - o.altura) / 2 : 0);
         const int inicio=origemX+((o.w-largura)*o.alinhamento+1)/2;
         int pos=0;
         for (const char* c=o.exibido; *c; ++c) {
@@ -670,10 +803,13 @@ void compor(const Camada& o, uint16_t* pixels, const Area& area, int dx=0) {
             const int x=inicio+pos*largura/o.largura;
             pos+=g.largura;
             const int fim=inicio+pos*largura/o.largura;
-            const int y=o.y+o.topo-g.topo;
+            const int margem = o.topo - g.topo;
+            const int y = topo + (o.minimoTexto ? ajustar(margem) : margem);
+            const int altura = o.minimoTexto ? ajustar(margem + g.altura) - ajustar(margem) : g.altura;
             if (fim<=x || fim<=x0 || x>=x1) continue;
-            for (int j=max(y0,y); j<min(y1,y+g.altura); ++j) {
-                const auto* alfa=g.alfa+(j-y)*g.largura;
+            for (int j=max(y0,y); j<min(y1,y+altura); ++j) {
+                const int origem = (j-y)*g.altura/altura;
+                const auto* alfa=g.alfa+origem*g.largura;
                 for (int i=max(x0,x);i<min(x1,fim);++i) {
                     auto& p=pixels[j*L+i];
                     p=mesclar(p,o.cor,alfa[(i-x)*g.largura/(fim-x)]);
@@ -689,6 +825,9 @@ void compor(const Camada& o, uint16_t* pixels, const Area& area, int dx=0) {
     const bool alternar=o.tipo==CONDICIONAL && !o.valor;
     const auto* recurso=alternar?o.alternativo:o.recurso;
     auto cor=alternar?o.trilha:o.cor;
+    const bool alerta = o.tipo == BARRA && o.alertaBarra;
+    const bool faixaAudio = alerta && o.campo == AUDIO_NIVEL && o.condicaoBarra == AUDIO_SATURADO;
+    const int inicioAlerta = faixaAudio ? (o.w * 60 + 50) / 100 : 0;
     auto canais=alternar?o.canaisAlternativos:o.canais;
     if (o.tipo==REGRAS) {
         const auto& variante=o.regras[o.valor];
@@ -708,8 +847,11 @@ void compor(const Camada& o, uint16_t* pixels, const Area& area, int dx=0) {
             for (int x=x0;x<x1;++x,src+=3)
                 linha[x]=mesclar(linha[x],src[0]|(src[1]<<8),src[2]);
         } else {
-            for (int x=x0;x<x1;++x)
-                linha[x]=o.tipo==BARRA && x-origemX>=o.valor ? o.trilha : o.cor;
+            for (int x=x0;x<x1;++x) {
+                const int dx = x - origemX;
+                if (o.tipo == BARRA && dx >= o.valor) linha[x] = o.trilha;
+                else linha[x] = alerta && dx >= inicioAlerta ? o.corAlerta : cor;
+            }
         }
     }
 }
@@ -718,6 +860,7 @@ void compor(const Camada& o, uint16_t* pixels, const Area& area, int dx=0) {
 std::mutex acesso;
 std::shared_ptr<Programa> ativo;
 std::atomic<bool> habilitado{false};
+std::atomic<uint8_t> telasComMedidorAtivas{0};
 std::atomic<uint8_t> telasComPulsoAtivas{0};
 uint8_t arquivoAtual=0;
 std::shared_ptr<Programa> obterPrograma() {
@@ -832,6 +975,7 @@ bool ativar(uint8_t indice,bool persistir=true) {
     {
         std::lock_guard<std::mutex> trava(acesso);
         ativo.swap(novo);
+        telasComMedidorAtivas.store(ativo ? ativo->telasComMedidor : 0);
         telasComPulsoAtivas.store(ativo ? ativo->telasComPulso : 0);
         habilitado.store(indice!=0);
     }
@@ -910,6 +1054,8 @@ void aplicarCoresAuxiliaresEstudio(AparenciaRelogio& aparencia) {
     cores[HORAS_RELOGIO] = cores[ALARME_CHIME_RELOGIO] = cores[DIVISORES_RELOGIO] = rgb(segundos);
 }
 
+bool estudioUsaPonteiroVu(bool radio) { return (telasComMedidorAtivas.load() & (radio ? 8 : 4)) != 0; }
+bool estudioUsaMedidor(bool radio) { return (telasComMedidorAtivas.load() & (radio ? 2 : 1)) != 0; }
 bool estudioUsaPulso(bool radio) { return (telasComPulsoAtivas.load() & (radio ? 2 : 1)) != 0; }
 
 static void avancarCarrosseis(Tela& tela, Area& area) {
@@ -924,7 +1070,7 @@ static void avancarCarrosseis(Tela& tela, Area& area) {
         for (int j=1;j<=o.tamanho;++j) {
             const auto& filho=tela.itens[i+j];
             int largura=filho.w;
-            if (filho.tipo==TEXTO) {
+            if (filho.tipo==TEXTO && !filho.minimoTexto) {
                 const int texto=min(filho.w,filho.largura);
                 largura=texto+((filho.w-texto)*filho.alinhamento+1)/2;
             }
@@ -1013,8 +1159,11 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
         if (o.tipo==TEXTO) {
             const int largura=o.largura, altura=o.altura;
             if (atualizarTexto(o,p.dados)) {
-                alterada.incluir(o,largura,altura);
-                alterada.incluir(o,o.largura,o.altura);
+                if (o.minimoTexto) alterada.incluir(o,o.w,o.h);
+                else {
+                    alterada.incluir(o,largura,altura);
+                    alterada.incluir(o,o.largura,o.altura);
+                }
             }
         } else if (o.tipo==PULSO) {
             // Em meios segundos, o intervalo de N segundos tem N etapas acesas e N apagadas.
@@ -1038,15 +1187,22 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
                 }
                 break;
             }
-        } else if (o.tipo==TEMPO || o.tipo==TEMPO_A8 || o.tipo==BARRA || o.tipo==CONDICIONAL) {
+        } else if (o.tipo==TEMPO || o.tipo==TEMPO_A8 || o.tipo==BARRA || o.tipo==PONTEIRO || o.tipo==CONDICIONAL) {
             int valor;
             if (o.tipo==CONDICIONAL) {
                 const char estado=p.dados.texto[o.campo][0];
                 valor=estado=='t'?1:estado=='f'?0:-1;
-            } else if (o.tipo==BARRA) {
+            } else if (o.tipo==BARRA || o.tipo==PONTEIRO) {
+                const bool alerta = o.condicaoBarra < TOTAL && p.dados.texto[o.condicaoBarra][0] == 't';
+                if (alerta != o.alertaBarra) {
+                    o.alertaBarra = alerta;
+                    alterada.incluir(o,o.w,o.h);
+                }
                 // A duração em segundos varia com o bitrate. A ocupação é medida em bytes.
                 double proporcao;
-                if (o.campo==BUFFER) {
+                if (o.tipo == PONTEIRO && o.campo == AUDIO_NIVEL) {
+                    proporcao = e.posicaoVu / 1000.0;
+                } else if (o.campo==BUFFER) {
                     proporcao=e.dadosWebValidos && e.bufferTotalBytes
                         ? double(e.bufferBytes)/e.bufferTotalBytes : 0.0;
                 } else {
@@ -1055,15 +1211,23 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
                     const char* texto=p.dados.texto[o.campo];
                     proporcao=*texto ? (atof(texto)-escala.minimo)/(limite-escala.minimo) : 0.0;
                 }
-                valor=int(o.w*constrain(proporcao,0.0,1.0)+0.5);
+                valor=int((o.tipo==PONTEIRO ? 1000 : o.w)*constrain(proporcao,0.0,1.0)+0.5);
             } else {
                 const auto& coluna=e.colunasClima[o.campo];
                 valor=coluna.condicaoDisponivel?int(coluna.iconeV4):-1;
             }
-            if (valor!=o.valor) {o.valor=valor;alterada.incluir(o,o.w,o.h);}
+            if (valor != o.valor) {
+                if (o.tipo == PONTEIRO && alterada.x >= alterada.direita) {
+                    Agulha(o, o.x, o.valor).incluirEm(alterada, o);
+                    Agulha(o, o.x, valor).incluirEm(alterada, o);
+                } else {
+                    alterada.incluir(o, o.w, o.h);
+                }
+                o.valor = valor;
+            }
         }
         if (alterada.x>=alterada.direita) continue;
-        if (i<=fimGrupo) area.incluir(*grupo,grupo->w,grupo->h);
+        if (i<=fimGrupo && (o.tipo!=PONTEIRO || grupo->maximo)) area.incluir(*grupo,grupo->w,grupo->h);
         else {
             area.x=min(area.x,alterada.x); area.y=min(area.y,alterada.y);
             area.direita=max(area.direita,alterada.direita); area.base=max(area.base,alterada.base);

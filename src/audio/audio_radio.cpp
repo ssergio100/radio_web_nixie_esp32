@@ -1,3 +1,4 @@
+#include <MedidorPcm.h>
 
 #include "src/audio/audio_radio.h"
 #include "src/audio/amplificador_tpa2016d2.h"
@@ -142,6 +143,7 @@ void definirEstado(
     }
 
     statusAudio.estado = estado;
+    ativarMedidor(estado == EstadoAudio::TOCANDO && fonteAudioAtiva != FonteAudioAtiva::ALARME);
 
     liberarStatus();
 }
@@ -618,6 +620,9 @@ bool iniciarPcm5102aAgora(int volume) {
     }
 
     Audio::audio_info_callback = tratarEventoAudio;
+    // O Estúdio usa a medição integrada ao laço de filtros e ganho.
+    audio->settings.VU_LEVEL = false;
+    audio->settings.IIR_FILTER = false;
     audio->setAudioTaskCore(NUCLEO_DECODIFICADOR_AUDIO);
 
     if (!audio->setPinout(

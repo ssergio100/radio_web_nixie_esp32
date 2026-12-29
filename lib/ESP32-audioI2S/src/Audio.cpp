@@ -16,6 +16,7 @@ char audioI2SVers[] = "\
 *****************************************************************************************************************************************************/
 
 #include "Audio.h"
+#include "AudioDiagnostics.h"
 #include "aac_decoder/aac_decoder.h"
 #include "flac_decoder/flac_decoder.h"
 #include "mp3_decoder/mp3_decoder.h"
@@ -418,6 +419,7 @@ void Audio::zeroI2Sbuff() {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::setDefaults() {
     stopSong();
+    audio_diag::reset();
     initInBuff(); // initialize InputBuffer if not already done
 
     InBuff.reset();
@@ -3398,14 +3400,19 @@ void IRAM_ATTR Audio::playChunk() {
     audio_process_raw_samples(m_outBuff.get(), m_validSamples);
     //------------------------------------------------------------------------------------------
     {
+        const bool medirPcm = m_medidorPcm.iniciarBloco();
+        const bool medirNivel = m_fft_items.initialized && (settings.VU_LEVEL || settings.SPECTRUM);
         const bool applyGain = settings.VOLUME_CONTROL && (m_audio_items.limiter[LEFTCHANNEL] != 1.0f || m_audio_items.limiter[RIGHTCHANNEL] != 1.0f);
         for (int i = 0; i < m_validSamples; i++) {
-            if (settings.VU_LEVEL) calculateVUlevel(&m_outBuff[i * 2]);
-            if (settings.IIR_FILTER) IIR_filter(&m_outBuff[i * 2]);
-            if (applyGain) Gain(&m_outBuff[i * 2]);
+            int32_t* quadro = &m_outBuff[i * 2];
+            if (medirPcm) m_medidorPcm.acumularQuadro(quadro);
+            if (medirNivel) calculateVUlevel(quadro);
+            if (settings.IIR_FILTER) IIR_filter(quadro);
+            if (applyGain) Gain(quadro);
         }
+        if (medirPcm) m_medidorPcm.publicarBloco(m_validSamples);
     }
-    if (settings.SPECTRUM) processSpectrum();
+    if (settings.SPECTRUM && m_fft_items.initialized) processSpectrum();
     if (m_f_forceMono) stereo2mono(m_outBuff.get(), m_validSamples);
     //------------------------------------------------------------------------------------------
     if (m_output_sr && m_output_sr != m_i2s_items.sampleRate) {
@@ -3423,10 +3430,17 @@ void IRAM_ATTR Audio::playChunk() {
     //------------------------------------------------------------------------------------------------------
 
 i2swrite:
+    const uint32_t writeStartUs = m_codec == CODEC_AAC ? micros() : 0;
     if (m_output_sr && m_output_sr != m_i2s_items.sampleRate) { // with resampler
         m_plCh.err = i2s_channel_write(m_i2s_tx_handle, m_resamplesBuff.get() + m_plCh.count, m_validSamples * BYTES_PER_STEREOFRAME, &m_plCh.i2s_bytesConsumed, 5);
     } else { // without resampler
         m_plCh.err = i2s_channel_write(m_i2s_tx_handle, m_outBuff.get() + m_plCh.count, m_validSamples * BYTES_PER_STEREOFRAME, &m_plCh.i2s_bytesConsumed, 5); //
+    }
+
+    if (m_codec == CODEC_AAC) {
+        audio_diag::written(m_validSamples * BYTES_PER_STEREOFRAME, m_plCh.i2s_bytesConsumed,
+                            m_plCh.err, m_i2s_std_cfg.clk_cfg.sample_rate_hz,
+                            m_i2s_chan_cfg.dma_desc_num * m_i2s_chan_cfg.dma_frame_num, writeStartUs);
     }
 
     // ---- statistics, bytes written to I2S (every 10s)
@@ -5624,6 +5638,8 @@ int Audio::sendBytes(uint8_t* data, size_t len) {
         m_sbyt.isPS = 0;
         m_sbyt.f_setDecodeParamsOnce = true;
         m_sbyt.nextSync = findNextSync(data, len);
+        if (m_codec == CODEC_AAC && m_sbyt.nextSync != 0)
+            audio_diag::skipped(m_sbyt.nextSync < 0 ? len : size_t(m_sbyt.nextSync));
         if (m_sbyt.nextSync < 0) return len; // no syncword found
         if (m_sbyt.nextSync == 0) { m_f_playing = true; }
         if (m_sbyt.nextSync > 0) return m_sbyt.nextSync;
@@ -5889,33 +5905,36 @@ bool Audio::setPinout(uint8_t BCLK, uint8_t LRC, uint8_t DOUT, int8_t MCLK) {
 
     m_outBuff.alloc_array(m_outbuffSize, "m_outBuff");
     m_resamplesBuff.alloc_array(m_resamplesBuffSize, "m_resamplesBuff");
-    m_vu_items.delay_l.alloc_array(m_i2s_chan_cfg.dma_desc_num * m_i2s_chan_cfg.dma_frame_num, "delay_l");
-    m_vu_items.delay_r.alloc_array(m_i2s_chan_cfg.dma_desc_num * m_i2s_chan_cfg.dma_frame_num, "delay_r");
-    m_fft_items.buffer.alloc_array(m_fft_items.SIZE, "buffer");
-    m_fft_items.window.alloc_array(m_fft_items.SIZE, "window");
-    m_fft_items.work.alloc_array(m_fft_items.SIZE * 2, "work");
     m_metadataBuff.alloc(4096 + 1, "m_metadataBuff");   // max 4096 + 1 for null terminator, just to make library code 'safe'
     m_httpRespHdrBuff.alloc(4096, "m_httpRespHdrBuff"); // enough space to store http response header
 
-    if (!m_outBuff.valid() || !m_vu_items.delay_l.valid() || !m_vu_items.delay_r.valid() || !m_resamplesBuff.valid() || !m_fft_items.buffer.valid() || !m_fft_items.buffer.valid() ||
-        !m_fft_items.work.valid()) {
+    if (!m_outBuff.valid() || !m_resamplesBuff.valid()) {
         result = false;
         goto exit;
     }
 
-    //---------------------------- FFT INIT-----------------------------------------
-    for (int i = 0; i < m_fft_items.SIZE; i++) { // Hann window
-        m_fft_items.window[i] = 0.5f * (1.0f - cosf(2.0f * M_PI * i / (m_fft_items.SIZE - 1)));
-    }
-
-    if (dsps_fft2r_init_fc32(nullptr, m_fft_items.SIZE) == ESP_OK) {
+    // O VU interno também alimenta o espectro. Configure ambos antes de setPinout().
+    if (settings.VU_LEVEL || settings.SPECTRUM) {
+        m_vu_items.delay_l.alloc_array(m_i2s_chan_cfg.dma_desc_num * m_i2s_chan_cfg.dma_frame_num, "delay_l");
+        m_vu_items.delay_r.alloc_array(m_i2s_chan_cfg.dma_desc_num * m_i2s_chan_cfg.dma_frame_num, "delay_r");
+        m_fft_items.buffer.alloc_array(m_fft_items.SIZE, "buffer");
+        m_fft_items.window.alloc_array(m_fft_items.SIZE, "window");
+        m_fft_items.work.alloc_array(m_fft_items.SIZE * 2, "work");
+        if (!m_vu_items.delay_l.valid() || !m_vu_items.delay_r.valid() ||
+            !m_fft_items.buffer.valid() || !m_fft_items.window.valid() || !m_fft_items.work.valid()) {
+            result = false;
+            goto exit;
+        }
+        for (int i = 0; i < m_fft_items.SIZE; i++) { // Hann window
+            m_fft_items.window[i] = 0.5f * (1.0f - cosf(2.0f * M_PI * i / (m_fft_items.SIZE - 1)));
+        }
+        if (dsps_fft2r_init_fc32(nullptr, m_fft_items.SIZE) != ESP_OK) {
+            AUDIO_LOG_ERROR("FFT init failed (size={})", m_fft_items.SIZE);
+            result = false;
+            goto exit;
+        }
         m_fft_items.initialized = true;
-    } else {
-        AUDIO_LOG_ERROR("FFT init failed (size={})", m_fft_items.SIZE);
-        result = false;
-        goto exit;
     }
-    //-----------------------------------------------------------------------------
 
     I2Sstop();
     if (i2s_channel_reconfig_std_gpio(m_i2s_tx_handle, &gpio_cfg) != ESP_OK) {
@@ -7830,8 +7849,10 @@ void Audio::performAudioTask() {
         return;
     } else {
         if(m_validSamples) playChunk(); // empty I2S DMA
-        int32_t c[2] = {0};
-        calculateVUlevel(c);
+        if (m_fft_items.initialized && (settings.VU_LEVEL || settings.SPECTRUM)) {
+            int32_t c[2] = {0};
+            calculateVUlevel(c);
+        }
         gain_ramp();
         vTaskDelay(20);
         return;

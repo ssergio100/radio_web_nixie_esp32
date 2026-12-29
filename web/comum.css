@@ -1,5 +1,7 @@
+/* início comum.css */
 *{box-sizing:border-box}
 body{--blue:#315ce3;--line:#e0e4eb;--soft:#eef3ff;--dim:#637086;background:#f5f7fa;color:#192234;margin:0;font:14px/1.45 system-ui,sans-serif}
+/* fim comum.css */
 [hidden]{display:none!important}
 .topo,.brand,.cabecalho,.acoes-cabecalho,.acoes-linha,.modal-cabecalho,.modal-rodape,.row,#arquivos form,.file{display:flex;align-items:center;gap:10px}
 .topo{background:white;min-height:68px;border-bottom:1px solid var(--line);padding:12px 20px;justify-content:space-between;flex-wrap:wrap}

@@ -66,7 +66,7 @@ constexpr int PIN_TFT_BL = 46;
 constexpr bool TFT_BL_ATIVO_EM_HIGH = true;
 constexpr int TFT_LARGURA = 428;
 constexpr int TFT_ALTURA = 142;
-constexpr uint32_t FREQUENCIA_SPI_TFT_HZ = 20000000;
+constexpr uint32_t FREQUENCIA_SPI_TFT_HZ = 80000000;
 // Parametros reproduziveis do exemplo LEDC oficial do Arduino-ESP32.
 constexpr uint32_t FREQUENCIA_PWM_TFT_BL_HZ = 5000;
 constexpr uint8_t RESOLUCAO_PWM_TFT_BL_BITS = 12;
@@ -308,9 +308,6 @@ constexpr uint32_t TEMPO_LIMITE_CONEXAO_RADIO_ALARME_MS = 20000;
 // Interface
 // Intensidade de cada canal do LED, de 0 (apagado) a 255 (máximo).
 #define BRILHO_LED_RGB 50
-
-// Espera o usuário parar de girar antes de efetivar a troca de estação.
-constexpr unsigned long TEMPO_DEBOUNCE_TROCA_RADIO_MS = 700;
 
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_PRINCIPAL_MS = 15000;
 constexpr unsigned long TEMPO_INATIVIDADE_MENU_CONTEXTUAL_MS = 20000;

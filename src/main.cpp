@@ -158,8 +158,6 @@ bool radioMutada = false;
 int indiceRadioAtual = 0;
 int indiceRadioEmSelecao = 0;
 uint32_t idRadioAtual = 0;
-bool trocaRadioPendente = false;
-unsigned long momentoSelecaoRadioMs = 0;
 
 unsigned long momentoUltimaAtividadeSelecaoMs = 0;
 
@@ -241,7 +239,6 @@ void processarNavegacaoRadios(
     long deslocamentoEncoder
 );
 
-void processarTrocaRadioPendente();
 
 void atualizarDisplayEstadoAudio(
     bool forcarAtualizacao = false
@@ -425,7 +422,6 @@ void loop() {
     }
 
     processarLeituraControles(leituraControles);
-    processarTrocaRadioPendente();
     cancelarMenuPrincipalPorInatividade();
 
     if (ativacaoRadioPendente) {
@@ -697,7 +693,6 @@ void iniciarExecucaoAlarme(const DisparoAlarme& disparo) {
     inicioPowerDownPcm5102aMs = 0;
 
     modoInterface = ModoInterface::PRINCIPAL;
-    trocaRadioPendente = false;
     // O alarme sempre assume o primeiro plano. Reinicia o temporizador para
     // que uma tela que estava em repouso nao seja apagada novamente no mesmo
     // ciclo do loop antes de apresentar o nome do alarme.
@@ -1227,9 +1222,10 @@ void processarLeituraControles(
     if (leitura.cliqueVolumeDetectado) {
         if (modoInterface == ModoInterface::MENU_PRINCIPAL) {
             confirmarItemMenuPrincipal();
-        } else if (modoInterface == ModoInterface::SELECAO_RADIO) {
-            encerrarSelecaoRadio();
         } else {
+            if (modoInterface == ModoInterface::SELECAO_RADIO) {
+                indiceRadioEmSelecao = indiceRadioAtual;
+            }
             entrarMenuPrincipal();
         }
 
@@ -1257,6 +1253,9 @@ void processarLeituraControles(
 
     if (leitura.cliqueNavegacaoDetectado) {
         if (modoInterface == ModoInterface::SELECAO_RADIO) {
+            if (indiceRadioEmSelecao != indiceRadioAtual) {
+                solicitarReproducaoRadio(indiceRadioEmSelecao);
+            }
             encerrarSelecaoRadio();
         } else {
             aplicarMuteRadio(!radioMutada);
@@ -4365,7 +4364,6 @@ void entrarEstadoRelogio() {
     encerrarPreviaDfPlayer();
 
     modoInterface = ModoInterface::PRINCIPAL;
-    trocaRadioPendente = false;
 
     // Atualiza o TFT antes de suspender o áudio para responder logo ao clique.
     mostrarTelaRelogio();
@@ -4407,7 +4405,6 @@ void entrarEstadoRadioWeb() {
     ativacaoRadioPendente = true;
     estadoEquipamento = EstadoEquipamento::RELOGIO;
     modoInterface = ModoInterface::PRINCIPAL;
-    trocaRadioPendente = false;
 
     if (!wifiConectado()) {
         if (!iniciarReconexaoWifiSalvo()) {
@@ -4458,20 +4455,11 @@ void entrarModoSelecaoRadio() {
     }
 
     modoInterface = ModoInterface::SELECAO_RADIO;
-    momentoUltimaAtividadeSelecaoMs = millis();
-    trocaRadioPendente = false;
 
     Serial.println("Modo: selecao de radio.");
 }
 
 void encerrarSelecaoRadio() {
-    if (trocaRadioPendente) {
-        trocaRadioPendente = false;
-        if (indiceRadioEmSelecao != indiceRadioAtual) {
-            solicitarReproducaoRadio(indiceRadioEmSelecao);
-        }
-    }
-
     modoInterface = ModoInterface::PRINCIPAL;
     indiceRadioEmSelecao = indiceRadioAtual;
     atualizarDisplayEstadoAudio(true);
@@ -4591,43 +4579,10 @@ void processarNavegacaoRadios(
     indiceRadioEmSelecao =
         static_cast<int>(novoIndice);
 
-    momentoUltimaAtividadeSelecaoMs = millis();
-    momentoSelecaoRadioMs = millis();
-    trocaRadioPendente = true;
-
-    // O giro só atualiza a seleção. A conexão de áudio é feita depois do
-    // debounce, para não abrir uma conexão a cada detente do encoder.
     mostrarRadioNoDisplay(indiceRadioEmSelecao, "Selecionada");
 
     Serial.print("Selecionada: ");
     Serial.println(radio->nome);
-}
-
-void processarTrocaRadioPendente() {
-    if (!trocaRadioPendente) {
-        return;
-    }
-
-    if (modoInterface != ModoInterface::SELECAO_RADIO) {
-        trocaRadioPendente = false;
-        return;
-    }
-
-    if (
-        millis() - momentoSelecaoRadioMs <
-        TEMPO_DEBOUNCE_TROCA_RADIO_MS
-    ) {
-        return;
-    }
-
-    trocaRadioPendente = false;
-
-    if (indiceRadioEmSelecao == indiceRadioAtual) {
-        atualizarDisplayEstadoAudio(true);
-        return;
-    }
-
-    solicitarReproducaoRadio(indiceRadioEmSelecao);
 }
 
 // =====================================================
@@ -4744,7 +4699,7 @@ void atualizarDisplayEstadoAudio(
 
     // Durante a seleção, o nome exibido é o da estação escolhida. Evita que
     // uma mudança de estado da estação antiga sobrescreva esse feedback.
-    if (trocaRadioPendente) {
+    if (modoInterface == ModoInterface::SELECAO_RADIO) {
         return;
     }
 
@@ -4764,10 +4719,7 @@ void atualizarDisplayEstadoAudio(
         )
     );
 
-    if (
-        modoInterface != ModoInterface::PRINCIPAL &&
-        modoInterface != ModoInterface::SELECAO_RADIO
-    ) {
+    if (modoInterface != ModoInterface::PRINCIPAL) {
         return;
     }
 

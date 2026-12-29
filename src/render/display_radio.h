@@ -211,6 +211,10 @@ struct EstadoUiTftPoc {
     bool wifiLigado = false;
     bool wifiConectado = false;
     bool dadosWebValidos = false;
+    uint8_t audioNivel = 0;
+    uint16_t posicaoVu = 0; // 0 a 1000, exclusiva do ponteiro de áudio.
+    bool audioSaturado = false;
+    int16_t audioPicoDecimosDb = -960;
     int16_t wifiRssi = 0;
     char wifiSsid[33] = {};
     char wifiIp[16] = {};

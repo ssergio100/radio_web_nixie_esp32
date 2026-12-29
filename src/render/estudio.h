@@ -7,6 +7,8 @@ class WebServer;
 void iniciarEstudio(WebServer& servidor);
 bool estudioAtivo();
 void aplicarCoresAuxiliaresEstudio(AparenciaRelogio& aparencia);
+bool estudioUsaMedidor(bool radio);
+bool estudioUsaPonteiroVu(bool radio);
 bool estudioUsaPulso(bool radio);
 bool capturarEstadoEstudio(EstadoUiTftPoc& estado);
 void atualizarDisplayEstudio();

@@ -10,6 +10,7 @@
 #include "esp_dsp.h"
 #include "psram_unique_ptr.hpp"
 #include <Arduino.h>
+#include "MedidorPcm.h"
 #include <FFat.h>
 #include <FS.h>
 #include <NetworkClient.h>
@@ -510,6 +511,7 @@ class Audio {
     audiolib::pwsHLS_t     m_pwsHLS;
     audiolib::pplM3u8_t    m_pplM3U8;
     audiolib::m4aHdr_t     m_m4aHdr;
+    MedidorPcm             m_medidorPcm;
     audiolib::plCh_t       m_plCh;
     audiolib::lVar_t       m_lVar;
     audiolib::prlf_t       m_prlf;

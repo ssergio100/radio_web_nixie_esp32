@@ -13,4 +13,5 @@ else
     exit 1
 fi
 
+python3 "$(dirname "$0")/sincronizar_estudio.py"
 "$PLATFORMIO_BIN" run

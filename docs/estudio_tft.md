@@ -233,3 +233,90 @@ sem impedir a previsão. A troca de configuração invalida as respostas afetada
 - Reiniciar e conferir a persistência. Carregar o projeto pelo navegador.
 - Conferir reprodução AAC e HLS com a tela ativa e observar a telemetria.
 - Reativar as telas nativas e verificar o retorno dos layouts salvos.
+
+## Barra de nível de áudio
+
+Adicione uma **Barra** e selecione **Nível de áudio** (`audioNivel`). Se a
+variável **Saturação persistente** (`audioSaturado`) estiver no catálogo, o
+Estúdio a sugere automaticamente em **Mudar a cor quando**. Escolha a
+**Cor alternativa** na paleta. A condição pode ser qualquer variável booleana.
+Selecione **Nunca** para voltar à barra simples.
+
+O comprimento da barra representa o RMS estéreo antes do ganho digital em
+janelas de aproximadamente 50 ms. A escala de 0 a 100% vai de −30 a 0 dBFS.
+Com `audioNivel` e `audioSaturado`, apenas o trecho preenchido acima de 60%
+muda de cor durante o alerta. Esse limite visual de −12 dBFS RMS não é o
+limiar de detecção de corte. Outras condições continuam mudando a cor de
+todo o preenchimento.
+
+O alerta permanece por 100 ms. Cada canal é analisado separadamente.
+O detector dispara com 10 amostras seguidas no mesmo extremo digital ou
+41 amostras em patamares de pelo menos 3 dentro de 4096 quadros.
+São critérios do projeto para reduzir alertas breves. O PCM decodificado
+não permite determinar a origem do corte nem confirmar sua audibilidade.
+
+Em **Variável → Áudio**, adicione um texto e posicione-o ao lado da barra.
+Use `{audioNivel}%` para o mesmo valor da barra, `{audioPicoDb} dBFS` para o
+maior pico de amostra dos canais antes do ganho ou `{audioSaturado}` para
+Sim/Não. O pico tem piso de −96 dBFS e resolução de 0,1 dB. Não é True Peak.
+Um pico isolado de 0 dBFS pode aparecer sem acionar o alerta.
+
+Na prévia, altere a flag nos dados simulados. A barra com condição exige
+firmware com `barCondition: 1` no catálogo. Barras simples mantêm o formato
+anterior. Atualize também `editor_tft_autonomo.html` no rádio.
+
+O script `scripts/compilar.sh` incorpora os trechos marcados de `comum.css`
+e `comum.js` no HTML para uso offline. Para sincronizar apenas a interface,
+execute `python3 scripts/sincronizar_estudio.py` na raiz do projeto.
+
+## Ponteiro
+
+Adicione **Ponteiro** e escolha uma variável numérica. O padrão é
+`audioNivel`. A posição usa os mesmos limites da barra e as marcações
+mostram o percentual da escala, de 0 a 100. Configure **Cor do ponteiro**
+e **Cor da escala** separadamente na paleta. Para um fundo sólido, coloque
+uma forma retangular atrás do ponteiro.
+
+Com `audioNivel`, a agulha simula a inércia de um VU com amortecimento de
+segunda ordem. Atinge 99% do deslocamento em 300 ms na subida e na descida,
+com ultrapassagem de 1,25% limitada à escala. O movimento começa na primeira
+janela RMS disponível, sem fila ou atraso adicional programado. O Estúdio
+simula essa resposta com a prévia em execução. Barras, alertas de saturação
+e ponteiros ligados a outras variáveis continuam com resposta direta.
+
+A altura varia de 32 a 142 px. A largura é sempre o dobro. A partir de
+64 px de altura aparecem os números. Em tamanhos menores permanecem os
+traços. A escala é exportada como máscara de um byte por pixel. O TFT
+desenha a agulha sobre ela. Atualize o firmware e o Estúdio para enviar
+temas com esse elemento (recurso `needle: 1` no catálogo).
+
+## Área de texto e alinhamento
+
+Em **Tipografia**, defina a largura do texto dinâmico para reservar uma área.
+A borda tracejada aparece apenas no editor. Posicione a área livre de outros
+elementos. O ajuste respeita os limites que você definiu e não reposiciona
+outras camadas.
+
+| Alinhamento | Ponto fixo | Sentido de crescimento |
+| --- | --- | --- |
+| Esquerda | Borda esquerda | Para a direita |
+| Centralizado | Centro da área | Para os dois lados |
+| Direita | Borda direita | Para a esquerda |
+
+A variável `{radio}` começa centralizada. É possível arrastar a área,
+editar X e escolher outro alinhamento. Em **Ajuste proporcional**, escolha
+a altura da área e a fonte mínima. O tamanho da tipografia é o máximo.
+O texto diminui proporcionalmente e recebe reticências se necessário.
+Uma altura muito baixa pode exigir redução adicional. A fonte mínima
+padrão é 12 px, limitada ao tamanho configurado.
+
+## Alerta da escala do ponteiro
+
+Em **Mudar a cor quando**, selecione **Saturação persistente** e defina
+**Cor de alerta da escala**. Com a condição ativa, as marcações acima de
+60% recebem essa cor. A agulha permanece com a cor original. Escolha
+**Nunca** para desligar. O novo ponteiro com `audioNivel` já sugere
+`audioSaturado`. Em ponteiros antigos, escolha a condição manualmente.
+
+Atualize o firmware e o HTML do Estúdio antes de reenviar o tema.
+Os novos recursos usam `fitText` e `needleCondition` no catálogo.

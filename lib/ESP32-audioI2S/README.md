@@ -13,6 +13,10 @@ patches durante a compilação desta biblioteca.
   de 10 para 2 segundos para atender às playlists curtas da Cultura FM.
 - Em `src/aac_decoder/aac_decoder.cpp`, o laço estéreo converte
   `m_validSamples` valores. O FAAD já inclui os dois canais nessa contagem.
+- O medidor do Estúdio (`src/MedidorPcm.h` e `.cpp`) acumula RMS, pico e
+  saturação no laço de `playChunk()`, antes dos filtros e do ganho. O rádio
+  desativa o VU interno antes de `setPinout()`. Sem VU interno nem espectro,
+  a biblioteca dispensa os buffers de atraso e FFT.
 
 Ao atualizar a biblioteca, compare os fontes com a revisão indicada e confira
-se as duas alterações ainda são necessárias. Não edite cópias em `.pio`.
+se as alterações ainda são necessárias. Não edite cópias em `.pio`.

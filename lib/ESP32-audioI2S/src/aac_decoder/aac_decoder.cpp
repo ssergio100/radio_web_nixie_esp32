@@ -6,6 +6,7 @@
  */
 
 #include "aac_decoder.h"
+#include "../AudioDiagnostics.h"
 #include "Arduino.h"
 #include "libfaad/neaacdec.h"
 #include <stdbool.h>
@@ -151,7 +152,13 @@ int32_t AACDecoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
         m_f_firstCall = true;
     }
 
+    const uint32_t startUs = micros();
     m_neaacdec->NeAACDecDecode2(m_hAac, &m_frameInfo, inbuf, *bytesLeft, (void**)&ob, 2048 * 2 * sizeof(int16_t));
+    const uint32_t decodedAtUs = micros();
+    audio_diag::decoded(inbuf, *bytesLeft, m_frameInfo.bytesconsumed, m_frameInfo.error,
+                        m_frameInfo.samplerate, m_frameInfo.channels, m_aacSamplerate, m_aacChannels,
+                        m_frameInfo.sbr, m_frameInfo.isPS, m_out16.get(), m_frameInfo.samples,
+                        decodedAtUs - startUs, decodedAtUs);
     *bytesLeft -= m_frameInfo.bytesconsumed;
     m_validSamples = m_frameInfo.samples;
     int8_t err = 0 - m_frameInfo.error;

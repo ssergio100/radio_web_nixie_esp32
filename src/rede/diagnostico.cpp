@@ -1,6 +1,9 @@
 #include "src/rede/diagnostico.h"
 
 #include <ArduinoJson.h>
+#include <AudioDiagnostics.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <WiFi.h>
 
 #include "src/nucleo/alarmes.h"
@@ -13,6 +16,37 @@
 #include "src/render/display_radio.h"
 
 namespace {
+
+    // O loop principal também atende a API. Não é necessária outra tarefa.
+    uint32_t janelaCpuUs = 0;
+    float ociosidade[2]{};
+
+    void atualizarOciosidade(uint32_t agoraMs) {
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER && !CONFIG_FREERTOS_SMP
+        static uint32_t anteriorMs = 0;
+        static uint32_t anteriorUs = 0;
+        static uint32_t ociosoAnterior[2]{};
+        static bool iniciou = false;
+        if (iniciou && agoraMs - anteriorMs < 1000) return;
+
+        // Diferenças sem sinal preservam o intervalo na virada dos contadores.
+        const uint32_t agoraUs = micros();
+        const uint32_t intervaloUs = agoraUs - anteriorUs;
+        for (int nucleo = 0; nucleo < 2; ++nucleo) {
+            const uint32_t ocioso = ulTaskGetIdleRunTimeCounterForCore(nucleo);
+            const uint32_t delta = ocioso - ociosoAnterior[nucleo];
+            if (iniciou && intervaloUs)
+                ociosidade[nucleo] = delta >= intervaloUs ? 100.f : 100.f * delta / intervaloUs;
+            ociosoAnterior[nucleo] = ocioso;
+        }
+        janelaCpuUs = iniciou ? intervaloUs : 0;
+        anteriorUs = agoraUs;
+        anteriorMs = agoraMs;
+        iniciou = true;
+#else
+        (void)agoraMs;
+#endif
+    }
 
     void registrarTemperaturaEMemoria() {
         Serial.printf(
@@ -181,6 +215,7 @@ void registrarTelemetriaPeriodica() {
     static unsigned long momentoUltimoRegistroMs = 0;
 
     unsigned long agoraMs = millis();
+    atualizarOciosidade(agoraMs);
 
     if (
         agoraMs - momentoUltimoRegistroMs <
@@ -203,6 +238,59 @@ void registrarTelemetriaPeriodica() {
 }
 
 namespace {
+
+    void adicionarDiagnosticoAac(JsonDocument& documento) {
+        const auto dados = audio_diag::snapshot();
+        JsonObject diag = documento["diagnosticoAac"].to<JsonObject>();
+        diag["sessao"] = dados.session;
+        JsonObject tempos = diag["tempos"].to<JsonObject>();
+        if (dados.frames)
+            tempos["decodificacaoMediaUs"] = double(dados.decodeUs) / dados.frames;
+        if (dados.processedBlocks) {
+            tempos["posDecodificacaoMediaUs"] = double(dados.processingUs) / dados.processedBlocks;
+            tempos["i2sMedioPorBlocoUs"] = double(dados.writeUs) / dados.processedBlocks;
+        }
+        if (dados.writes)
+            tempos["i2sMedioPorEscritaUs"] = double(dados.writeUs) / dados.writes;
+        tempos["blocosProcessados"] = dados.processedBlocks;
+        tempos["decodificacaoTotalUs"] = dados.decodeUs;
+        tempos["posDecodificacaoTotalUs"] = dados.processingUs;
+        tempos["i2sTotalUs"] = dados.writeUs;
+        JsonObject entrada = diag["entrada"].to<JsonObject>();
+        entrada["blocos"] = dados.frames;
+        entrada["bytesDescartadosSincronizacao"] = dados.skippedBytes;
+        entrada["adtsValidos"] = dados.adts;
+        entrada["cabecalhosInvalidos"] = dados.invalidHeaders;
+        entrada["tamanhosDivergentes"] = dados.lengthMismatch;
+        entrada["errosFaad"] = dados.decodeErrors;
+        entrada["ultimoErroFaad"] = dados.lastError;
+        entrada["maiorTempoDecodificacaoUs"] = dados.decodeMaxUs;
+
+        JsonObject pcm = diag["pcm"].to<JsonObject>();
+        pcm["frequenciaHz"] = dados.sampleRate;
+        pcm["canais"] = dados.channels;
+        pcm["sbr"] = dados.sbr;
+        pcm["estereoParametrico"] = bool(dados.ps);
+        pcm["formatoDivergente"] = dados.formatMismatch;
+        pcm["blocos"] = dados.pcmBlocks;
+        pcm["transicoes"] = dados.boundaries;
+        pcm["saltosSuspeitos"] = dados.jumps;
+        pcm["maiorSalto"] = dados.maxDelta;
+        pcm["ultimoSaltoMs"] = dados.lastJumpMs;
+
+        JsonObject saida = diag["i2s"].to<JsonObject>();
+        saida["frequenciaHz"] = dados.outputRate;
+        saida["quadrosDma"] = dados.dmaFrames;
+        saida["escritas"] = dados.writes;
+        saida["parciais"] = dados.partial;
+        saida["zeroBytes"] = dados.zero;
+        saida["timeouts"] = dados.timeouts;
+        saida["erros"] = dados.errors;
+        saida["desalinhadas"] = dados.unaligned;
+        saida["maiorIntervaloUs"] = dados.maxGapUs;
+        saida["intervalosLongos"] = dados.longGaps;
+        saida["ultimoIntervaloLongoMs"] = dados.lastGapMs;
+    }
 
     void adicionarStatusAudio(
         JsonDocument& documento
@@ -318,6 +406,13 @@ String criarStatusSistemaJson() {
     JsonDocument documento;
 
     adicionarStatusAudio(documento);
+    adicionarDiagnosticoAac(documento);
+    JsonObject cpu = documento["cpu"].to<JsonObject>();
+    cpu["janelaUs"] = janelaCpuUs;
+    if (janelaCpuUs) {
+        cpu["ociosoCore0Pct"] = ociosidade[0];
+        cpu["ociosoCore1Pct"] = ociosidade[1];
+    }
     adicionarStatusAlarmes(documento);
     adicionarStatusDfPlayer(documento);
     adicionarStatusChime(documento);

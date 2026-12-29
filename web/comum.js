@@ -1,6 +1,8 @@
 'use strict';
 
+/* início comum.js */
 const porId = id => document.getElementById(id);
+/* fim comum.js */
 
 function escaparHtml(texto) {
     const elemento = document.createElement("div");

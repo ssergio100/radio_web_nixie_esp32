@@ -1,3 +1,4 @@
+#include <MedidorPcm.h>
 #include "src/render/estudio.h"
 #include "src/render/display_radio.h"
 #include "src/audio/audio_radio.h"
@@ -10,6 +11,7 @@
 
 #include <WiFi.h>
 #include <cstring>
+#include <cmath>
 
 namespace {
 
@@ -23,6 +25,41 @@ namespace {
     uint32_t revisaoModeloTft = 1;
     uint32_t revisaoTftProcessada = 0;
     uint32_t momentoAlteracaoModeloTftMs = 0;
+    MedicaoAudio medicao{};
+    constexpr uint32_t INTERVALO_VU_MS = 25;
+    uint32_t ultimaMedicaoMs = 0;
+    uint32_t ultimoPassoVuMs = 0;
+    bool vuEmMovimento = false;
+    float posicaoVu = 0;
+    float velocidadeVu = 0;
+
+    uint16_t leituraPonteiroVu() {
+        return static_cast<uint16_t>(lroundf(constrain(posicaoVu, 0.f, 1000.f)));
+    }
+
+    bool atualizarPonteiroVu(uint8_t nivel, uint32_t intervaloMs) {
+        const float alvo = nivel * 10.f;
+        if (posicaoVu == alvo && velocidadeVu == 0) return false;
+        const auto anterior = leituraPonteiroVu();
+        // Solução exata do oscilador amortecido para cada janela RMS.
+        // 99% em 300 ms e ultrapassagem de 1,25% antes do limite da escala.
+        constexpr float amortecimento = 10.981361f;
+        constexpr float frequencia = 7.872833f;
+        const float tempo = intervaloMs * 0.001f;
+        const float queda = expf(-amortecimento * tempo);
+        const float cosseno = queda * cosf(frequencia * tempo);
+        const float seno = queda * sinf(frequencia * tempo) / frequencia;
+        const float erro = posicaoVu - alvo;
+        const float rigidez = amortecimento * amortecimento + frequencia * frequencia;
+        posicaoVu = alvo + erro * cosseno + (velocidadeVu + amortecimento * erro) * seno;
+        velocidadeVu = velocidadeVu * cosseno - (rigidez * erro + amortecimento * velocidadeVu) * seno;
+        if (fabsf(posicaoVu - alvo) < 0.5f && fabsf(velocidadeVu) < 1.f) {
+            posicaoVu = alvo;
+            velocidadeVu = 0;
+        }
+        return anterior != leituraPonteiroVu();
+    }
+
     StatusAudio ultimoStatusAudioTft = {};
     bool statusAudioTftDisponivel = false;
     char ipEstudio[16] = {};
@@ -330,6 +367,10 @@ namespace {
         // da DisplayService.
         memset(&estado, 0, sizeof(estado));
         estado.revisao = revisaoModeloTft;
+        estado.audioNivel = medicao.nivel;
+        estado.posicaoVu = leituraPonteiroVu();
+        estado.audioSaturado = medicao.saturado;
+        estado.audioPicoDecimosDb = medicao.picoDecimosDb;
         estado.momentoAlteracaoMs = momentoAlteracaoModeloTftMs;
         estado.volume = volumeBarraInferior;
         estado.aparenciaRelogio = aparenciaRelogioAtual;
@@ -750,12 +791,16 @@ namespace {
         while (true) {
             processarDisplay();
 
-            ulTaskNotifyTake(
-                pdTRUE,
-                pdMS_TO_TICKS(
-                    INTERVALO_SERVICO_DISPLAY_MS
-                )
-            );
+            uint32_t esperaMs = INTERVALO_SERVICO_DISPLAY_MS;
+#if RADIO_UI_TFT_POC
+            // Evita arredondar os 25 ms para três esperas de 10 ms.
+            if (vuEmMovimento) {
+                const uint32_t decorrido = millis() - ultimoPassoVuMs;
+                if (decorrido < INTERVALO_VU_MS)
+                    esperaMs = min(esperaMs, INTERVALO_VU_MS - decorrido);
+            }
+#endif
+            ulTaskNotifyTake(pdTRUE, max(TickType_t(1), pdMS_TO_TICKS(esperaMs)));
         }
     }
 
@@ -941,6 +986,10 @@ bool capturarEstadoEstudio(EstadoUiTftPoc& estado) {
         if (!bloqueio.foiAdquirido() || !disponivel) return false;
         memset(&estado, 0, sizeof(estado));
         estado.volume = volumeBarraInferior;
+        estado.audioNivel = medicao.nivel;
+        estado.posicaoVu = leituraPonteiroVu();
+        estado.audioSaturado = medicao.saturado;
+        estado.audioPicoDecimosDb = medicao.picoDecimosDb;
         preencherDadosRadio(estado);
     }
     struct tm agora = {};
@@ -1227,6 +1276,32 @@ void processarDisplay() {
             atualizarTelaRelogio(forcarAtualizacao);
             if (telaAtual == TelaDisplay::RADIO || estudioAtivo()) {
                 atualizarDadosRadioWeb(forcarAtualizacao);
+                const uint32_t agora = millis();
+                const bool radio = telaAtual == TelaDisplay::RADIO;
+                bool mudou = false;
+                if (agora - ultimaMedicaoMs >= 50) {
+                    ultimaMedicaoMs = agora;
+                    const auto atual = lerMedidor();
+                    mudou = atual.nivel != medicao.nivel || atual.saturado != medicao.saturado ||
+                            atual.picoDecimosDb != medicao.picoDecimosDb;
+                    medicao = atual;
+                }
+
+                // Entre leituras RMS, a agulha continua em direção ao último nível.
+                if (estudioUsaPonteiroVu(radio)) {
+                    const uint32_t intervalo = agora - ultimoPassoVuMs;
+                    if (intervalo >= INTERVALO_VU_MS) {
+                        ultimoPassoVuMs = agora;
+                        if (atualizarPonteiroVu(medicao.nivel, intervalo)) mudou = true;
+                        vuEmMovimento = velocidadeVu != 0 || posicaoVu != medicao.nivel * 10.f;
+                    }
+                } else {
+                    ultimoPassoVuMs = agora;
+                    posicaoVu = velocidadeVu = 0;
+                    vuEmMovimento = false;
+                }
+                if (mudou && estudioAtivo() && estudioUsaMedidor(radio))
+                    marcarModeloTftAlterado();
             }
         }
 
