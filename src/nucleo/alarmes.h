@@ -92,6 +92,7 @@ void iniciarAlarmes();
 
 // Recarrega a fotografia em RAM depois de uma alteração feita pela API.
 void carregarAlarmes();
+uint32_t revisaoAlarmes();
 
 // Verifica somente uma vez cada minuto local. Se vários alarmes coincidirem,
 // devolve o de maior ID e considera os demais substituídos por ele.

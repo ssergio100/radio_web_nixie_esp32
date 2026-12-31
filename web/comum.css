@@ -47,15 +47,29 @@ tr:last-child td{border:none}
 .campo>label,.rotulo,.campo-pesquisa label{display:block;margin-bottom:5px;font-weight:550}
 .campo input:not([type=range],[type=radio],[type=checkbox]),select,.campo-pesquisa input{border:1px solid #ccd3df;border-radius:7px;padding:9px;background:white;width:100%;min-width:0}
 input{accent-color:var(--blue)}
-.radio-nome{font-weight:bold;}
-.radio-url{display:block;max-width:500px;overflow:hidden;color:var(--dim);text-overflow:ellipsis;white-space:nowrap;}
+#radios table{table-layout:fixed}
+#radios th:nth-child(2){width:142px}
+#radios th:last-child{width:200px;text-align:right}
+.acoes-radio{display:flex;gap:8px;justify-content:flex-end}
+.btn-editar{color:var(--blue)}
+.btn-excluir:hover:not(:disabled){color:#a51e31;background:#fff1f2}
+.radio-nome{font-weight:650;overflow-wrap:anywhere}
+.radio-url{display:block;max-width:100%;margin-top:3px;font-size:13px;overflow:hidden;color:var(--dim);text-overflow:ellipsis;white-space:nowrap;}
 .estrelas-tabela{color:#f5a623;font-size:19px;white-space:nowrap;}
 .estrela-vazia{color:#d6dadd;}
 .seletor-estrelas{display:flex;gap:5px;}
 .seletor-estrelas button{padding:0;background:transparent;color:#d6dadd;font-size:32px;line-height:1;}
 .seletor-estrelas button.ativa{color:#f5a623;}
-.modal-pesquisa-conteudo{display:flex;width:100%;max-width:900px;max-height:calc(100vh - 40px);flex-direction:column;}
-.filtros-pesquisa{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;}
+.modal-pesquisa-conteudo{display:flex;width:100%;max-width:900px;max-height:calc(100dvh - 32px);flex-direction:column;}
+.filtros-pesquisa{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.campo-pesquisa{min-width:0}
+.campo-pesquisa label{font-size:13px;color:#43516a}
+.campo-pesquisa :is(input,select),.linha-pesquisa button{height:41px}
+.modal-pesquisa-conteudo .modal-corpo{flex:none;background:#f9fafc;border-bottom:1px solid var(--line);padding:16px 22px}
+.modal-pesquisa-conteudo :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.modal-pesquisa-conteudo .modal-cabecalho{flex:none}
+.modal-pesquisa-conteudo .btn-buscar{min-width:115px}
+.resultado-acoes{flex-wrap:wrap}
 .linha-pesquisa{display:flex;align-items:flex-end;gap:10px;}
 .linha-pesquisa .campo-pesquisa{min-width:0;flex:1;}
 .btn-buscar{padding:11px 20px;background:var(--blue);color:white;font-weight:bold;}
@@ -147,10 +161,33 @@ dialog .row{padding:0;justify-content:flex-end}
  .chime-grade,.linha-campos,.filtros-pesquisa{grid-template-columns:1fr}
  .coluna-som,.coluna-volume{display:none}
  th,td{padding:10px 8px}
- .radio-url{max-width:180px}
+ #radios table,#radios tbody{display:block}
+ #radios thead{display:none}
+ #radios tr{display:grid;grid-template-columns:minmax(0,1fr) auto;padding:12px;gap:4px 8px;border-bottom:1px solid var(--line)}
+ #radios td{min-width:0;padding:0;border:0}
+ #radios td:last-child{grid-column:1/-1}
+ .acoes-radio button{flex:1}
+ .filtros-pesquisa{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .linha-pesquisa{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end}
+ .modal-pesquisa-conteudo .btn-buscar{min-width:0;padding:8px 14px}
+ .modal-pesquisa-conteudo .modal-corpo{padding:12px}
+ .resultados-pesquisa{padding:0 12px 12px;overflow:visible;max-height:none}
+ .modal-pesquisa-conteudo{display:block}
+ .resultado-radio{gap:9px}
+ .resultado-nome{overflow-wrap:anywhere}
  .preview audio{width:100%}
 }
+@media(max-height:620px){
+ .modal-pesquisa-conteudo{display:block}
+ .resultados-pesquisa{overflow:visible;max-height:none}
+}
 @media(max-width:580px){
+ #modalPesquisa,#modalRadio{padding:7px}
+ .linha-pesquisa{grid-template-columns:1fr 1fr}
+ .linha-pesquisa .campo-pesquisa{grid-column:1/-1}
+ .filtros-pesquisa{gap:10px}
+ .campo-pesquisa label{font-size:12px}
+ .modal-rodape{padding:12px}
  .topo{padding:10px}.brand{font-size:16px}.topo a{padding:6px}
  .row,#upload{padding:14px}#upload{align-items:stretch;flex-direction:column;padding-top:0}#file{width:100%}
  .file{grid-template-columns:38px 1fr auto;padding:12px;row-gap:2px}.size{grid-column:2;grid-row:2;text-align:left}

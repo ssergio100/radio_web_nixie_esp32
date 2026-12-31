@@ -336,6 +336,8 @@ const sampleStates={
  estado:['Selecionada','Conectando...','Bufferizando...','Reproduzindo','Reconectando...','Mudo']
 };
 Object.assign(examples,{
+ cpuCore0:['Sistema','Uso do Core 0','74','%'],
+ cpuCore1:['Sistema','Uso do Core 1','38','%'],
  audioNivel:['Áudio','Nível de áudio','72','%'],
  audioSaturado:['Áudio','Saturação persistente','false'],
  audioPicoDb:['Áudio','Pico digital','-3,2',' dBFS'],
@@ -1077,6 +1079,8 @@ function drawNeedle(ctx,o,project){
  ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(.735*h*Math.sin(a),-.735*h*Math.cos(a));ctx.stroke();
  ctx.beginPath();ctx.arc(0,0,Math.max(2,.045*h),0,Math.PI*2);ctx.fill();ctx.restore()
 }
+const maxRadius=o=>Math.floor(Math.min(o.w,o.h)/2);
+const roundedRect=o=>o.type==='rect'&&o.radius>0;
 function render(o,paint=true,ctx=screenContext,project=model){
  if(o.pulseEvery&&ctx===screenContext&&running&&byRole('seg')&&!pulseOn(o.pulseEvery))paint=false;
  if(o.type==='stars'){
@@ -1111,7 +1115,9 @@ function render(o,paint=true,ctx=screenContext,project=model){
    ctx.fillStyle=ink;ctx.fillRect(x,y,normal,h);
    if(filled>normal){ctx.fillStyle=color(o.alertColor,project);ctx.fillRect(x+normal,y,filled-normal,h)}
   }
-  else ctx.fillRect(x,y,w,h)
+  else if(roundedRect(o)){
+   ctx.beginPath();ctx.roundRect(x,y,w,h,o.radius);ctx.fill()
+  }else ctx.fillRect(x,y,w,h)
  }
  ctx.restore();return {x,y,w,h,offset}
 }
@@ -1448,6 +1454,7 @@ function groupPanel(r){
  }else if(all('icon'))html+=number('Tamanho · px','size',1,142);
  else if(all('needle'))html+=number('Altura · px','h',32,142);
  else if(items.every(o=>'w' in o&&'h' in o&&o.type!=='needle'))html+='<div class="pair">'+number('Largura','w',1,428)+number('Altura','h',1,142)+'</div>';
+ if(all('rect'))html+=number('Raio das quinas · px','radius',0,Math.min(...items.map(maxRadius)));
  html+='</section><section class="stack"><h3>Cor da seleção</h3><div class="swatches">'+Object.entries(model.colors).map(([id,hex])=>'<button data-ink="'+id+'" title="'+hex+'" aria-pressed="'+items.every(o=>variant(o).color===id)+'" style="--c:'+hex+'"></button>').join('')+'</div>';
  if(items.some(o=>o.when))html+='<small>Nos ícones condicionais, a cor vale para o estado em edição.</small>';
  r.innerHTML=html+'</section>';
@@ -1469,6 +1476,7 @@ function groupPanel(r){
    if(k==='align'&&!o.width)o.width=Math.min(428-o.x,Math.max(100,render(o,false).w));
    if(o.type==='needle'&&k==='h')o.w=2*o.h;
    if(o.type==='container'&&(k==='w'||k==='h'))o[k]=Math.min(o[k],k==='w'?428-o.x:142-o.y);
+   if(o.type==='rect'&&o.radius>maxRadius(o))o.radius=maxRadius(o);
    if(k!=='visible')clamp(o)
   }
   refresh()
@@ -1487,6 +1495,7 @@ function panel(){
  const stars=o.type==='stars',dynamic=stars||(im&&o.key==='weather');
  if(o.type==='needle')html+=num('Altura · px','h',142,32)+'<small id="needleSize">Largura automática · '+o.w+' px</small>';
  else if(!stars&&!im&&!txt)html+='<div class="pair">'+num('Largura','w',428)+num('Altura','h',142)+'</div>';
+ if(o.type==='rect')html+=num('Raio das quinas · px','radius',maxRadius(o),0);
  html+='</section>';
  if(o.type==='container'){
   html+='<section class="stack">'+sel('Fundo','background',{transparent:'Transparente',solid:'Cor da paleta'})+
@@ -1566,6 +1575,10 @@ function panel(){
    $('needleSize').textContent='Largura automática · '+o.w+' px'
   }
   if(o.type==='container'&&(k==='w'||k==='h'))o[k]=Math.min(o[k],k==='w'?428-o.x:142-o.y);
+  if(o.type==='rect'&&(k==='w'||k==='h')){
+   $('pradius').max=maxRadius(o);
+   if(o.radius>maxRadius(o))$('pradius').value=o.radius=maxRadius(o)
+  }
   if(k==='align'&&!o.width){o.width=Math.min(428-o.x,Math.max(100,render(o,false).w));r.querySelector('[data-prop=width]').value=o.width}
   if(k==='size'&&o.minSize>o.size)o.minSize=o.size;
   if(k==='width'&&oldWidth&&o.width){
@@ -1649,7 +1662,7 @@ function insertDynamic(){
   closeDlg();add(item(props.type,field.label,isRating(field)?174:190,isRating(field)?88:50,props.color,props))
  }
 }
-const actions={text:['Texto',()=>add(text('Novo texto',158,60,'Novo texto',19))],variable:['Variável',()=>variables()],icon:['Ícone',()=>gallery()],line:['Linha',()=>add(rule(164,70,100,1))],rect:['Forma',()=>add(item('rect','Retângulo',172,56,'c4',{w:84,h:30}))],bar:['Barra',()=>add(item('bar','Barra',163,67,'c4',{w:102,h:9,key:byRole('umidade')?.id||studioVariables.find(numeric)?.id||'umidade',max:100}))]};
+const actions={text:['Texto',()=>add(text('Novo texto',158,60,'Novo texto',19))],variable:['Variável',()=>variables()],icon:['Ícone',()=>gallery()],line:['Linha',()=>add(rule(164,70,100,1))],rect:['Forma',()=>add(item('rect','Retângulo',172,56,'c4',{w:84,h:30,radius:0}))],bar:['Barra',()=>add(item('bar','Barra',163,67,'c4',{w:102,h:9,key:byRole('umidade')?.id||studioVariables.find(numeric)?.id||'umidade',max:100}))]};
 actions.needle=['Ponteiro',()=>{
  const v=byRole('audioNivel')||variable('audioNivel')||studioVariables.find(numeric);
  const o=item('needle','Ponteiro',118,23,'c4',{w:192,h:96,track:'c2',key:v?.id||'audioNivel',max:barScale(v)?.max||100});
@@ -1772,6 +1785,10 @@ function validate(m){
  else if(o.type==='stars')ok&&=idOK(o.key)&&integer(o.size,1,85)&&o.x+5*o.size<=428&&o.y+o.size<=142&&linked(o.track);
  else if(o.type==='icon')ok&&=integer(o.size,1,142)&&(o.key==='weather'||validIcon(o.key));
  else ok&&=['rect','line','bar','container'].includes(o.type)&&integer(o.w,1,428)&&integer(o.h,1,142)&&(o.type!=='bar'||(linked(o.track)&&idOK(o.key)&&integer(o.max,1,100000)));
+ if(o.type==='rect'){
+  if(o.radius===undefined)o.radius=0;
+  ok&&=integer(o.radius,0,maxRadius(o))
+ }
  if(o.type==='text')ok&&=(o.fitHeight===undefined||integer(o.fitHeight,6,142))&&(o.minSize===undefined||integer(o.minSize,6,128));
  if(o.parentId!==undefined)ok&&=o.type!=='container'&&screen.some(c=>c.type==='container'&&c.id===o.parentId);
  if(o.type==='container')ok&&=['static','left','right'].includes(o.motion)&&['transparent','solid'].includes(o.background)&&integer(o.speed,1,120)&&integer(o.gap,0,428)&&o.x+o.w<=428&&o.y+o.h<=142;
@@ -1898,7 +1915,14 @@ function fittedText(o,chars,paint,ctx,project){
    const left=Math.floor(start*width/total),y=scaled(top-g.top);
    start+=g.canvas.width;
    const right=Math.floor(start*width/total),gh=scaled(top-g.top+g.canvas.height)-y;
-   if(right>left&&gh)b.drawImage(g.canvas,left,y,right-left,gh)
+   if(right<=left||!gh)continue;
+   const original=g.canvas.height;
+   if(gh===original)b.drawImage(g.canvas,left,y,right-left,gh);
+   else for(let row=0;row<gh;row++){
+    // Mesmas linhas de origem do TFT, incluindo a base da letra.
+    const src=gh===1?Math.floor(original/2):Math.round(row*(original-1)/(gh-1));
+    b.drawImage(g.canvas,0,src,g.canvas.width,1,left,y+row,right-left,1)
+   }
   }
   b.globalCompositeOperation='source-in';b.fillStyle=color(o.color,project);b.fillRect(0,0,width,height);
   ctx.drawImage(buf,o.x+offset,o.y+Math.floor((h-height)/2))
@@ -1927,7 +1951,17 @@ async function fromRadio(path,init={}){
  if(!response.ok)throw Error((await response.text()).slice(0,160)||'HTTP '+response.status);
  return response
 }
-let catalogRequest=0;
+let catalogRequest=0,catalogInitialized=false;
+function includeDeviceVariables(rows){
+ // A primeira consulta completa o catálogo da sessão sem substituir edições locais.
+ const missing=rows.filter(v=>!variable(v.id));
+ if(studioVariables.length+missing.length>1000)throw Error('Limite de 1.000 variáveis.');
+ for(const v of missing){
+  if(Object.hasOwn(examples,v.id)&&!byRole(v.id))v.role=v.id;
+  studioVariables.push(v)
+ }
+ if(missing.length)$('search')?.oninput?.()
+}
 async function deviceCatalog(){
  const request=++catalogRequest;
  const response=await fromRadio('/api/variaveis');
@@ -1935,6 +1969,10 @@ async function deviceCatalog(){
  if(catalog.version!==1||!Array.isArray(catalog.icons)||catalog.icons.length!==25||!catalog.icons.every(k=>weather.includes(k)))throw Error('Catálogo incompatível com o Estúdio.');
  const rows=normalizeCatalog(catalog,'Equipamento');
  if(request===catalogRequest){
+  if(!catalogInitialized){
+   includeDeviceVariables(rows);
+   catalogInitialized=true
+  }
   weatherAvailable=catalog.weatherSettings===1;
   if($('openClimate'))$('openClimate').hidden=!weatherAvailable;
   syncScales(rows)
@@ -2017,7 +2055,8 @@ async function pacote(catalog,recursos=[],project=model){
     u8(childrenOf(scene,o.id).length);u8((o.background==='transparent'?1:0)|(o.motion==='right'?2:0));
     u16(o.motion==='static'?0:o.speed);u16(o.gap);continue
    }
-   const type=o.when?8:bound(o)?3:o.type==='bar'?4:o.type==='needle'?13:o.type==='icon'&&o.key==='weather'?2:['icon','text'].includes(o.type)?1:0;
+   // Só as quinas arredondadas precisam da máscara A8, gerada pela própria prévia.
+   const type=o.when?8:bound(o)?3:o.type==='bar'?4:o.type==='needle'?13:o.type==='icon'&&o.key==='weather'?2:(roundedRect(o)||['icon','text'].includes(o.type))?1:0;
    const r=render(o,false,pen,project);
    const w=scrollingText(o,project)?r.w+r.offset:Math.min(428-o.x,type===3?o.width||428:type===1?r.w+r.offset:r.w);
    const h=Math.min(142-o.y,type===3&&!fitText(o)?Math.max(r.h,Math.ceil(o.size*1.45)):r.h);
@@ -2134,31 +2173,39 @@ async function compactarProjeto(original,catalog){
 }
 async function enviarProjeto(payload,original,catalog,status,delta){
  const form=new FormData();form.append('projeto',payload,delta?'delta.bin':'telas.bin');
+ const tipo=delta?'diferencial':payload===original?'completo':'compactado';
+ const pacote=tipo+' de '+Math.ceil(payload.size/1024)+' KiB';
+ const inicio=performance.now();
+ let aguardando=false;
  try{
   await new Promise((resolve,reject)=>{
    const xhr=new XMLHttpRequest();
    xhr.open('POST','/api/estudio');
    xhr.setRequestHeader('X-Estudio','TFT1');
    xhr.timeout=90000;
-   xhr.upload.onprogress=e=>{if(e.lengthComputable)status.textContent='Enviando… '+Math.floor(100*e.loaded/e.total)+'%'};
-   xhr.upload.onload=()=>status.textContent='Aguardando confirmação do rádio…';
-   xhr.onload=()=>xhr.status===200&&xhr.responseText==='Projeto aplicado'?resolve():reject(Error(xhr.responseText.slice(0,160)||'HTTP '+xhr.status));
-   xhr.onerror=xhr.ontimeout=()=>reject(new TypeError('Conexão interrompida.'));
-   status.textContent='Enviando…';
+   xhr.upload.onprogress=e=>{if(e.lengthComputable)status.textContent='Enviando pacote '+pacote+'… '+Math.floor(100*e.loaded/e.total)+'%'};
+   xhr.upload.onload=()=>{aguardando=true;status.textContent='Aguardando confirmação do rádio…'};
+   xhr.onload=()=>xhr.status===200&&xhr.responseText==='Projeto aplicado'?resolve():reject(Error('HTTP '+xhr.status+' — '+(xhr.responseText.slice(0,160)||'Resposta inesperada do rádio.')));
+   xhr.onerror=()=>reject(new TypeError('Falha de conexão'));
+   xhr.ontimeout=()=>reject(new TypeError('Tempo limite excedido'));
+   xhr.onabort=()=>reject(new TypeError('Envio cancelado pelo navegador'));
+   status.textContent='Enviando pacote '+pacote+'…';
    xhr.send(form)
   })
  }catch(error){
   if(!(error instanceof TypeError))throw error;
+  const detalhe=error.message+(aguardando?' ao aguardar confirmação':' durante o envio')+
+   ' após '+((performance.now()-inicio)/1000).toFixed(1)+' s (pacote '+pacote+'). ';
   if(catalog.transfer==='TFZ1'){
    status.textContent='Conferindo o projeto ativo no rádio…';
    const expected=new DataView(await original.slice(-4).arrayBuffer()).getUint32(0,true);
    try{
     const active=await (await fromRadio('/api/estudio/status')).text();
     if(active===String(expected))return;
-   }catch{throw Error('Sem resposta do rádio. Confira a conexão e carregue o projeto para verificar a gravação.')}
-   throw Error('Envio interrompido. O projeto enviado não está ativo.')
+   }catch{throw Error(detalhe+'Não foi possível consultar o projeto ativo.')}
+   throw Error(detalhe+'O projeto enviado não está ativo.')
   }
-  throw Error('Conexão interrompida. Confira o projeto ativo antes de reenviar.')
+  throw Error(detalhe+'Confira o projeto ativo antes de reenviar.')
  }
 }
 // A suíte conversa diretamente com o navegador, sem passar pelo ESP32.
@@ -2323,9 +2370,10 @@ async function publishTheme(project,status,confirmed=false){
   const soma=new DataView(await original.slice(-4).arrayBuffer()).getUint32(0,true);
   if(data.active===soma){status.textContent='O projeto já está atualizado.';return}
   const delta=await diferenca(original,recursos,data);
-  const payload=delta||await compactarProjeto(original,data);
+  const completo=await compactarProjeto(original,data);
+  const payload=delta&&delta.size<=completo.size?delta:completo;
   if(!confirmed&&!confirm('Gravar e ativar as duas telas ('+Math.ceil(payload.size/1024)+' KiB)?')){status.textContent='Envio cancelado.';return}
-  await enviarProjeto(payload,original,data,status,!!delta);
+  await enviarProjeto(payload,original,data,status,payload===delta);
   return true
 }
 let weatherAvailable=false;

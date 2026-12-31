@@ -2,6 +2,7 @@
 
 #if RADIO_UI_TFT_POC
 #include "src/nucleo/radios.h"
+#include "src/rede/diagnostico.h"
 #include <ArduinoJson.h>
 #include <FFat.h>
 #include <Preferences.h>
@@ -27,7 +28,8 @@ constexpr const char* ARQUIVOS[] = {"", "/studio1.bin", "/studio2.bin", "/layout
 enum Campo : uint8_t {
     HORA, MINUTO, SEGUNDO, DATA, ALARME, INTERNO, SENSOR, TEMP, CLIMA, CHUVA, UMIDADE, VENTO,
     MAXIMA, MINIMA, RADIO, ESTADO, VOLUME, CODEC, BITRATE, BUFFER, WIFI, IP, RAM, DESCRICAO, WIFI_LIGADO, WIFI_CONECTADO, QUALIDADE_WIFI, ESTADO_ALARME, ESTADO_CHIME, CLIMA_PROXIMO, CLIMA_SEGUINTE, MINIMA_SEGUINTE, MAXIMA_SEGUINTE, PROVEDOR_CLIMA, POSICAO_RADIO, TOTAL_RADIOS,
-    PERIODO_PROXIMO, PERIODO_SEGUINTE, ESTRELAS_RADIO, AUDIO_NIVEL, AUDIO_SATURADO, AUDIO_PICO_DB, TOTAL
+    PERIODO_PROXIMO, PERIODO_SEGUINTE, ESTRELAS_RADIO, AUDIO_NIVEL, AUDIO_SATURADO, AUDIO_PICO_DB,
+    CPU_CORE0, CPU_CORE1, TOTAL
 };
 struct CampoEstudio {
     const char* id;
@@ -69,7 +71,9 @@ constexpr CampoEstudio campos[] = {
     {"estrelasRadio","Rádio","Estrelas da emissora","integer"},
     {"audioNivel","Áudio","Nível de áudio","percentage","%"},
     {"audioSaturado","Áudio","Saturação persistente","boolean"},
-    {"audioPicoDb","Áudio","Pico digital","decimal"," dBFS",1}
+    {"audioPicoDb","Áudio","Pico digital","decimal"," dBFS",1},
+    {"cpuCore0","Sistema","Uso do Core 0","percentage","%"},
+    {"cpuCore1","Sistema","Uso do Core 1","percentage","%"}
 };
 static_assert(sizeof(campos) / sizeof(*campos) == TOTAL);
 // O catálogo e as barras de temas já gravados usam os mesmos limites.
@@ -137,36 +141,48 @@ void incluirEstados(JsonObject variavel,int campo) {
 constexpr Campo IMAGENS_CLIMA[]={CLIMA,CLIMA_PROXIMO,CLIMA_SEGUINTE};
 static_assert(sizeof(IMAGENS_CLIMA)/sizeof(*IMAGENS_CLIMA)==QUANTIDADE_COLUNAS_PREVISAO_CLIMA);
 
+static_assert(TOTAL <= 64);
+constexpr uint64_t bitCampo(unsigned campo) { return uint64_t(1) << campo; }
+constexpr uint64_t camposCpu = bitCampo(CPU_CORE0) | bitCampo(CPU_CORE1);
+constexpr uint64_t camposAudio = bitCampo(AUDIO_NIVEL) | bitCampo(AUDIO_PICO_DB) | bitCampo(AUDIO_SATURADO);
+
 struct Valores {
     char texto[TOTAL][72];
-    void ler(const EstadoUiTftPoc& e) {
-        for (auto& t : texto) t[0] = 0;
-        auto numero = [&](Campo id, int valor) { snprintf(texto[id], 72, "%d", valor); };
+    void ler(const EstadoUiTftPoc& e, uint64_t usados = UINT64_MAX) {
+        auto usa = [usados](Campo campo) { return (usados & bitCampo(campo)) != 0; };
+        auto numero = [&](Campo id, int valor) { if (usa(id)) snprintf(texto[id], 72, "%d", valor); };
+        numero(AUDIO_NIVEL, e.audioNivel);
+        if (usa(AUDIO_PICO_DB)) snprintf(texto[AUDIO_PICO_DB], 72, "%.1f", e.audioPicoDecimosDb / 10.0);
+        if (usa(AUDIO_SATURADO)) strcpy(texto[AUDIO_SATURADO],e.audioSaturado?"true":"false");
+        if (!(usados & ~camposAudio)) return;
+        for (unsigned i = 0; i < AUDIO_NIVEL; ++i) texto[i][0] = 0;
         if (e.horarioDisponivel) {
-            snprintf(texto[HORA], 72, "%02u", e.hora);
-            snprintf(texto[MINUTO], 72, "%02u", e.minuto);
-            snprintf(texto[SEGUNDO], 72, "%02u", e.segundo);
-            strlcpy(texto[DATA], e.dataRelogio, 72);
+            if (usa(HORA)) snprintf(texto[HORA], 72, "%02u", e.hora);
+            if (usa(MINUTO)) snprintf(texto[MINUTO], 72, "%02u", e.minuto);
+            if (usa(SEGUNDO)) snprintf(texto[SEGUNDO], 72, "%02u", e.segundo);
+            if (usa(DATA)) strlcpy(texto[DATA], e.dataRelogio, 72);
         }
-        strlcpy(texto[ESTADO_ALARME],ESTADOS_ATIVACAO[e.alarmeHabilitado?1:0],72);
-        strlcpy(texto[ESTADO_CHIME],ESTADOS_ATIVACAO[e.chimeAtivo?1:0],72);
-        if (e.proximoAlarmeDisponivel)
+        if (usa(ESTADO_ALARME)) strlcpy(texto[ESTADO_ALARME],ESTADOS_ATIVACAO[e.alarmeHabilitado?1:0],72);
+        if (usa(ESTADO_CHIME)) strlcpy(texto[ESTADO_CHIME],ESTADOS_ATIVACAO[e.chimeAtivo?1:0],72);
+        if (e.proximoAlarmeDisponivel && usa(ALARME))
             snprintf(texto[ALARME], 72, "%s às %s", e.proximoAlarmeDia, e.proximoAlarmeHorario);
         if (e.climaValido) {
-            snprintf(texto[INTERNO], 72, "%.1f", e.temperaturaDecimosC / 10.0);
+            if (usa(INTERNO)) snprintf(texto[INTERNO], 72, "%.1f", e.temperaturaDecimosC / 10.0);
             numero(SENSOR, e.umidadePercentual);
         }
         const auto& c = e.colunasClima[0];
         // A visibilidade da marca no layout nativo não deve apagar a variável do Estúdio.
-        if (e.fontePrevisao==FontePrevisaoClima::GOOGLE) strcpy(texto[PROVEDOR_CLIMA],"google");
-        else if (e.fontePrevisao==FontePrevisaoClima::OPEN_METEO) strcpy(texto[PROVEDOR_CLIMA],"openMeteo");
+        if (usa(PROVEDOR_CLIMA)) {
+            if (e.fontePrevisao==FontePrevisaoClima::GOOGLE) strcpy(texto[PROVEDOR_CLIMA],"google");
+            else if (e.fontePrevisao==FontePrevisaoClima::OPEN_METEO) strcpy(texto[PROVEDOR_CLIMA],"openMeteo");
+        }
         if (c.temperaturaMinimaDisponivel) numero(TEMP, c.temperaturaMinimaC);
         for (size_t i=0;i<QUANTIDADE_COLUNAS_PREVISAO_CLIMA;++i) {
             const auto& coluna=e.colunasClima[i];
-            if (coluna.condicaoDisponivel && coluna.iconeV4!=IconeGoogleV4::DESCONHECIDO)
+            if (usa(IMAGENS_CLIMA[i]) && coluna.condicaoDisponivel && coluna.iconeV4!=IconeGoogleV4::DESCONHECIDO)
                 strlcpy(texto[IMAGENS_CLIMA[i]],nomeIconeGoogleV4(coluna.iconeV4),72);
         }
-        if (c.descricao) strlcpy(texto[DESCRICAO], c.descricao, 72);
+        if (usa(DESCRICAO) && c.descricao) strlcpy(texto[DESCRICAO], c.descricao, 72);
         if (c.precipitacaoPercentual >= 0) numero(CHUVA, c.precipitacaoPercentual);
         if (c.umidadePercentual >= 0) numero(UMIDADE, c.umidadePercentual);
         if (c.ventoKmh >= 0) numero(VENTO, c.ventoKmh);
@@ -175,33 +191,36 @@ struct Valores {
             if (periodo.temperaturaMaximaDisponivel) numero(maxima, periodo.temperaturaMaximaC);
         };
         if (e.colunasClima[1].rotuloDisponivel)
-            strlcpy(texto[PERIODO_PROXIMO], e.colunasClima[1].rotulo, sizeof(texto[PERIODO_PROXIMO]));
+            if (usa(PERIODO_PROXIMO)) strlcpy(texto[PERIODO_PROXIMO], e.colunasClima[1].rotulo, sizeof(texto[PERIODO_PROXIMO]));
         if (e.colunasClima[2].rotuloDisponivel)
-            strlcpy(texto[PERIODO_SEGUINTE], e.colunasClima[2].rotulo, sizeof(texto[PERIODO_SEGUINTE]));
+            if (usa(PERIODO_SEGUINTE)) strlcpy(texto[PERIODO_SEGUINTE], e.colunasClima[2].rotulo, sizeof(texto[PERIODO_SEGUINTE]));
         extremos(e.colunasClima[1], MINIMA, MAXIMA);
         extremos(e.colunasClima[2], MINIMA_SEGUINTE, MAXIMA_SEGUINTE);
-        strlcpy(texto[RADIO], e.estacao, 72);
-        strlcpy(texto[ESTADO], e.radioWebMutada ? "Mudo" : e.estadoWeb, 72);
+        if (usa(RADIO)) strlcpy(texto[RADIO], e.estacao, 72);
+        if (usa(ESTADO)) strlcpy(texto[ESTADO], e.radioWebMutada ? "Mudo" : e.estadoWeb, 72);
         if (e.posicaoRadioWeb) numero(POSICAO_RADIO, e.posicaoRadioWeb);
-        numero(TOTAL_RADIOS, obterQuantidadeRadios());
+        if (usa(TOTAL_RADIOS)) numero(TOTAL_RADIOS, obterQuantidadeRadios());
         numero(ESTRELAS_RADIO, e.estrelasWeb);
         numero(VOLUME, e.volume);
-        numero(AUDIO_NIVEL, e.audioNivel);
-        snprintf(texto[AUDIO_PICO_DB], 72, "%.1f", e.audioPicoDecimosDb / 10.0);
-        strcpy(texto[AUDIO_SATURADO],e.audioSaturado?"true":"false");
         if (e.dadosWebValidos) {
-            strlcpy(texto[CODEC], e.codec, 72);
+            if (usa(CODEC)) strlcpy(texto[CODEC], e.codec, 72);
             if (e.bitrate) numero(BITRATE, e.bitrate / 1000);
-            snprintf(texto[BUFFER], 72, "%.1f", e.bufferMs / 1000.0);
+            if (usa(BUFFER)) snprintf(texto[BUFFER], 72, "%.1f", e.bufferMs / 1000.0);
         }
-        strcpy(texto[WIFI_LIGADO],e.wifiLigado?"true":"false");
-        strcpy(texto[WIFI_CONECTADO],e.wifiConectado?"true":"false");
-        strlcpy(texto[QUALIDADE_WIFI],estadoWifi(e).valor,72);
+        if (usa(WIFI_LIGADO)) strcpy(texto[WIFI_LIGADO],e.wifiLigado?"true":"false");
+        if (usa(WIFI_CONECTADO)) strcpy(texto[WIFI_CONECTADO],e.wifiConectado?"true":"false");
+        if (usa(QUALIDADE_WIFI)) strlcpy(texto[QUALIDADE_WIFI],estadoWifi(e).valor,72);
         if (e.wifiConectado) {
             numero(WIFI, e.wifiRssi);
-            strlcpy(texto[IP], e.wifiIp, 72);
+            if (usa(IP)) strlcpy(texto[IP], e.wifiIp, 72);
         }
-        numero(RAM, ESP.getFreeHeap() / 1024);
+        if (usa(RAM)) numero(RAM, ESP.getFreeHeap() / 1024);
+        if (usados & camposCpu) {
+            const auto cpu = obterUsoCpu();
+            texto[CPU_CORE0][0] = texto[CPU_CORE1][0] = 0;
+            if (cpu.core0 >= 0) numero(CPU_CORE0, cpu.core0);
+            if (cpu.core1 >= 0) numero(CPU_CORE1, cpu.core1);
+        }
     }
 };
 
@@ -376,6 +395,8 @@ struct Camada {
     int largura, topo, altura, valor;
 };
 struct Tela {
+    uint64_t camposUsados = 0;
+    uint64_t camadasAudio = 0;
     uint16_t fundo, quantidade;
     bool animada;
     uint32_t ultimoQuadro;
@@ -460,7 +481,10 @@ bool Programa::carregar(size_t n) {
         registrar(inicioFonte,r.p-inicioFonte);
     }
     for (auto& tela : telas) {
-        const auto registrarMedidor = [&](uint8_t campo) {
+        const auto registrarCampo = [&](int indiceCamada, uint8_t campo) {
+            if (campo >= TOTAL) return;
+            tela.camposUsados |= bitCampo(campo);
+            if (camposAudio & bitCampo(campo)) tela.camadasAudio |= bitCampo(indiceCamada);
             if (campo == AUDIO_NIVEL || campo == AUDIO_SATURADO || campo == AUDIO_PICO_DB)
                 telasComMedidor |= (&tela == &telas[0]) ? 1 : 2;
         };
@@ -592,7 +616,7 @@ bool Programa::carregar(size_t n) {
                     for (int j=0;j<o.tamanho;++j) {
                         if (o.recurso[j]) continue;
                         if (++j>=o.tamanho || o.recurso[j]>=TOTAL) return false;
-                        registrarMedidor(o.recurso[j]);
+                        registrarCampo(i, o.recurso[j] == CLIMA ? DESCRICAO : o.recurso[j]);
                         if (&tela != &telas[0]) continue;
                         // O campo isolado tem prioridade sobre textos compostos.
                         if (o.recurso[j] == MINUTO && (corMinutos < 0 || o.tamanho == 2)) corMinutos = o.cor;
@@ -632,8 +656,8 @@ bool Programa::carregar(size_t n) {
             }
             if (!r.ok) return false;
             if (o.tipo == BARRA || o.tipo == PONTEIRO || o.tipo == REGRAS || o.tipo == CONDICIONAL)
-                registrarMedidor(o.campo);
-            if (o.tipo == BARRA || o.tipo == PONTEIRO) registrarMedidor(o.condicaoBarra);
+                registrarCampo(i, o.campo);
+            if (o.tipo == BARRA || o.tipo == PONTEIRO) registrarCampo(i, o.condicaoBarra);
             if (o.tipo == PONTEIRO && o.campo == AUDIO_NIVEL)
                 telasComMedidor |= (&tela == &telas[0]) ? 4 : 8;
         }
@@ -724,6 +748,29 @@ struct Area {
     }
 };
 
+// Agrupa alterações próximas sem enviar o espaço vazio entre elementos distantes.
+struct Regioes {
+    Area itens[4];
+    unsigned quantidade = 0;
+
+    void incluir(Area nova) {
+        if (nova.x >= nova.direita || nova.y >= nova.base) return;
+        auto pixels = [](Area r) { return (r.direita-r.x)*(r.base-r.y); };
+        int custo = L*A+1;
+        unsigned melhor = 0;
+        Area uniao;
+        for (unsigned i=0; i<quantidade; ++i) {
+            const Area& r = itens[i];
+            Area juntas{min(r.x,nova.x), min(r.y,nova.y),
+                        max(r.direita,nova.direita), max(r.base,nova.base)};
+            const int extra = pixels(juntas)-pixels(r)-pixels(nova);
+            if (extra < custo) { custo=extra; melhor=i; uniao=juntas; }
+        }
+        if (custo > 0 && quantidade < 4) itens[quantidade++] = nova;
+        else itens[melhor] = uniao;
+    }
+};
+
 struct Agulha {
     float cx, cy, vx, vy, raio, espessura, eixo;
 
@@ -808,7 +855,10 @@ void compor(const Camada& o, uint16_t* pixels, const Area& area, int dx=0) {
             const int altura = o.minimoTexto ? ajustar(margem + g.altura) - ajustar(margem) : g.altura;
             if (fim<=x || fim<=x0 || x>=x1) continue;
             for (int j=max(y0,y); j<min(y1,y+altura); ++j) {
-                const int origem = (j-y)*g.altura/altura;
+                // Alinha a primeira e a última linha do glifo mesmo ao reduzir o nome.
+                const int origem = altura == g.altura ? j-y :
+                    altura == 1 ? g.altura/2 :
+                    ((j-y)*(g.altura-1) + (altura-1)/2)/(altura-1);
                 const auto* alfa=g.alfa+origem*g.largura;
                 for (int i=max(x0,x);i<min(x1,fim);++i) {
                     auto& p=pixels[j*L+i];
@@ -1054,6 +1104,11 @@ void aplicarCoresAuxiliaresEstudio(AparenciaRelogio& aparencia) {
     cores[HORAS_RELOGIO] = cores[ALARME_CHIME_RELOGIO] = cores[DIVISORES_RELOGIO] = rgb(segundos);
 }
 
+bool estudioUsaCpu(bool radio) {
+    auto programa = obterPrograma();
+    return programa && (programa->telas[radio ? 1 : 0].camposUsados & camposCpu);
+}
+
 bool estudioUsaPonteiroVu(bool radio) { return (telasComMedidorAtivas.load() & (radio ? 8 : 4)) != 0; }
 bool estudioUsaMedidor(bool radio) { return (telasComMedidorAtivas.load() & (radio ? 2 : 1)) != 0; }
 bool estudioUsaPulso(bool radio) { return (telasComPulsoAtivas.load() & (radio ? 2 : 1)) != 0; }
@@ -1131,7 +1186,8 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
     auto& p=*programa;
     auto& tela=p.telas[e.tela==TelaUiTftPoc::RADIO_WEB?1:0];
     animada=tela.animada;
-    p.dados.ler(e);
+    const bool apenasAudio = e.somenteMedidor && !inteira && !p.primeira;
+    p.dados.ler(e, apenasAudio ? tela.camposUsados & camposAudio : tela.camposUsados);
     if (p.telasComPulso && e.horarioDisponivel) {
         const int segundo = e.hora * 3600 + e.minuto * 60 + e.segundo;
         // Mantém intervalos não divisores de 60 inclusive na virada do minuto.
@@ -1139,8 +1195,10 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
             p.segundosDecorridos += (segundo - p.segundoAnterior + 86400) % 86400;
         p.segundoAnterior = segundo;
     }
+    Regioes regioes;
     Area area;
-    if (inteira || p.primeira) {
+    const bool telaInteira = inteira || p.primeira;
+    if (telaInteira) {
         area={0,0,L,A};
         tela.inicioMovimento=millis();
         tela.ultimoQuadro=tela.inicioMovimento-67;
@@ -1155,6 +1213,7 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
             fimGrupo=i+o.tamanho;
             continue;
         }
+        if (apenasAudio && !(tela.camadasAudio & bitCampo(i))) continue;
         Area alterada;
         if (o.tipo==TEXTO) {
             const int largura=o.largura, altura=o.altura;
@@ -1227,14 +1286,15 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
             }
         }
         if (alterada.x>=alterada.direita) continue;
-        if (i<=fimGrupo && (o.tipo!=PONTEIRO || grupo->maximo)) area.incluir(*grupo,grupo->w,grupo->h);
-        else {
-            area.x=min(area.x,alterada.x); area.y=min(area.y,alterada.y);
-            area.direita=max(area.direita,alterada.direita); area.base=max(area.base,alterada.base);
+        if (i<=fimGrupo && (o.tipo!=PONTEIRO || grupo->maximo)) {
+            alterada = {};
+            alterada.incluir(*grupo,grupo->w,grupo->h);
         }
+        if (!telaInteira) regioes.incluir(alterada);
     }
     if (tela.animada) avancarCarrosseis(tela,area);
-    pintarArea(p,tela,area,enviar);
+    regioes.incluir(area);
+    for (unsigned i=0; i<regioes.quantidade; ++i) pintarArea(p,tela,regioes.itens[i],enviar);
     return true;
 }
 

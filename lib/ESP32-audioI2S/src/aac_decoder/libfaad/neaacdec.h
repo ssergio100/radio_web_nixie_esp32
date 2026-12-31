@@ -40,7 +40,7 @@
 class NeaacDecoder {
   public:
     NeaacDecoder() { m_initFlag = 0; }
-    ~NeaacDecoder() = default;
+    ~NeaacDecoder();
     NeAACDecHandle           NeAACDecOpen(void);
     NeAACDecConfigurationPtr NeAACDecGetCurrentConfiguration(NeAACDecHandle hpDecoder);
     void                     NeAACDecClose(NeAACDecHandle hpDecoder);
@@ -52,6 +52,9 @@ class NeaacDecoder {
     uint8_t                  get_sr_index(const uint32_t samplerate);
 
   private:
+    struct Workspace;
+    Workspace* work = nullptr;
+    complex_t* transform = nullptr;
     uint32_t __r1 __attribute__((unused)) = 1;
     uint32_t __r2 __attribute__((unused)) = 1;
 

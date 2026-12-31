@@ -7,6 +7,7 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
+#include <atomic>
 
 #include "src/nucleo/alarmes.h"
 #include "src/rede/api_web.h"
@@ -188,10 +189,22 @@ void supervisionarWifi() {
     static wl_status_t estadoAnterior =
         WL_CONNECTED;
 
-    wl_status_t estadoAtual = WiFi.status();
+    // Uma troca de AP pode ocorrer sem o loop observar uma desconexão.
+    static std::atomic<bool> novaAssociacao{true};
+    static const auto evento = WiFi.onEvent([](arduino_event_id_t) {
+        novaAssociacao.store(true);
+    }, ARDUINO_EVENT_WIFI_STA_CONNECTED);
 
-    if (rejeitarAssociacaoBloqueada()) {
-        estadoAtual = WiFi.status();
+    // Revalida também se o driver ainda não tinha o BSSID no primeiro evento.
+    static uint32_t ultimaValidacaoMs = 0;
+    const uint32_t agoraMs = millis();
+    wl_status_t estadoAtual = WiFi.status();
+    if (estadoAtual == WL_CONNECTED &&
+        (novaAssociacao.load() || estadoAnterior != WL_CONNECTED || !evento ||
+         agoraMs - ultimaValidacaoMs >= 1000)) {
+        novaAssociacao.store(false);
+        ultimaValidacaoMs = agoraMs;
+        if (rejeitarAssociacaoBloqueada()) estadoAtual = WiFi.status();
     }
 
     if (estadoAtual == WL_CONNECTED) {
@@ -1151,13 +1164,8 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
         }
     );
 
-    servidor.on(
-        "/api/radios",
-        HTTP_POST,
-        []() {
-            adicionarRadioPelaApi(servidor);
-        }
-    );
+    servidor.on("/api/radios", HTTP_POST, []() { salvarRadioPelaApi(servidor); });
+    servidor.on("/api/radios", HTTP_PUT, []() { salvarRadioPelaApi(servidor); });
 
     servidor.on(
         "/api/radios",
@@ -1172,6 +1180,14 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor) {
         HTTP_GET,
         responderStatusSistema
     );
+
+    servidor.on("/api/v1/diagnostico/aac", HTTP_POST, []() {
+        if (!iniciarTesteAac()) {
+            servidor.send(409, "text/plain", "Requer radio AAC tocando sem outro teste ativo.");
+            return;
+        }
+        servidor.send(202, "text/plain", "Teste iniciado. Consulte /api/v1/status em 70 segundos.");
+    });
 
     servidor.on("/api/arquivos", HTTP_DELETE, excluirArquivo);
     servidor.on(
@@ -1259,10 +1275,18 @@ void reativarServidorWeb() {
     Serial.println("Servidor web reativado.");
 }
 
-void processarServidorWeb() {
+void processarServidorWeb(bool reproduzindoRadio) {
     if (!servidorAtivo) {
         return;
     }
 
+    // Espaça apenas a espera por novas conexões. Transferências seguem sem pausa.
+    if (reproduzindoRadio && servidor.client().fd() < 0) {
+        static uint32_t ultimaConsultaMs = 0;
+        constexpr uint32_t intervaloMs = 10;
+        const uint32_t agora = millis();
+        if (agora - ultimaConsultaMs < intervaloMs) return;
+        ultimaConsultaMs = agora;
+    }
     servidor.handleClient();
 }

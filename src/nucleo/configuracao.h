@@ -172,7 +172,7 @@ constexpr int PIN_NIXIE_CATODO_4 = 11;  // dezena de hora
 //    NIXIE_INTERVALO_BCD_ESTAVEL_US antes de habilitar seu optoacoplador.
 // 4. Acende a próxima válvula e repete o ciclo.
 //
-// A ISR verifica as fases a cada NIXIE_INTERVALO_FASE_US. Por isso, o tempo
+// O temporizador agenda as transições usando esta unidade. O tempo
 // aceso deve ser um múltiplo exato desse intervalo. O tempo apagado é mínimo:
 // a próxima verificação pode acrescentar até uma fase antes do acionamento.
 constexpr uint32_t NIXIE_INTERVALO_FASE_US = 227;
@@ -328,6 +328,9 @@ static_assert(
 );
 
 // Diagnóstico
+// Em produção ficam disponíveis o status HTTP e os contadores de desempenho.
+// O ensaio A/B/C habilita a análise das transições PCM temporariamente.
+constexpr bool DIAGNOSTICO_DETALHADO = false;
 constexpr unsigned long INTERVALO_TELEMETRIA_SERIAL_MS = 5000;
 
 // Relógio

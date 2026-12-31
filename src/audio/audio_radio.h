@@ -81,6 +81,7 @@ void configurarAtenuacaoPcm5102a(int8_t atenuacaoDb);
 
 bool pcm5102aEstaAtivo();
 
+EstadoAudio obterEstadoAudio();
 StatusAudio obterStatusAudio();
 
 const char* obterTextoEstadoAudio(

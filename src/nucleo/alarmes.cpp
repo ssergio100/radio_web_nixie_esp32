@@ -3,6 +3,7 @@
 #include <ArduinoJson.h>
 #include <FFat.h>
 #include <cstring>
+#include <atomic>
 
 #include "src/audio/audio_radio.h"
 #include "src/nucleo/persistencia.h"
@@ -32,6 +33,7 @@ struct AlarmeCarregado {
 
 AlarmeCarregado alarmes[QUANTIDADE_MAXIMA_ALARMES];
 size_t quantidadeAlarmes = 0;
+std::atomic<uint32_t> versaoAlarmes{0};
 uint64_t ultimaChaveMinuto = UINT64_MAX;
 bool somPadraoDisponivel = false;
 unsigned long momentoUltimaVerificacaoMs = 0;
@@ -147,11 +149,13 @@ bool persistirAlarmesUnicosVencidos(
             alarmes[indice].ativo = false;
         }
     }
-
+    ++versaoAlarmes;
     return true;
 }
 
 }
+
+uint32_t revisaoAlarmes() { return versaoAlarmes.load(); }
 
 void iniciarAlarmes() {
     somPadraoDisponivel = garantirSomPadraoAlarme();
@@ -173,6 +177,7 @@ void carregarAlarmes() {
         carregarDocumentoAlarmesPersistido(documento);
 
     if (origem == OrigemArquivoAlarmes::NENHUM_VALIDO) {
+        ++versaoAlarmes;
         Serial.println("Alarmes: nenhum cadastro persistido valido.");
         return;
     }
@@ -221,6 +226,7 @@ void carregarAlarmes() {
         quantidadeAlarmes++;
     }
 
+    ++versaoAlarmes;
     Serial.printf(
         "Alarmes: %u cadastro(s) carregado(s).\n",
         static_cast<unsigned int>(quantidadeAlarmes)
@@ -317,6 +323,7 @@ StatusAlarmes obterStatusAlarmes() {
 
 bool obterProximoAlarme(ProximoAlarme& proximo) {
     proximo = ProximoAlarme{};
+    if (!quantidadeAlarmes) return false;
     struct tm agoraLocal = {};
     if (!obterDataHoraLocal(agoraLocal)) {
         return false;

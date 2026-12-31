@@ -117,7 +117,7 @@ void atualizarIndicadorEstadoAudio() {
 
     momentoUltimaVerificacaoMs = agoraMs;
 
-    EstadoAudio estadoAtual = obterStatusAudio().estado;
+    EstadoAudio estadoAtual = obterEstadoAudio();
 
     if (estadoAtual == ultimoEstadoExibido) {
         return;

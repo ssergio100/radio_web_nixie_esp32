@@ -1,4 +1,5 @@
 #include <MedidorPcm.h>
+#include <AudioDiagnostics.h>
 
 #include "src/audio/audio_radio.h"
 #include "src/audio/amplificador_tpa2016d2.h"
@@ -146,21 +147,6 @@ void definirEstado(
     ativarMedidor(estado == EstadoAudio::TOCANDO && fonteAudioAtiva != FonteAudioAtiva::ALARME);
 
     liberarStatus();
-}
-
-EstadoAudio lerEstado() {
-    EstadoAudio estado =
-        EstadoAudio::DESLIGADO;
-
-    if (!bloquearStatus()) {
-        return estado;
-    }
-
-    estado = statusAudio.estado;
-
-    liberarStatus();
-
-    return estado;
 }
 
 void definirErro(
@@ -767,7 +753,7 @@ void processarEventosAudioPendentes() {
 
 void supervisionarAudio() {
     uint32_t agora = millis();
-    EstadoAudio estado = lerEstado();
+    EstadoAudio estado = obterEstadoAudio();
 
     if (
         estado ==
@@ -880,6 +866,7 @@ bool iniciarAudio(int volume, bool iniciarDesligado) {
         return true;
     }
 
+    audio_diag::setDetailed(DIAGNOSTICO_DETALHADO);
     mutexStatus = xSemaphoreCreateMutex();
     if (mutexStatus == nullptr) {
         Serial.println("Falha ao criar a protecao do estado de audio.");
@@ -1126,6 +1113,21 @@ bool pcm5102aEstaAtivo() {
     return pcm5102aAtivo.load(
         std::memory_order_acquire
     );
+}
+
+EstadoAudio obterEstadoAudio() {
+    EstadoAudio estado =
+        EstadoAudio::DESLIGADO;
+
+    if (!bloquearStatus()) {
+        return estado;
+    }
+
+    estado = statusAudio.estado;
+
+    liberarStatus();
+
+    return estado;
 }
 
 StatusAudio obterStatusAudio() {

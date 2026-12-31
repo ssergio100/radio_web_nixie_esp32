@@ -3640,12 +3640,15 @@ bool iniciarUiTftPoc() {
 }
 
 static bool carrosselAtivo=false;
-static void enviarAreaEstudio(int x, int y, int largura, int altura, const uint16_t* pixels) {
+static void enviarAreaEstudio(int x, int y, int largura, int altura, uint16_t* pixels) {
     tft.startWrite();
     tft.writeAddrWindow(x, y, largura, altura);
     for (int j = y; j < y + altura; ++j) {
-        memcpy(linhaCampo, pixels + j * TFT_LARGURA + x, largura * sizeof(uint16_t));
-        tft.writePixels(linhaCampo, largura);
+        // O driver lê pares de pixels, inclusive no último envio de largura ímpar.
+        auto* linha = pixels + j * TFT_LARGURA + x;
+        const int pares = largura & ~1;
+        if (pares) tft.writePixels(linha, pares);
+        if (largura != pares) tft.writeColor(linha[pares]);
     }
     tft.endWrite();
 }

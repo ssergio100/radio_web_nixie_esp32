@@ -160,6 +160,13 @@ bool verificarDisparoChime(ConfiguracaoChime& configuracao) {
         return false;
     }
 
+    // A janela de disparo é de um minuto e o primeiro segundo é reservado ao alarme.
+    static uint32_t ultimaConsultaMs = 0;
+    constexpr uint32_t intervaloConsultaMs = 250;
+    const uint32_t agora = millis();
+    if (agora - ultimaConsultaMs < intervaloConsultaMs) return false;
+    ultimaConsultaMs = agora;
+
     struct tm dataHora = {};
     if (!obterDataHoraLocal(dataHora)) {
         const unsigned long agoraMs = millis();

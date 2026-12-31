@@ -39,10 +39,9 @@
       <table>
         <thead>
           <tr>
-            <th>Nome</th>
-            <th>URL</th>
+            <th>Emissora</th>
             <th>Estrelas</th>
-            <th>Excluir</th>
+            <th>Ações</th>
           </tr>
         </thead>
         <tbody id="corpoTabela"></tbody>
@@ -56,7 +55,7 @@
   <div class="modal-conteudo">
     <form id="formRadio">
       <div class="modal-cabecalho">
-        <h2>Nova rádio</h2>
+        <h2 id="tituloRadio">Nova rádio</h2>
         <button type="button" class="btn-fechar" id="btnFecharModal" aria-label="Fechar" >
           &times;
         </button>
@@ -64,12 +63,12 @@
       <div class="modal-corpo">
         <div class="campo">
           <label for="nome">Nome</label>
-          <input type="text" id="nome" maxlength="50"
+          <input type="text" id="nome" maxlength="63"
             required autocomplete="off" >
         </div>
         <div class="campo">
           <label for="url">URL da transmissão</label>
-          <input type="url" id="url" placeholder="https://..."
+          <input type="url" id="url" maxlength="511" placeholder="https://..."
             required autocomplete="off" >
         </div>
         <div class="campo">
@@ -97,16 +96,24 @@
     </form>
   </div>
 </div>
-<div class="modal" id="modalPesquisa">
+<div class="modal" id="modalPesquisa" role="dialog" aria-modal="true" aria-labelledby="tituloPesquisa">
   <div class="modal-conteudo modal-pesquisa-conteudo">
     <div class="modal-cabecalho">
-      <h2>Pesquisar rádios</h2>
+      <h2 id="tituloPesquisa">Pesquisar rádios</h2>
       <button type="button" class="btn-fechar" id="btnFecharPesquisa" aria-label="Fechar" >
         &times;
       </button>
     </div>
     <div class="modal-corpo">
       <form class="pesquisa-form" id="formPesquisa">
+        <div class="linha-pesquisa">
+          <div class="campo-pesquisa">
+            <label for="termoPesquisa">Nome da emissora</label>
+            <input type="search" id="termoPesquisa" placeholder="Ex.: CBN, Cultura FM…" autocomplete="off">
+          </div>
+          <button type="reset">Limpar</button>
+          <button type="submit" class="btn-buscar">Buscar</button>
+        </div>
         <div class="filtros-pesquisa">
           <div class="campo-pesquisa">
             <label for="paisPesquisa">País</label>
@@ -125,12 +132,17 @@
               <option value="IT">Itália</option>
               <option value="JP">Japão</option>
               <option value="MX">México</option>
-              <option value="NZ">New Zealand</option>
+              <option value="NZ">Nova Zelândia</option>
               <option value="NL">Países Baixos</option>
               <option value="PT">Portugal</option>
               <option value="US">Estados Unidos</option>
               <option value="UY">Uruguai</option>
             </select>
+          </div>
+          <div class="campo-pesquisa">
+            <label for="regiaoPesquisa">Estado ou região</label>
+            <input id="regiaoPesquisa" list="regioes" placeholder="Todas as regiões" autocomplete="off">
+            <datalist id="regioes"></datalist>
           </div>
           <div class="campo-pesquisa">
             <label for="generoPesquisa">Gênero</label>
@@ -150,22 +162,29 @@
               <option value="sports">Esportes</option>
             </select>
           </div>
-        </div>
-        <div class="linha-pesquisa">
           <div class="campo-pesquisa">
-            <label for="termoPesquisa">
-              Nome da rádio (opcional)
-            </label>
-            <input type="search" id="termoPesquisa" placeholder="Ex.: Antena 1, Rádio Alpha..." autocomplete="off" >
+            <label for="codecPesquisa">Codec</label>
+            <select id="codecPesquisa">
+              <option value="">Todos os codecs</option>
+              <option>MP3</option><option>AAC</option><option>AAC+</option>
+              <option>FLAC</option><option>OGG</option>
+            </select>
           </div>
-          <button type="submit" class="btn-buscar">
-            Buscar
-          </button>
+          <div class="campo-pesquisa">
+            <label for="bitrateMin">Bitrate mínimo (kbps)</label>
+            <input id="bitrateMin" type="number" min="1" max="1000000" list="bitrates" placeholder="Sem mínimo">
+          </div>
+          <div class="campo-pesquisa">
+            <label for="bitrateMax">Bitrate máximo (kbps)</label>
+            <input id="bitrateMax" type="number" min="1" max="1000000" list="bitrates" placeholder="Sem máximo">
+          </div>
+          <datalist id="bitrates">
+            <option value="32"><option value="48"><option value="64"><option value="96">
+            <option value="128"><option value="160"><option value="192"><option value="256"><option value="320">
+          </datalist>
         </div>
       </form>
-      <p class="dica-pesquisa">
-        Você pode combinar país, gênero e nome.
-      </p>
+      <p class="dica-pesquisa" id="estadoPesquisa" role="status">Combine os filtros ou pesquise apenas pelo nome.</p>
       <div class="preview" id="areaPreview">
         <div class="preview-informacao">
           <strong id="nomePreview"></strong>
@@ -176,7 +195,7 @@
     </div>
     <div class="resultados-pesquisa" id="resultadosPesquisa">
       <div class="mensagem-pesquisa">
-        Digite o nome de uma rádio para pesquisar.
+        Escolha os filtros e clique em Buscar.
       </div>
     </div>
   </div>

@@ -29,8 +29,8 @@ void responderCatalogoSonsDfPlayer(WebServer& servidor);
 // Responde com a lista persistida de estações.
 void responderListaRadios(WebServer& servidor);
 
-// Valida a requisição e adiciona uma estação à lista persistida.
-void adicionarRadioPelaApi(WebServer& servidor);
+// Valida a requisição e adiciona ou atualiza uma estação à lista persistida.
+void salvarRadioPelaApi(WebServer& servidor);
 
 // Valida a requisição e exclui uma estação da lista persistida.
 void excluirRadioPelaApi(WebServer& servidor);

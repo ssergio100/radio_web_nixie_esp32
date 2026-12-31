@@ -223,113 +223,85 @@ uint32_t ARDUINO_ISR_ATTR mascaraSelecao(uint8_t posicao) {
     }
 }
 
+// O timer livre de 1 MHz só interrompe nas transições. O desligamento sempre
+// precede a mudança do BCD, mesmo quando uma interrupção chega atrasada.
 void ARDUINO_ISR_ATTR atualizarMultiplexacaoNixie() {
-    static uint8_t posicao = 0;
-    static uint32_t fase = 0;
-    static uint32_t fasesAcesasNoCiclo = 0;
-    static uint32_t fasesTempoAcesoCiclo =
-        NIXIE_TEMPO_ACESO_US / NIXIE_INTERVALO_FASE_US;
-    static uint32_t momentoApagamentoUs = 0;
-    static uint32_t tempoApagadoCicloUs = NIXIE_TEMPO_APAGADO_US;
-    static uint32_t intervaloBcdCicloUs =
-        NIXIE_INTERVALO_BCD_ESTAVEL_US;
-    static uint32_t pulsoAcesoSubfaseCicloUs = 0;
-    static bool temporizacaoDiretaCiclo = false;
+    enum class Etapa { APAGAR, PREPARAR, ACENDER, CORTAR };
+    static Etapa etapa = Etapa::APAGAR;
+    static uint8_t posicao = 3;
+    static uint32_t fases, estabilizacao, pulsoCurto, duracao;
+    static uint64_t fimJanela;
+    static bool direta;
+    constexpr uint32_t passo = NIXIE_INTERVALO_FASE_US;
+    constexpr uint32_t minimoTimer = 12;
 
-    if (fase == 0) {
-        // Desliga todos os optoacopladores e força o código BCD 15.
-        // O instante real é registrado para garantir o tempo mínimo de
-        // apagamento mesmo se uma interrupção do temporizador atrasar.
+    if (etapa == Etapa::CORTAR) {
         REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_SELECOES);
-        REG_WRITE(GPIO_OUT_W1TS_REG, MASCARA_BCD);
-        // Captura os três ajustes juntos no início do ciclo do dígito. Uma
-        // alteração pela interface passa a valer no próximo dígito.
-        const uint32_t tempoAcesoCicloUs = tempoAcesoNixieUs;
-        const uint32_t fasesTempoAceso =
-            tempoAcesoCicloUs / NIXIE_INTERVALO_FASE_US;
-        fasesTempoAcesoCiclo = fasesTempoAceso > 0
-            ? fasesTempoAceso
-            : 1;
-        pulsoAcesoSubfaseCicloUs =
-            tempoAcesoCicloUs < NIXIE_INTERVALO_FASE_US
-                ? tempoAcesoCicloUs
-                : 0;
-        tempoApagadoCicloUs = tempoApagadoNixieUs;
-        intervaloBcdCicloUs = intervaloBcdNixieUs;
-        temporizacaoDiretaCiclo = temporizacaoDiretaNixie;
-        momentoApagamentoUs = micros();
-        fase = 1;
-        return;
-    } else if (fase == 1) {
-        if (
-            static_cast<uint32_t>(micros() - momentoApagamentoUs) <
-            tempoApagadoCicloUs
-        ) {
+        etapa = Etapa::APAGAR;
+        if (fimJanela > timerRead(timerNixie) + minimoTimer) {
+            timerAlarm(timerNixie, fimJanela, false, 0);
             return;
         }
-
-        REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_BCD);
-
-        const uint32_t quadro = quadroNixie;
-        const uint8_t digito =
-            static_cast<uint8_t>((quadro >> (posicao * 8)) & 0xFF);
-        const uint8_t nivelBrilho = nivelBrilhoNixie;
-
-        if (temporizacaoDiretaCiclo && nivelBrilho > 0) {
-            fasesAcesasNoCiclo = fasesTempoAcesoCiclo;
-        } else if (nivelBrilho > NIVEIS_BAIXOS_ADICIONAIS) {
-            const uint8_t nivelFisico =
-                nivelBrilho - NIVEIS_BAIXOS_ADICIONAIS;
-            fasesAcesasNoCiclo =
-                (
-                    fasesTempoAcesoCiclo * nivelFisico +
-                    NIVEIS_FISICOS_BRILHO - 1
-                ) / NIVEIS_FISICOS_BRILHO;
-        } else {
-            fasesAcesasNoCiclo = 0;
-        }
-
-        if (digito <= 9 && nivelBrilho > 0) {
-            escreverBcd(digito);
-            if (intervaloBcdCicloUs > 0) {
-                delayMicroseconds(intervaloBcdCicloUs);
-            }
-            REG_WRITE(GPIO_OUT_W1TS_REG, mascaraSelecao(posicao));
-
-            if (
-                temporizacaoDiretaCiclo &&
-                pulsoAcesoSubfaseCicloUs > 0
-            ) {
-                delayMicroseconds(pulsoAcesoSubfaseCicloUs);
-                REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_SELECOES);
-            } else if (
-                !temporizacaoDiretaCiclo &&
-                nivelBrilho <= NIVEIS_BAIXOS_ADICIONAIS
-            ) {
-                // Subdivide somente a primeira fase estável de 227 us.
-                // Os quatro níveis extras ficam abaixo do antigo nível 1
-                // sem acelerar o temporizador geral da multiplexação.
-                const uint32_t pulsoBaixoUs =
-                    (NIXIE_INTERVALO_FASE_US * nivelBrilho) /
-                    (NIVEIS_BAIXOS_ADICIONAIS + 1);
-                delayMicroseconds(pulsoBaixoUs);
-                REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_SELECOES);
-            }
-        }
-    } else if (
-        fasesAcesasNoCiclo > 0 &&
-        fase > fasesAcesasNoCiclo
-    ) {
-        // Mantém o período total do dígito constante e reduz apenas o tempo
-        // em que seu optoacoplador permanece habilitado.
+    }
+    if (etapa == Etapa::APAGAR) {
         REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_SELECOES);
+        REG_WRITE(GPIO_OUT_W1TS_REG, MASCARA_BCD);
+        posicao = (posicao + 1) & 3;
+        const uint32_t aceso = tempoAcesoNixieUs;
+        fases = aceso < passo ? 1 : aceso / passo;
+        direta = temporizacaoDiretaNixie;
+        estabilizacao = intervaloBcdNixieUs;
+        pulsoCurto = direta && aceso < passo ? aceso : 0;
+        // Conserva a quantização do driver anterior, com ao menos uma fase apagada.
+        const uint32_t apagado = tempoApagadoNixieUs;
+        const uint32_t espera = apagado ? ((apagado + passo - 1) / passo) * passo : passo;
+        etapa = Etapa::PREPARAR;
+        timerAlarm(timerNixie, timerRead(timerNixie) + espera, false, 0);
+        return;
+    }
+    if (etapa == Etapa::PREPARAR) {
+        const uint8_t digito = (quadroNixie >> (posicao * 8)) & 0xff;
+        const uint8_t brilho = nivelBrilhoNixie;
+        fimJanela = timerRead(timerNixie) + fases * passo;
+        if (!brilho || digito > 9) {
+            etapa = Etapa::APAGAR;
+            timerAlarm(timerNixie, fimJanela, false, 0);
+            return;
+        }
+        if (!direta && brilho <= NIVEIS_BAIXOS_ADICIONAIS) {
+            pulsoCurto = passo * brilho / (NIVEIS_BAIXOS_ADICIONAIS + 1);
+        }
+        const uint32_t nivel = direta || pulsoCurto ? NIVEIS_FISICOS_BRILHO :
+            brilho - NIVEIS_BAIXOS_ADICIONAIS;
+        duracao = ((fases * nivel + NIVEIS_FISICOS_BRILHO - 1) / NIVEIS_FISICOS_BRILHO) * passo;
+        REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_BCD);
+        escreverBcd(digito);
+        etapa = Etapa::ACENDER;
+        if (estabilizacao >= minimoTimer) {
+            timerAlarm(timerNixie, timerRead(timerNixie) + estabilizacao, false, 0);
+            return;
+        }
+        if (estabilizacao) delayMicroseconds(estabilizacao);
     }
 
-    fase++;
-    if (fase >= 1 + fasesTempoAcesoCiclo) {
-        fase = 0;
-        posicao = (posicao + 1) & 0x03;
+    const uint64_t agora = timerRead(timerNixie);
+    const uint64_t corte = pulsoCurto ? agora + pulsoCurto : fimJanela - fases * passo + duracao;
+    etapa = Etapa::CORTAR;
+    if (agora >= fimJanela || (!pulsoCurto && corte <= agora + minimoTimer)) {
+        // Uma janela perdida não deve resultar num pulso atrasado.
+        timerAlarm(timerNixie, agora + minimoTimer, false, 0);
+        return;
     }
+    REG_WRITE(GPIO_OUT_W1TS_REG, mascaraSelecao(posicao));
+    if (pulsoCurto && pulsoCurto < minimoTimer) {
+        delayMicroseconds(pulsoCurto);
+        REG_WRITE(GPIO_OUT_W1TC_REG, MASCARA_SELECOES);
+        etapa = Etapa::APAGAR;
+        timerAlarm(timerNixie, fimJanela, false, 0);
+        return;
+    }
+    if (corte >= fimJanela) etapa = Etapa::APAGAR;
+    timerAlarm(timerNixie, corte, false, 0);
 }
 
 void configurarSaidaDesligada(int pino) {
@@ -361,12 +333,7 @@ bool iniciarNixies() {
     }
 
     timerAttachInterrupt(timerNixie, &atualizarMultiplexacaoNixie);
-    timerAlarm(
-        timerNixie,
-        NIXIE_INTERVALO_FASE_US,
-        true,
-        0
-    );
+    timerAlarm(timerNixie, timerRead(timerNixie) + NIXIE_INTERVALO_FASE_US, false, 0);
     nixiesIniciadas = true;
     processarNixies();
     Serial.println(

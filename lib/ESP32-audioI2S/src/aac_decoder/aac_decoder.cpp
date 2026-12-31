@@ -21,6 +21,7 @@ AACDecoder::AACDecoder(Audio& audioRef) : Decoder(audioRef), audio(audioRef), m_
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 bool AACDecoder::init() {
     m_hAac = m_neaacdec->NeAACDecOpen();
+    if (!m_hAac) return false;
     m_conf = m_neaacdec->NeAACDecGetCurrentConfiguration(m_hAac);
     m_out16.alloc_array(4608 * 2, "m_out16");
 

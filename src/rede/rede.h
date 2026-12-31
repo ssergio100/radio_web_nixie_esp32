@@ -37,6 +37,6 @@ bool iniciarArmazenamentoEServidorWeb(bool ativarServidor = true);
 void desativarServidorWeb();
 void reativarServidorWeb();
 
-void processarServidorWeb();
+void processarServidorWeb(bool reproduzindoRadio = false);
 
 #endif

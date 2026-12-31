@@ -1,23 +1,28 @@
 #include "MedidorPcm.h"
 #include <Arduino.h>
 #include <cmath>
+#include <atomic>
 
 namespace {
 constexpr uint32_t RETENCAO_MS = 100;
 portMUX_TYPE trava = portMUX_INITIALIZER_UNLOCKED;
 uint32_t geracao = 0;
-bool habilitado = false;
+bool reproduzindo = false;
+bool solicitado = false;
+std::atomic<bool> habilitado{false};
 uint32_t pico = 0;
 uint64_t energia = 0;
 uint32_t amostras = 0;
 uint32_t ultimoCorte = 0;
 bool alerta = false;
-}
 
-void ativarMedidor(bool ativo) {
+// Áudio e display alteram condições independentes em tarefas diferentes.
+void atualizarCondicao(bool& condicao, bool valor) {
     portENTER_CRITICAL(&trava);
-    if (habilitado != ativo) {
-        habilitado = ativo;
+    condicao = valor;
+    const bool ativo = reproduzindo && solicitado;
+    if (habilitado.load(std::memory_order_relaxed) != ativo) {
+        habilitado.store(ativo, std::memory_order_relaxed);
         ++geracao;
         energia = 0;
         pico = 0;
@@ -27,10 +32,17 @@ void ativarMedidor(bool ativo) {
     portEXIT_CRITICAL(&trava);
 }
 
+}
+
+void ativarMedidor(bool ativo) { atualizarCondicao(reproduzindo, ativo); }
+void solicitarMedidorNaTela(bool necessario) { atualizarCondicao(solicitado, necessario); }
+bool medidorPcmAtivo() { return habilitado.load(std::memory_order_relaxed); }
+
 bool MedidorPcm::iniciarBloco() {
+    if (!medidorPcmAtivo()) return false;
     portENTER_CRITICAL(&trava);
     const uint32_t atual = geracao;
-    const bool ativo = habilitado;
+    const bool ativo = medidorPcmAtivo();
     portEXIT_CRITICAL(&trava);
     if (!ativo) return false;
 

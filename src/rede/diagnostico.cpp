@@ -2,6 +2,9 @@
 
 #include <ArduinoJson.h>
 #include <AudioDiagnostics.h>
+#include <MedidorPcm.h>
+#include <atomic>
+#include <cmath>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <WiFi.h>
@@ -20,6 +23,8 @@ namespace {
     // O loop principal também atende a API. Não é necessária outra tarefa.
     uint32_t janelaCpuUs = 0;
     float ociosidade[2]{};
+    // O DisplayService lê os dois núcleos juntos, sem acessar os contadores do FreeRTOS.
+    std::atomic<UsoCpu> usoCpu{UsoCpu{-1, -1}};
 
     void atualizarOciosidade(uint32_t agoraMs) {
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER && !CONFIG_FREERTOS_SMP
@@ -40,6 +45,11 @@ namespace {
             ociosoAnterior[nucleo] = ocioso;
         }
         janelaCpuUs = iniciou ? intervaloUs : 0;
+        if (janelaCpuUs) {
+            usoCpu.store({static_cast<int16_t>(lroundf(100.f - ociosidade[0])),
+                          static_cast<int16_t>(lroundf(100.f - ociosidade[1]))},
+                         std::memory_order_relaxed);
+        }
         anteriorUs = agoraUs;
         anteriorMs = agoraMs;
         iniciou = true;
@@ -211,11 +221,16 @@ namespace {
 
 }
 
+UsoCpu obterUsoCpu() {
+    return usoCpu.load(std::memory_order_relaxed);
+}
+
 void registrarTelemetriaPeriodica() {
     static unsigned long momentoUltimoRegistroMs = 0;
 
     unsigned long agoraMs = millis();
     atualizarOciosidade(agoraMs);
+    if (!DIAGNOSTICO_DETALHADO) return;
 
     if (
         agoraMs - momentoUltimoRegistroMs <
@@ -302,6 +317,7 @@ namespace {
         documento["radio"] = statusAudio.radio;
         documento["titulo"] = statusAudio.titulo;
         documento["codec"] = statusAudio.codec;
+        documento["medidorPcmAtivo"] = medidorPcmAtivo();
         documento["bitrate"] = statusAudio.bitrate;
         documento["bufferBytes"] =
             statusAudio.bufferBytes;
@@ -402,11 +418,140 @@ namespace {
 
 }
 
+namespace {
+    constexpr uint32_t estabilizacaoMs = 2000;
+    constexpr uint32_t duracaoMedicaoMs = 20000;
+    // Só o loop coordena o ensaio. Display e previsão apenas consultam a etapa.
+    std::atomic<unsigned> etapa{0};
+    const char* nomesEtapas[] = {"inativo", "A_normal", "B_semTft", "C_minimo"};
+    uint32_t inicioEtapa, sessaoTeste, ultimaVerificacao;
+    bool medindo, interrompido;
+    struct AmostraTeste {
+        audio_diag::Snapshot aac;
+        uint32_t instanteUs, ociosoUs[2];
+    };
+    AmostraTeste inicial;
+    struct ResultadoTeste {
+        uint32_t duracaoUs, blocos, erros, timeouts, atrasos;
+        float cpu[2], decodeUs, processamentoUs, escritaUs;
+    };
+    ResultadoTeste resultados[3]{};
+
+    AmostraTeste amostrarTeste() {
+        AmostraTeste amostra{audio_diag::snapshot(), micros(), {}};
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER && !CONFIG_FREERTOS_SMP
+        for (int i = 0; i < 2; ++i)
+            amostra.ociosoUs[i] = ulTaskGetIdleRunTimeCounterForCore(i);
+#endif
+        return amostra;
+    }
+
+    void mudarEtapa(unsigned proxima) {
+        const unsigned anterior = etapa.exchange(proxima);
+        audio_diag::setDetailed(DIAGNOSTICO_DETALHADO || proxima != 0);
+        if (proxima == 3) ativarMedidor(false);
+        if (anterior == 3) {
+            const auto status = obterStatusAudio();
+            ativarMedidor(status.estado == EstadoAudio::TOCANDO && !status.alarmeAtivo);
+        }
+        medindo = false;
+        inicioEtapa = millis();
+        ultimaVerificacao = inicioEtapa;
+        Serial.printf("Teste AAC: %s\n", nomesEtapas[proxima]);
+    }
+
+    void adicionarTeste(JsonDocument& documento) {
+        if (!etapa && !interrompido && !resultados[0].duracaoUs) return;
+        auto teste = documento["testeAac"].to<JsonObject>();
+        teste["etapa"] = nomesEtapas[etapa.load()];
+        teste["interrompido"] = interrompido;
+        teste["sessao"] = sessaoTeste;
+        for (unsigned i = 0; i < 3; ++i) {
+            const auto& r = resultados[i];
+            if (!r.duracaoUs) break;
+            auto item = teste[nomesEtapas[i+1]].to<JsonObject>();
+            item["duracaoUs"] = r.duracaoUs;
+            item["blocos"] = r.blocos;
+            if (janelaCpuUs) {
+                item["cpu0Pct"] = r.cpu[0];
+                item["cpu1Pct"] = r.cpu[1];
+            }
+            item["decodeUs"] = r.decodeUs;
+            item["posDecodeUs"] = r.processamentoUs;
+            item["i2sUs"] = r.escritaUs;
+            item["errosFaad"] = r.erros;
+            item["timeoutsI2s"] = r.timeouts;
+            item["intervalosLongos"] = r.atrasos;
+        }
+    }
+}
+
+bool testeSemTft() { return etapa.load() >= 2; }
+bool testeRadioMinimo() { return etapa.load() == 3; }
+
+bool iniciarTesteAac() {
+    const auto status = obterStatusAudio();
+    if (etapa || status.estado != EstadoAudio::TOCANDO || status.alarmeAtivo ||
+        strcmp(status.codec, "AAC") != 0) return false;
+    sessaoTeste = audio_diag::snapshot().session;
+    for (auto& r : resultados) r = {};
+    interrompido = false;
+    mudarEtapa(1);
+    return true;
+}
+
+void acompanharTesteAac(bool cancelar) {
+    const unsigned atual = etapa.load();
+    if (!atual) return;
+    const uint32_t agora = millis();
+    if (!cancelar && agora - ultimaVerificacao < 100) return;
+    ultimaVerificacao = agora;
+    const auto status = obterStatusAudio();
+    if (cancelar || status.estado != EstadoAudio::TOCANDO || status.alarmeAtivo ||
+        audio_diag::snapshot().session != sessaoTeste) {
+        interrompido = true;
+        mudarEtapa(0);
+        return;
+    }
+    if (!medindo) {
+        if (agora - inicioEtapa >= estabilizacaoMs) {
+            inicial = amostrarTeste();
+            medindo = true;
+        }
+        return;
+    }
+    if (micros() - inicial.instanteUs < duracaoMedicaoMs * 1000U) return;
+    const auto fim = amostrarTeste();
+    const auto& a = inicial.aac;
+    const auto& b = fim.aac;
+    if (b.session != sessaoTeste || b.frames == a.frames || b.processedBlocks == a.processedBlocks) {
+        interrompido = true;
+        mudarEtapa(0);
+        return;
+    }
+    auto& r = resultados[atual - 1];
+    r.duracaoUs = fim.instanteUs - inicial.instanteUs;
+    for (int i = 0; i < 2; ++i) {
+        const uint32_t livre = fim.ociosoUs[i] - inicial.ociosoUs[i];
+        r.cpu[i] = livre >= r.duracaoUs ? 0.f : 100.f * (r.duracaoUs - livre) / r.duracaoUs;
+    }
+    r.blocos = b.processedBlocks - a.processedBlocks;
+    r.decodeUs = float(b.decodeUs - a.decodeUs) / (b.frames - a.frames);
+    r.processamentoUs = float(b.processingUs - a.processingUs) / r.blocos;
+    r.escritaUs = float(b.writeUs - a.writeUs) / r.blocos;
+    r.erros = b.decodeErrors - a.decodeErrors;
+    r.timeouts = b.timeouts - a.timeouts;
+    r.atrasos = b.longGaps - a.longGaps;
+    mudarEtapa(atual == 3 ? 0 : atual + 1);
+}
+
 String criarStatusSistemaJson() {
     JsonDocument documento;
 
     adicionarStatusAudio(documento);
     adicionarDiagnosticoAac(documento);
+    documento["diagnosticoAac"]["analisePcmAtiva"] = DIAGNOSTICO_DETALHADO || etapa.load() != 0;
+    adicionarTeste(documento);
     JsonObject cpu = documento["cpu"].to<JsonObject>();
     cpu["janelaUs"] = janelaCpuUs;
     if (janelaCpuUs) {

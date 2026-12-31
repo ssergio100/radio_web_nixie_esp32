@@ -397,9 +397,15 @@ void loop() {
     // A interface fisica tem precedencia sobre os demais servicos
     // cooperativos. O display continua em sua tarefa dedicada.
     processarRelogio();
-    processarSensorClima();
-    processarNixies();
+    if (!testeRadioMinimo()) {
+        processarSensorClima();
+        processarNixies();
+    }
     processarAgendamentoAlarmes();
+    acompanharTesteAac(houveAtividadeInterface || alarmeEmExecucao || chimeEmExecucao ||
+                       estadoEquipamento != EstadoEquipamento::RADIO_WEB ||
+                       modoInterface != ModoInterface::PRINCIPAL);
+    if (testeRadioMinimo()) return;
     processarChimeHorario();
     processarPreviaDfPlayer();
 
@@ -446,7 +452,7 @@ void loop() {
 
     if (estadoEquipamento == EstadoEquipamento::RADIO_WEB) {
         supervisionarWifi();
-        processarServidorWeb();
+        processarServidorWeb(true);
     }
 
     atualizarIndicadorEstadoAudio();
@@ -4703,19 +4709,18 @@ void atualizarDisplayEstadoAudio(
         return;
     }
 
-    StatusAudio statusAudio =
-        obterStatusAudio();
+    const EstadoAudio estado = obterEstadoAudio();
 
-    if (!forcarAtualizacao && statusAudio.estado == ultimoEstadoApresentado) {
+    if (!forcarAtualizacao && estado == ultimoEstadoApresentado) {
         return;
     }
 
-    ultimoEstadoApresentado = statusAudio.estado;
+    ultimoEstadoApresentado = estado;
 
     Serial.print("Estado do audio: ");
     Serial.println(
         obterTextoEstadoAudio(
-            statusAudio.estado
+            estado
         )
     );
 
@@ -4723,7 +4728,7 @@ void atualizarDisplayEstadoAudio(
         return;
     }
 
-    switch (statusAudio.estado) {
+    switch (estado) {
         case EstadoAudio::CONECTANDO:
             mostrarRadioNoDisplay(indiceRadioAtual, "Conectando...");
             break;

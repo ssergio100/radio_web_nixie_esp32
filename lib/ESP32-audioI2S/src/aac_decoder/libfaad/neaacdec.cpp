@@ -31,6 +31,13 @@
 #include "Arduino.h"
 #include <stdint-gcc.h>
 #include <stdlib.h>
+#include <esp_heap_caps.h>
+#include <new>
+
+// Prioriza velocidade apenas nas rotinas do FAAD, mantendo -Os no restante do firmware.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize ("O2")
+#endif
 
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 uint8_t NeaacDecoder::get_sr_index(const uint32_t samplerate) {
@@ -382,7 +389,53 @@ uint32_t NeaacDecoder::NeAACDecGetCapabilities(void) {
     return cap;
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+// Uma área por decoder. Canais são processados em sequência, mas os
+// coeficientes, a transformação e o banco de filtros coexistem.
+struct NeaacDecoder::Workspace {
+    element channel;
+    int16_t spectral[2][1024];
+    real_t coefficients[2][1024];
+    real_t filter[2048];
+#ifdef SBR_DEC
+    qmf_t synthesis[MAX_NTSR][64];
+    int32_t dct[398]; // DCT4_32 usa inclusive o índice 397.
+#if defined(PS_DEC) || defined(DRM_PS)
+    struct Stereo {
+        qmf_t channels[2][38][64];
+        qmf_t hybrid[2][32][32];
+        real_t energy[32][34];
+        real_t ratio[32][34];
+    };
+    Stereo* stereo = nullptr;
+#endif
+    sbr_hfadj_info adjustment;
+    real_t limits[3][MAX_M];
+    complex_t alpha[2][64];
+#endif
+};
+
+NeaacDecoder::~NeaacDecoder() {
+#if defined(SBR_DEC) && (defined(PS_DEC) || defined(DRM_PS))
+    if (work) free(work->stereo);
+#endif
+    if (work) work->~Workspace();
+    free(work);
+    free(transform);
+}
+
 NeAACDecHandle NeaacDecoder::NeAACDecOpen() {
+    if (!work) {
+        void* memory = faad_malloc(sizeof(Workspace));
+        if (!memory) return nullptr;
+        work = new (memory) Workspace;
+    }
+    if (!transform) {
+        // Só a área de 4 KiB mais reutilizada pela FFT disputa SRAM com o DMA.
+        constexpr size_t bytes = 512 * sizeof(complex_t);
+        transform = static_cast<complex_t*>(heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        if (!transform) transform = static_cast<complex_t*>(faad_malloc(bytes));
+        if (!transform) return nullptr;
+    }
     uint8_t         i;
     NeAACDecStruct* hDecoder = NULL;
     if ((hDecoder = (NeAACDecStruct*)faad_calloc(1, sizeof(NeAACDecStruct))) == NULL) return NULL;
@@ -3813,7 +3866,7 @@ void NeaacDecoder::faad_imdct(uint16_t mdct_len, real_t* X_in, real_t* X_out) {
     #endif
 #endif
     // complex_t Z1[512];
-    complex_t* Z1 = (complex_t*)ps_malloc(512 * sizeof(complex_t));
+    complex_t* Z1 = transform;
     complex_t* sincos = mdct_select->sincos;
     uint16_t   N = mdct_select->N;
     uint16_t   N2 = N >> 1;
@@ -3882,7 +3935,6 @@ void NeaacDecoder::faad_imdct(uint16_t mdct_len, real_t* X_in, real_t* X_out) {
     mdct_select->fft_cycles += count1;
     mdct_select->cycles += (count2 - count1);
 #endif
-    faad_free(&Z1);
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 #ifdef LTP_DEC
@@ -3897,7 +3949,7 @@ void NeaacDecoder::faad_mdct(uint16_t mdct_len, real_t* X_in, real_t* X_out) {
     uint16_t  k;
     complex_t x;
     // complex_t Z1[512];
-    complex_t* Z1 = (complex_t*)ps_malloc(512 * sizeof(complex_t));
+    complex_t* Z1 = transform;
     complex_t* sincos = mdct_select->sincos;
     uint16_t   N = mdct_select->N;
     uint16_t   N2 = N >> 1;
@@ -3943,7 +3995,6 @@ void NeaacDecoder::faad_mdct(uint16_t mdct_len, real_t* X_in, real_t* X_out) {
         X_out[N2 + n] = -IM(x);
         X_out[N - 1 - n] = RE(x);
     }
-    if (Z1) free(Z1);
 }
 #endif
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -4030,7 +4081,8 @@ void NeaacDecoder::ifilter_bank(fb_info* fb, uint8_t window_sequence, uint8_t wi
                                 uint16_t frame_len) {
     int16_t i;
     //    real_t transf_buf[2*1024] = {0};
-    real_t*       transf_buf = (real_t*)faad_calloc(2 * 1024, sizeof(real_t));
+    real_t* transf_buf = work->filter;
+    memset(transf_buf, 0, sizeof(work->filter));
     const real_t* window_long = NULL;
     const real_t* window_long_prev = NULL;
     const real_t* window_short = NULL;
@@ -4157,7 +4209,6 @@ void NeaacDecoder::ifilter_bank(fb_info* fb, uint8_t window_sequence, uint8_t wi
     count = faad_get_ts() - count;
     fb->cycles += count;
 #endif
-    faad_free(&transf_buf);
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 #ifdef LTP_DEC
@@ -4480,7 +4531,7 @@ exit:
 #ifdef SBR_DEC
 void NeaacDecoder::DCT4_32(real_t* y, real_t* x) {
     // printf(ANSI_ESC_YELLOW "dct4_32" ANSI_ESC_WHITE "\n");
-    int32_t* f = (int32_t*)faad_malloc(397 * sizeof(int32_t));
+    int32_t* f = work->dct;
     f[0] = x[15] - x[16];
     f[1] = x[15] + x[16];
     f[2] = MUL_F(FRAC_CONST(0.7071067811865476), f[1]);
@@ -4881,14 +4932,13 @@ void NeaacDecoder::DCT4_32(real_t* y, real_t* x) {
     f[397] = MUL_C(COEF_CONST(1.0708550202783576), f[300]);
     y[30] = f[395] + f[396];
     y[1] = f[397] - f[396];
-    if (f) { faad_free(&f); }
 }
 #endif // SBR_DEC
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 #ifdef SBR_DEC
 void NeaacDecoder::DST4_32(real_t* y, real_t* x) {
     // printf(ANSI_ESC_YELLOW "DST4_32" ANSI_ESC_WHITE "\n");
-    int32_t* f = (int32_t*)faad_malloc(336 * sizeof(int32_t));
+    int32_t* f = work->dct;
     f[0] = x[0] - x[1];
     f[1] = x[2] - x[1];
     f[2] = x[2] - x[3];
@@ -5257,7 +5307,6 @@ void NeaacDecoder::DST4_32(real_t* y, real_t* x) {
     y[2] = MUL_C(COEF_CONST(4.0846110781292477), f[308]);
     y[1] = MUL_C(COEF_CONST(6.7967507116736332), f[306]);
     y[0] = MUL_R(REAL_CONST(20.3738781672314530), f[304]);
-    if (f) { faad_free(&f); }
 }
 #endif // SBR_DEC
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -7062,7 +7111,7 @@ uint8_t NeaacDecoder::allocate_channel_pair(NeAACDecStruct* hDecoder, uint8_t ch
 uint8_t NeaacDecoder::reconstruct_single_channel(NeAACDecStruct* hDecoder, ic_stream* ics, element* sce, int16_t* spec_data) {
     uint8_t retval = 0;
     int     output_channels;
-    real_t* spec_coef = (real_t*)faad_malloc(1024 * sizeof(real_t));
+    real_t* spec_coef = work->coefficients[0];
 #ifdef PROFILE
     int64_t count = faad_get_ts();
 #endif
@@ -7224,7 +7273,6 @@ uint8_t NeaacDecoder::reconstruct_single_channel(NeAACDecStruct* hDecoder, ic_st
 #endif
     retval = 0;
 exit:
-    faad_free(&spec_coef);
     return retval;
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -7232,8 +7280,8 @@ uint8_t NeaacDecoder::reconstruct_channel_pair(NeAACDecStruct* hDecoder, ic_stre
     uint8_t retval;
     // real_t spec_coef1[1024];
     // real_t spec_coef2[1024];
-    real_t* spec_coef1 = (real_t*)faad_malloc(1024 * sizeof(real_t));
-    real_t* spec_coef2 = (real_t*)faad_malloc(1024 * sizeof(real_t));
+    real_t* spec_coef1 = work->coefficients[0];
+    real_t* spec_coef2 = work->coefficients[1];
 #ifdef PROFILE
     int64_t count = faad_get_ts();
 #endif
@@ -7381,8 +7429,6 @@ uint8_t NeaacDecoder::reconstruct_channel_pair(NeAACDecStruct* hDecoder, ic_stre
 #endif
     retval = 0;
 exit:
-    faad_free(&spec_coef1);
-    faad_free(&spec_coef2);
     return retval;
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -7907,10 +7953,12 @@ void NeaacDecoder::raw_data_block(NeAACDecStruct* hDecoder, NeAACDecFrameInfo* h
 uint8_t NeaacDecoder::single_lfe_channel_element(NeAACDecStruct* hDecoder, bitfile* ld, uint8_t channel, uint8_t* tag) {
     uint8_t retval = 0;
     //  element       sce = {0};
-    element*   sce = (element*)faad_calloc(1, sizeof(element));
+    element* sce = &work->channel;
+    memset(sce, 0, sizeof(element));
     ic_stream* ics = &(sce->ics1);
     // int16_t spec_data[1024] = {0};
-    int16_t* spec_data = (int16_t*)faad_calloc(1024, sizeof(int16_t));
+    int16_t* spec_data = work->spectral[0];
+    memset(spec_data, 0, sizeof(work->spectral[0]));
     sce->element_instance_tag = (uint8_t)faad_getbits(ld, LEN_TAG);
     *tag = sce->element_instance_tag;
     sce->channel = channel;
@@ -7936,8 +7984,6 @@ uint8_t NeaacDecoder::single_lfe_channel_element(NeAACDecStruct* hDecoder, bitfi
     if (retval > 0) goto exit;
     retval = 0;
 exit:
-    faad_free(&sce);
-    faad_free(&spec_data);
     return retval;
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -7945,10 +7991,13 @@ exit:
 uint8_t NeaacDecoder::channel_pair_element(NeAACDecStruct* hDecoder, bitfile* ld, uint8_t channels, uint8_t* tag) {
     // int16_t spec_data1[1024] = {0};
     // int16_t spec_data2[1024] = {0};
-    int16_t* spec_data1 = (int16_t*)faad_calloc(1024, sizeof(int16_t));
-    int16_t* spec_data2 = (int16_t*)faad_calloc(1024, sizeof(int16_t));
+    int16_t* spec_data1 = work->spectral[0];
+    memset(spec_data1, 0, sizeof(work->spectral[0]));
+    int16_t* spec_data2 = work->spectral[1];
+    memset(spec_data2, 0, sizeof(work->spectral[1]));
     // element    cpe = {0};
-    element*   cpe = (element*)faad_calloc(1, sizeof(element));
+    element* cpe = &work->channel;
+    memset(cpe, 0, sizeof(element));
     ic_stream* ics1 = &(cpe->ics1);
     ic_stream* ics2 = &(cpe->ics2);
     uint8_t    result;
@@ -8024,9 +8073,6 @@ uint8_t NeaacDecoder::channel_pair_element(NeAACDecStruct* hDecoder, bitfile* ld
     if ((result = reconstruct_channel_pair(hDecoder, ics1, ics2, cpe, spec_data1, spec_data2)) > 0) { goto exit; }
     result = 0;
 exit:
-    faad_free(&spec_data1);
-    faad_free(&spec_data2);
-    faad_free(&cpe);
     return result;
 }
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -10640,9 +10686,10 @@ void NeaacDecoder::ps_decorrelate(ps_info* ps, qmf_t X_left[38][64], qmf_t X_rig
     uint8_t          temp_delay_ser[NO_ALLPASS_LINKS] = {0};
     real_t           P_SmoothPeakDecayDiffNrg, nrg;
     // real_t           P[32][34];
-    real_t(*P)[34] = (real_t(*)[34])faad_malloc(32 * sizeof(real_t[34]));
+    auto* P = work->stereo->energy;
     // real_t           G_TransientRatio[32][34] = {{0}};
-    real_t(*G_TransientRatio)[34] = (real_t(*)[34])faad_calloc(32, sizeof(real_t[34]));
+    auto* G_TransientRatio = work->stereo->ratio;
+    memset(G_TransientRatio, 0, sizeof(work->stereo->ratio));
     complex_t inputLeft;
     /* chose hybrid filterbank: 20 or 34 band case */
     if (ps->use34hybrid_bands) {
@@ -10881,8 +10928,6 @@ void NeaacDecoder::ps_decorrelate(ps_info* ps, qmf_t X_left[38][64], qmf_t X_rig
     /* update delay indices */
     ps->saved_delay = temp_delay;
     for (m = 0; m < NO_ALLPASS_LINKS; m++) ps->delay_buf_index_ser[m] = temp_delay_ser[m];
-    if (P) free(P);
-    if (G_TransientRatio) free(G_TransientRatio);
 }
 #endif //  PS_DEC
 // ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -11330,8 +11375,9 @@ ps_info* NeaacDecoder::ps_init(uint8_t sr_index, uint8_t numTimeSlotsRate) {
 uint8_t NeaacDecoder::ps_decode(ps_info* ps, qmf_t X_left[38][64], qmf_t X_right[38][64]) {
     // qmf_t X_hybrid_left[32][32] = {{{0}}};
     // qmf_t X_hybrid_right[32][32] = {{{0}}};
-    qmf_t(*X_hybrid_left)[32] = (qmf_t(*)[32])faad_calloc(32, 32 * sizeof(qmf_t));
-    qmf_t(*X_hybrid_right)[32] = (qmf_t(*)[32])faad_calloc(32, 32 * sizeof(qmf_t));
+    memset(work->stereo->hybrid, 0, sizeof(work->stereo->hybrid));
+    auto* X_hybrid_left = work->stereo->hybrid[0];
+    auto* X_hybrid_right = work->stereo->hybrid[1];
     /* delta decoding of the bitstream data */
     ps_data_decode(ps);
     /* set up some parameters depending on filterbank type */
@@ -11359,8 +11405,6 @@ uint8_t NeaacDecoder::ps_decode(ps_info* ps, qmf_t X_left[38][64], qmf_t X_right
     /* hybrid synthesis, to rebuild the SBR QMF matrices */
     hybrid_synthesis((hyb_info*)ps->hyb, X_left, X_hybrid_left, ps->use34hybrid_bands, ps->numTimeSlotsRate);
     hybrid_synthesis((hyb_info*)ps->hyb, X_right, X_hybrid_right, ps->use34hybrid_bands, ps->numTimeSlotsRate);
-    faad_free((void**)&X_hybrid_left);
-    faad_free((void**)&X_hybrid_right);
     return 0;
 }
 #endif //  PS_DEC
@@ -11872,7 +11916,7 @@ uint8_t NeaacDecoder::sbrDecodeCoupleFrame(sbr_info* sbr, real_t* left_chan, rea
     uint8_t dont_process = 0;
     uint8_t ret = 0;
     // qmf_t X[MAX_NTSR][64];
-    qmf_t(*X)[64] = (qmf_t(*)[64])faad_malloc(MAX_NTSR * 64 * sizeof(qmf_t));
+    qmf_t(*X)[64] = work->synthesis;
     if (sbr == NULL) {
         ret = 20;
         goto exit;
@@ -11927,7 +11971,6 @@ uint8_t NeaacDecoder::sbrDecodeCoupleFrame(sbr_info* sbr, real_t* left_chan, rea
     #endif
     ret = 0;
 exit:
-    faad_free((void**)&(X));
     return ret;
 }
 #endif // #ifdef SBR_DEC
@@ -11937,7 +11980,7 @@ uint8_t NeaacDecoder::sbrDecodeSingleFrame(sbr_info* sbr, real_t* channel, const
     uint8_t dont_process = 0;
     uint8_t ret = 0;
     // qmf_t X[MAX_NTSR][64];
-    qmf_t(*X)[64] = (qmf_t(*)[64])faad_malloc(MAX_NTSR * 64 * sizeof(qmf_t));
+    qmf_t(*X)[64] = work->synthesis;
     if (sbr == NULL) {
         ret = 20;
         goto exit;
@@ -11981,7 +12024,6 @@ uint8_t NeaacDecoder::sbrDecodeSingleFrame(sbr_info* sbr, real_t* channel, const
     #endif
     ret = 0;
 exit:
-    faad_free((void**)&X);
     return ret;
 }
 #endif // #ifdef SBR_DEC
@@ -11994,8 +12036,18 @@ uint8_t NeaacDecoder::sbrDecodeSingleFramePS(sbr_info* sbr, real_t* left_channel
     uint8_t ret = 0;
     // qmf_t X_left[38][64] = {{{0}}};
     // qmf_t X_right[38][64] = {{{0}}}; /* must set this to 0 */
-    qmf_t(*X_left)[64] = (qmf_t(*)[64])faad_calloc(38, 64 * sizeof(qmf_t));
-    qmf_t(*X_right)[64] = (qmf_t(*)[64])faad_calloc(38, 64 * sizeof(qmf_t));
+    // Só streams com estéreo paramétrico precisam destas matrizes.
+    if (!work->stereo) {
+        void* memory = faad_malloc(sizeof(Workspace::Stereo));
+        if (!memory) {
+            AAC_LOG_ERROR("No memory for parametric stereo");
+            return 20;
+        }
+        work->stereo = new (memory) Workspace::Stereo;
+    }
+    memset(work->stereo->channels, 0, sizeof(work->stereo->channels));
+    auto* X_left = work->stereo->channels[0];
+    auto* X_right = work->stereo->channels[1];
     if (sbr == NULL) {
         ret = 20;
         goto exit;
@@ -12057,8 +12109,6 @@ uint8_t NeaacDecoder::sbrDecodeSingleFramePS(sbr_info* sbr, real_t* left_channel
     sbr->frame++;
     ret = 0;
 exit:
-    faad_free((void**)&X_left);
-    faad_free((void**)&X_right);
     return ret;
 }
     #endif // (defined(PS_DEC) || defined(DRM_PS))
@@ -14210,7 +14260,8 @@ void NeaacDecoder::sinusoidal_coding(bitfile* ld, sbr_info* sbr, uint8_t ch) {
 #ifdef SBR_DEC
 uint8_t NeaacDecoder::hf_adjustment(sbr_info* sbr, qmf_t Xsbr[MAX_NTSRHFG][64], real_t* deg /* aliasing degree */, uint8_t ch) {
     // sbr_hfadj_info adj = {0};
-    sbr_hfadj_info* adj = (sbr_hfadj_info*)faad_calloc(1, sizeof(sbr_hfadj_info));
+    sbr_hfadj_info* adj = &work->adjustment;
+    memset(adj, 0, sizeof(*adj));
     uint8_t         ret = 0;
     if (sbr->bs_frame_class[ch] == FIXFIX) {
         sbr->l_A[ch] = -1;
@@ -14238,7 +14289,6 @@ uint8_t NeaacDecoder::hf_adjustment(sbr_info* sbr, qmf_t Xsbr[MAX_NTSRHFG][64], 
     hf_assembly(sbr, adj, Xsbr, ch);
     ret = 0;
 exit:
-    if (adj) free(adj);
     return ret;
 }
 #endif // SBR_DEC
@@ -14466,9 +14516,9 @@ void NeaacDecoder::calculate_gain(sbr_info* sbr, sbr_hfadj_info* adj, uint8_t ch
     // real_t G_lim[MAX_M];
     // real_t S_M[MAX_M];
     real_t  G_boost;
-    real_t* Q_M_lim = (real_t*)faad_malloc(MAX_M * sizeof(real_t));
-    real_t* G_lim = (real_t*)faad_malloc(MAX_M * sizeof(real_t));
-    real_t* S_M = (real_t*)faad_malloc(MAX_M * sizeof(real_t));
+    real_t* Q_M_lim = work->limits[0];
+    real_t* G_lim = work->limits[1];
+    real_t* S_M = work->limits[2];
     for (l = 0; l < sbr->L_E[ch]; l++) {
         uint8_t current_f_noise_band = 0;
         uint8_t current_res_band = 0;
@@ -14629,9 +14679,6 @@ void NeaacDecoder::calculate_gain(sbr_info* sbr, sbr_hfadj_info* adj, uint8_t ch
             }
         }
     }
-    if (Q_M_lim) free(Q_M_lim);
-    if (G_lim) free(G_lim);
-    if (S_M) free(S_M);
 }
     #endif // FIXED_POINT
 #endif     // SBR_DEC
@@ -14662,8 +14709,8 @@ float QUANTISE2INT(float val) {
 void NeaacDecoder::hf_generation(sbr_info* sbr, qmf_t Xlow[MAX_NTSRHFG][64], qmf_t Xhigh[MAX_NTSRHFG][64], real_t* deg, uint8_t ch) {
     uint8_t l, i, x;
     //    complex_t alpha_0[64], alpha_1[64];
-    complex_t* alpha_0 = (complex_t*)faad_malloc(64 * sizeof(complex_t));
-    complex_t* alpha_1 = (complex_t*)faad_malloc(64 * sizeof(complex_t));
+    complex_t* alpha_0 = work->alpha[0];
+    complex_t* alpha_1 = work->alpha[1];
     #ifdef SBR_LOW_POWER
     // real_t rxx[64];
     real_t* rxx = faad_malloc(64 * sizeof(real_t));
@@ -14749,8 +14796,6 @@ void NeaacDecoder::hf_generation(sbr_info* sbr, qmf_t Xlow[MAX_NTSRHFG][64], qmf
         }
     }
     if (sbr->Reset) { limiter_frequency_table(sbr); }
-    faad_free(&alpha_0);
-    faad_free(&alpha_1);
     #ifdef SBR_LOW_POWER
     faad_free(&rxx);
     #endif

@@ -14,6 +14,7 @@ struct Snapshot {
     uint32_t processedBlocks;
 };
 
+void setDetailed(bool enabled);
 void reset();
 void skipped(size_t bytes);
 Snapshot snapshot();

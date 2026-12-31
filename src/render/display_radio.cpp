@@ -1,3 +1,4 @@
+#include "src/rede/diagnostico.h"
 #include <MedidorPcm.h>
 #include "src/render/estudio.h"
 #include "src/render/display_radio.h"
@@ -26,6 +27,7 @@ namespace {
     uint32_t revisaoTftProcessada = 0;
     uint32_t momentoAlteracaoModeloTftMs = 0;
     MedicaoAudio medicao{};
+    bool medidorSolicitado = false;
     constexpr uint32_t INTERVALO_VU_MS = 25;
     uint32_t ultimaMedicaoMs = 0;
     uint32_t ultimoPassoVuMs = 0;
@@ -78,7 +80,9 @@ namespace {
     uint32_t inicioPulsoCoracaoMs = 0;
     bool pulsoCoracaoAtivo = false;
 
-    void marcarModeloTftAlterado() {
+    bool somenteMedidor = false;
+    void marcarModeloTftAlterado(bool medidor = false) {
+        somenteMedidor = medidor && (revisaoModeloTft == revisaoTftProcessada || somenteMedidor);
         revisaoModeloTft++;
         momentoAlteracaoModeloTftMs = millis();
     }
@@ -365,13 +369,15 @@ namespace {
         // Esta estrutura concentra todos os textos e dados das telas. Limpa-la
         // no armazenamento estatico evita colocar outra copia grande na pilha
         // da DisplayService.
-        memset(&estado, 0, sizeof(estado));
+        if (!somenteMedidor) memset(&estado, 0, sizeof(estado));
+        estado.somenteMedidor = somenteMedidor;
         estado.revisao = revisaoModeloTft;
         estado.audioNivel = medicao.nivel;
         estado.posicaoVu = leituraPonteiroVu();
         estado.audioSaturado = medicao.saturado;
         estado.audioPicoDecimosDb = medicao.picoDecimosDb;
         estado.momentoAlteracaoMs = momentoAlteracaoModeloTftMs;
+        if (somenteMedidor) return;
         estado.volume = volumeBarraInferior;
         estado.aparenciaRelogio = aparenciaRelogioAtual;
         if (telaAtual != TelaDisplay::RELOGIO && telaAtual != TelaDisplay::RADIO && estudioAtivo()) {
@@ -667,8 +673,17 @@ namespace {
         }
         horarioRelogioDisponivel = disponivelAgora;
 
-        ProximoAlarme proximoAgora;
-        obterProximoAlarme(proximoAgora);
+        // O agendador continua independente. Só a indicação no TFT usa esta cópia.
+        static uint32_t revisaoAnterior = 0;
+        static time_t minutoAnterior = -1;
+        const auto revisao = revisaoAlarmes();
+        const time_t minuto = disponivelAgora ? time(nullptr) / 60 : -1;
+        ProximoAlarme proximoAgora = proximoAlarmeRelogio;
+        if (forcarAtualizacao || revisao != revisaoAnterior || minuto != minutoAnterior) {
+            obterProximoAlarme(proximoAgora);
+            minutoAnterior = minuto;
+            revisaoAnterior = revisao;
+        }
         const bool proximoMudou =
             proximoAgora.disponivel != proximoAlarmeRelogio.disponivel ||
             proximoAgora.hora != proximoAlarmeRelogio.hora ||
@@ -764,7 +779,9 @@ namespace {
         const bool mudou =
             statusAudioTftMudou(status) ||
             conectado != wifiTftConectado ||
-            rssi != wifiTftRssi;
+            rssi != wifiTftRssi ||
+            // Sem hora sincronizada, não há virada de segundo para atualizar a CPU.
+            (!horarioRelogioDisponivel && estudioUsaCpu(telaAtual == TelaDisplay::RADIO));
 
         ultimoStatusAudioTft = status;
         statusAudioTftDisponivel = true;
@@ -789,6 +806,10 @@ namespace {
         (void)parametro;
 
         while (true) {
+            if (testeSemTft()) {
+                vTaskDelay(pdMS_TO_TICKS(100));
+                continue;
+            }
             processarDisplay();
 
             uint32_t esperaMs = INTERVALO_SERVICO_DISPLAY_MS;
@@ -1247,6 +1268,7 @@ void mostrarConfiguracaoWifi(
 }
 
 void processarDisplay() {
+    if (testeSemTft()) return;
     if (
         tarefaDisplayHandle != nullptr &&
         xTaskGetCurrentTaskHandle() != tarefaDisplayHandle
@@ -1272,12 +1294,27 @@ void processarDisplay() {
         const bool forcarAtualizacao = atualizacaoPendente;
         atualizacaoPendente = false;
 
+        const bool radio = telaAtual == TelaDisplay::RADIO;
+        const bool usaMedidor = tftLigadoAtual && (radio || telaAtual == TelaDisplay::RELOGIO) &&
+                                estudioAtivo() && estudioUsaMedidor(radio);
+        if (usaMedidor != medidorSolicitado) {
+            medidorSolicitado = usaMedidor;
+            solicitarMedidorNaTela(usaMedidor);
+            medicao = {};
+            posicaoVu = velocidadeVu = 0;
+            vuEmMovimento = false;
+            ultimoPassoVuMs = millis();
+            ultimaMedicaoMs = ultimoPassoVuMs;
+            marcarModeloTftAlterado();
+        }
+
         if (telaAtual == TelaDisplay::RELOGIO || telaAtual == TelaDisplay::RADIO) {
             atualizarTelaRelogio(forcarAtualizacao);
             if (telaAtual == TelaDisplay::RADIO || estudioAtivo()) {
                 atualizarDadosRadioWeb(forcarAtualizacao);
+            }
+            if (usaMedidor) {
                 const uint32_t agora = millis();
-                const bool radio = telaAtual == TelaDisplay::RADIO;
                 bool mudou = false;
                 if (agora - ultimaMedicaoMs >= 50) {
                     ultimaMedicaoMs = agora;
@@ -1300,8 +1337,8 @@ void processarDisplay() {
                     posicaoVu = velocidadeVu = 0;
                     vuEmMovimento = false;
                 }
-                if (mudou && estudioAtivo() && estudioUsaMedidor(radio))
-                    marcarModeloTftAlterado();
+                if (mudou)
+                    marcarModeloTftAlterado(true);
             }
         }
 

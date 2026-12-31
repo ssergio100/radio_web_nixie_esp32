@@ -310,6 +310,23 @@ Não faça build, upload, monitor serial, buscas amplas ou leituras adicionais a
 
 Em projetos de hardware, firmware, microcontroladores e sistemas embarcados, evite execuções que consumam contexto, tokens ou tempo sem benefício real.
 
+### Impacto obrigatório de novas funcionalidades no hardware
+
+Antes de escrever código para qualquer nova funcionalidade, inclusive no painel Web ou no Estúdio, informe ao usuário em pt-BR o impacto previsto no ESP32-S3. Faça isso mesmo para funcionalidades pequenas ou executadas inteiramente no navegador. O aviso deve aparecer antes da implementação, mesmo que o usuário já tenha autorizado a mudança.
+
+Seja breve e cubra os recursos relevantes:
+
+- CPU de cada núcleo, frequência de execução e novas tarefas ou interrupções.
+- RAM interna, PSRAM, Flash e armazenamento em FFat ou NVS. Diferencie alocações permanentes de picos temporários.
+- Tráfego de rede, atualizações do display, barramentos e consumo elétrico, quando afetados.
+- Riscos para a reprodução de áudio, especialmente AAC, alimentação do I2S, resposta dos encoders e estabilidade das Nixies.
+
+Distinga o custo com o recurso ativo, oculto ou desativado. Em funcionalidades Web, separe o trabalho do navegador daquele realizado pelo rádio, inclusive durante o envio e a aplicação de configurações. Quando o impacto for desprezível, basta uma frase explicando por quê.
+
+Use números quando houver base técnica e diferencie estimativas de medições. Se não for possível quantificar, indique a incerteza e como verificar o impacto. Não invente valores nem execute compilação, PlatformIO, upload de firmware ou medições no hardware sem a autorização aplicável.
+
+Se houver risco relevante, apresente uma alternativa de menor custo e suas limitações. Se o impacto mudar durante a implementação, avise o usuário antes de prosseguir com a mudança de maior custo. Na conclusão, registre diferenças em relação à previsão inicial e o que ainda depende de validação física.
+
 ### Não compile por padrão
 
 Não compile, grave firmware, abra monitor serial ou faça polling contínuo automaticamente quando um comando simples executado pelo usuário puder produzir a informação necessária.

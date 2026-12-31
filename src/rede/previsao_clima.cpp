@@ -1,3 +1,4 @@
+#include "src/rede/diagnostico.h"
 #include "src/rede/previsao_clima.h"
 
 #include <Arduino.h>
@@ -529,7 +530,8 @@ bool baixarPrevisaoHttp(
     cliente.useBuiltinCACertBundle();
     constexpr uint32_t ETAPA_TIMEOUT_MS = PREVISAO_CLIMA_TIMEOUT_MS / 3;
     cliente.setTimeout(ETAPA_TIMEOUT_MS);
-    cliente.setHandshakeTimeout(ETAPA_TIMEOUT_MS);
+    // NetworkClientSecure recebe segundos, ao contrário dos timeouts do HTTPClient.
+    cliente.setHandshakeTimeout((ETAPA_TIMEOUT_MS + 999U) / 1000U);
 
     HTTPClient http;
     http.setConnectTimeout(ETAPA_TIMEOUT_MS);
@@ -1059,6 +1061,10 @@ void tarefaPrevisaoClima(void*) {
     uint32_t revisaoConsulta = 0;
 
     for (;;) {
+        if (testeRadioMinimo()) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
         CoordenadasPrevisaoClima coordenadas;
         char chaveGoogle[sizeof(chaveApiGoogleAtual)] = {};
         if (xSemaphoreTake(mutexSnapshot, portMAX_DELAY) != pdTRUE) {

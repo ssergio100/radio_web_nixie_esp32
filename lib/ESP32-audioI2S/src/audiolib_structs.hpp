@@ -121,6 +121,7 @@ struct m4aHdr_t { // used in read_M4A_Header
 };
 
 struct plCh_t { // used in playChunk
+    bool prepared = false;
     uint32_t  count = 0;
     size_t    i2s_bytesConsumed;
     uint16_t  samples;
@@ -309,6 +310,7 @@ typedef struct _rflh { // used in read_FLAC_Header
 } rflh_t;
 
 typedef struct _phreh { // used in parseHttpResponseHeader
+    uint16_t received{};
     uint32_t ctime{};
     uint32_t timeout{};
     uint32_t stime{};

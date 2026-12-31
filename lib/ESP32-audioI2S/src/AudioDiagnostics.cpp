@@ -11,6 +11,14 @@ uint32_t lastDecodeUs = 0;
 bool awaitingFirstWrite = false;
 int previous[2]{}, previousStep[2]{};
 bool connectedBlocks = false;
+bool detailed = false;
+}
+
+void setDetailed(bool enabled) {
+    portENTER_CRITICAL(&lock);
+    detailed = enabled;
+    connectedBlocks = false;
+    portEXIT_CRITICAL(&lock);
 }
 
 void reset() {
@@ -71,6 +79,10 @@ void decoded(const uint8_t* input, int available, uint32_t consumed, uint32_t er
         d.ps = ps;
         if (rate != configuredRate || channels != configuredChannels) ++d.formatMismatch;
         ++d.pcmBlocks;
+        if (!detailed) {
+            portEXIT_CRITICAL(&lock);
+            return;
+        }
         bool jump = false;
         if (connectedBlocks) ++d.boundaries;
         for (unsigned ch = 0; ch < channels; ++ch) {

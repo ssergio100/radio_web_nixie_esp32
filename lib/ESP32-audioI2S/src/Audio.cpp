@@ -346,21 +346,22 @@ void AudioBuffer::showStatus() {
 Audio::Audio(uint8_t i2sPort) {
 
     m_f_I2S_init = false;
-    mutex_playAudioData = xSemaphoreCreateMutex();
+    mutex_playAudioData = xSemaphoreCreateRecursiveMutex();
     mutex_audioTask = xSemaphoreCreateMutex();
-    mutex_audioTaskIsDecoding = xSemaphoreCreateMutex();
+    // A reconexão solicitada pelo decoder MP3 também passa por stopSong().
+    mutex_audioTaskIsDecoding = xSemaphoreCreateRecursiveMutex();
 
     clientsecure.setInsecure();
     m_i2s_items.i2s_num = i2sPort; // i2s port number
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 Audio::~Audio() {
-    stopSong();
-    setDefaults();
-
-    i2s_channel_disable(m_i2s_tx_handle);
-    i2s_del_channel(m_i2s_tx_handle);
     stopAudioTask();
+    setDefaults();
+    if (m_i2s_tx_handle) {
+        i2s_channel_disable(m_i2s_tx_handle);
+        i2s_del_channel(m_i2s_tx_handle);
+    }
     vSemaphoreDelete(mutex_playAudioData);
     vSemaphoreDelete(mutex_audioTask);
     vSemaphoreDelete(mutex_audioTaskIsDecoding);
@@ -419,6 +420,7 @@ void Audio::zeroI2Sbuff() {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::setDefaults() {
     stopSong();
+    m_phreh.reset();
     audio_diag::reset();
     initInBuff(); // initialize InputBuffer if not already done
 
@@ -490,12 +492,10 @@ void Audio::setDefaults() {
     m_channels = 2;       // assume stereo #209
     m_ID3Size = 0;
     m_haveNewFilePos = 0;
-    m_validSamples = 0;
     m_M4A_chConfig = 0;
     m_M4A_objectType = 0;
     m_M4A_sampleRate = 0;
     m_lastGranulePosition = 0;
-    m_validSamples = 0;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::setConnectionTimeout(uint16_t timeout_ms, uint16_t timeout_ms_ssl) {
@@ -528,7 +528,7 @@ bool Audio::openai_speech(const String& api_key, const String& model, const Stri
         stopSong();
         return false;
     }
-    xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
+    if (xSemaphoreTakeRecursive(mutex_playAudioData, pdMS_TO_TICKS(300)) != pdTRUE) return false;
 
     setDefaults();
     m_f_ssl = true;
@@ -721,7 +721,7 @@ bool Audio::connecttohost(const char* host, const char* user, const char* pwd) {
     ps_ptr<char> path;         // extension + '?' + parameter
     ps_ptr<char> rqh;          // request header
 
-    xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
+    if (xSemaphoreTakeRecursive(mutex_playAudioData, pdMS_TO_TICKS(300)) != pdTRUE) return false;
 
     auto dismantledHost = dismantle_host(c_host.get());
 
@@ -1025,7 +1025,7 @@ bool Audio::httpRange(uint32_t seek, uint32_t length) {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 bool Audio::connecttoFS(fs::FS& fs, const char* path, int32_t fileStartTime) {
 
-    xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
+    if (xSemaphoreTakeRecursive(mutex_playAudioData, pdMS_TO_TICKS(300)) != pdTRUE) return false;
     ps_ptr<char> c_path;
     ps_ptr<char> audioPath;
     bool         res = false;
@@ -1079,7 +1079,7 @@ exit:
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 bool Audio::connecttospeech(const char* speech, const char* lang) {
-    xSemaphoreTakeRecursive(mutex_playAudioData, 0.3 * configTICK_RATE_HZ);
+    if (xSemaphoreTakeRecursive(mutex_playAudioData, pdMS_TO_TICKS(300)) != pdTRUE) return false;
 
     setDefaults();
     char host[] = "translate.google.com.vn";
@@ -3229,10 +3229,9 @@ size_t Audio::process_m3u8_ID3_Header(uint8_t* packet) {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 uint32_t Audio::stopSong() {
     m_f_lockInBuffer = true; // wait for the decoding to finish
-    uint8_t  maxWait = 0;
     uint32_t currTime = getAudioCurrentTime();
 
-    xSemaphoreTake(mutex_audioTaskIsDecoding, 1 * configTICK_RATE_HZ); // wait for audioTask is ready
+    if (xSemaphoreTakeRecursive(mutex_audioTaskIsDecoding, portMAX_DELAY) != pdTRUE) return currTime;
     {
         if (m_f_running) {
             m_f_running = false;
@@ -3246,22 +3245,25 @@ uint32_t Audio::stopSong() {
                 m_audiofile.close();
             }
         }
+        m_validSamples = 0;
+        m_plCh = {};
         destroy_decoder();
         m_f_lockInBuffer = false;
     }
-    xSemaphoreGive(mutex_audioTaskIsDecoding);
+    xSemaphoreGiveRecursive(mutex_audioTaskIsDecoding);
     return currTime;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 bool Audio::pauseResume() {
-    xSemaphoreTake(mutex_audioTask, 0.3 * configTICK_RATE_HZ);
+    if (xSemaphoreTake(mutex_audioTask, pdMS_TO_TICKS(300)) != pdTRUE) return false;
     bool retVal = false;
     if (m_dataMode == AUDIO_LOCALFILE || m_streamType == ST_WEBSTREAM || m_streamType == ST_WEBFILE) {
         m_f_running = !m_f_running;
         retVal = true;
         if (!m_f_running) {
             m_outBuff.clear();
-            memset(m_resamplesBuff.get(), 0, m_resamplesBuffSize * sizeof(int16_t)); // Clear SamplesBuffer
+            m_resamplesBuff.clear();
+            m_plCh = {};
             m_validSamples = 0;
         }
     }
@@ -3396,19 +3398,26 @@ void IRAM_ATTR Audio::playChunk() {
     constexpr int BYTES_PER_SAMPLE = sizeof(int32_t);
     constexpr int BYTES_PER_STEREOFRAME = 2 * BYTES_PER_SAMPLE;
 
-    if (m_plCh.count > 0) goto i2swrite; // Not all samples could be written to I2S during the last run
+    // O driver pode aceitar zero bytes. O ganho só é aplicado uma vez por bloco.
+    if (m_plCh.prepared) goto i2swrite;
     audio_process_raw_samples(m_outBuff.get(), m_validSamples);
     //------------------------------------------------------------------------------------------
     {
         const bool medirPcm = m_medidorPcm.iniciarBloco();
         const bool medirNivel = m_fft_items.initialized && (settings.VU_LEVEL || settings.SPECTRUM);
         const bool applyGain = settings.VOLUME_CONTROL && (m_audio_items.limiter[LEFTCHANNEL] != 1.0f || m_audio_items.limiter[RIGHTCHANNEL] != 1.0f);
-        for (int i = 0; i < m_validSamples; i++) {
-            int32_t* quadro = &m_outBuff[i * 2];
-            if (medirPcm) m_medidorPcm.acumularQuadro(quadro);
-            if (medirNivel) calculateVUlevel(quadro);
-            if (settings.IIR_FILTER) IIR_filter(quadro);
-            if (applyGain) Gain(quadro);
+        if (!medirPcm && !medirNivel && !settings.IIR_FILTER) {
+            if (applyGain) {
+                for (int i = 0; i < m_validSamples; i++) Gain(&m_outBuff[i * 2]);
+            }
+        } else {
+            for (int i = 0; i < m_validSamples; i++) {
+                int32_t* quadro = &m_outBuff[i * 2];
+                if (medirPcm) m_medidorPcm.acumularQuadro(quadro);
+                if (medirNivel) calculateVUlevel(quadro);
+                if (settings.IIR_FILTER) IIR_filter(quadro);
+                if (applyGain) Gain(quadro);
+            }
         }
         if (medirPcm) m_medidorPcm.publicarBloco(m_validSamples);
     }
@@ -3422,13 +3431,14 @@ void IRAM_ATTR Audio::playChunk() {
         audio_process_i2s(m_outBuff.get(), (int32_t)m_validSamples, &continueI2S);
     }
     //------------------------------------------------------------------------------------------------------
-    if (!continueI2S) {
+    if (!continueI2S || !m_validSamples) {
         m_validSamples = 0;
         m_plCh.count = 0;
         return;
     }
     //------------------------------------------------------------------------------------------------------
 
+    m_plCh.prepared = true;
 i2swrite:
     const uint32_t writeStartUs = m_codec == CODEC_AAC ? micros() : 0;
     if (m_output_sr && m_output_sr != m_i2s_items.sampleRate) { // with resampler
@@ -3470,7 +3480,7 @@ i2swrite:
 
     m_plCh.count += m_plCh.i2s_bytesConsumed / BYTES_PER_SAMPLE;
 
-    if (m_validSamples == 0) { m_plCh.count = 0; }
+    if (m_validSamples == 0) m_plCh = {};
 
     return;
 }
@@ -3489,6 +3499,7 @@ void Audio::loop() {
             case AUDIO_LOCALFILE: processLocalFile(); break;
             case HTTP_RESPONSE_HEADER:
                 if (!parseHttpResponseHeader()) {
+                    if (m_phreh.f_time) break;
                     if (m_f_timeout && m_lVar.count < 3) {
                         m_f_timeout = false;
                         m_lVar.count++;
@@ -3514,6 +3525,7 @@ void Audio::loop() {
         switch (m_dataMode) {
             case HTTP_RESPONSE_HEADER:
                 if (!parseHttpResponseHeader()) {
+                    if (m_phreh.f_time) break;
                     if (m_lVar.count < 3) {
                         m_lVar.count++;
                         connecttohost(m_lastHost.get());
@@ -4677,8 +4689,9 @@ void Audio::playAudioData() {
         return;
     } // guard, stream not ready or eof reached or InBuff is locked or not running
     if (m_validSamples) {
-        vTaskDelay(5);
-        playChunk();
+        if (xSemaphoreTakeRecursive(mutex_audioTaskIsDecoding, pdMS_TO_TICKS(1000)) != pdTRUE) return;
+        if (!m_f_lockInBuffer) playChunk();
+        xSemaphoreGiveRecursive(mutex_audioTaskIsDecoding);
         return;
     } // guard, play samples first
     //--------------------------------------------------------------------------------
@@ -4705,7 +4718,7 @@ void Audio::playAudioData() {
     if (m_streamType == ST_WEBSTREAM || m_playlistFormat == FORMAT_M3U8) isStream = true;
     if (!isFile && !isStream) return;
 
-    xSemaphoreTake(mutex_audioTaskIsDecoding, 1 * configTICK_RATE_HZ);
+    if (xSemaphoreTakeRecursive(mutex_audioTaskIsDecoding, pdMS_TO_TICKS(1000)) != pdTRUE) return;
     {
         m_pad.bytesDecoded = 0;
         if (isFile) {
@@ -4759,7 +4772,7 @@ void Audio::playAudioData() {
         }
     }
 exit:
-    xSemaphoreGive(mutex_audioTaskIsDecoding);
+    xSemaphoreGiveRecursive(mutex_audioTaskIsDecoding);
 
     AUDIO_LOG_DEBUG("m_audioDataReadPtr {}, m_audioDataSize {}", m_audioDataReadPtr, m_audioDataSize);
     return;
@@ -4768,31 +4781,43 @@ exit:
 bool Audio::parseHttpResponseHeader() { // this is the response to a GET / request
 
     if (m_dataMode != HTTP_RESPONSE_HEADER) return false;
-    m_icy_items.reset();
-    m_metaint = 0; // no metaint yet
-
-    m_phreh.reset();
-    m_phreh.ctime = millis();
-    m_phreh.timeout = 5000; // ms
-    m_httpRespHdrBuff.clear();
-    uint16_t pos = 0;
-
-    while (true) { // read the header first and store it in m_httpRespHdrBuff
-        if (m_client->available()) { m_httpRespHdrBuff[pos++] = audioFileRead(); }
-        if (m_httpRespHdrBuff.ends_with("\r\n\r\n")) break;
-        if (m_httpRespHdrBuff.ends_with("\n\n")) break;
-        if (pos == m_httpRespHdrBuff.size()) {
-            AUDIO_LOG_WARN("responseHeaderline overflow");
-            m_httpRespHdrBuff[pos - 1] = '\0';
-            break;
-        }
-        if ((millis() - m_phreh.ctime) > m_phreh.timeout) {
-            AUDIO_LOG_ERROR("timeout");
+    if (!m_phreh.f_time) {
+        m_icy_items.reset();
+        m_metaint = 0;
+        m_phreh.reset();
+        m_phreh.f_time = true;
+        m_phreh.ctime = millis();
+        m_httpRespHdrBuff.clear();
+    }
+    if (millis() - m_phreh.ctime >= 5000) {
+        m_phreh.f_time = false;
+        AUDIO_LOG_ERROR("HTTP header timeout");
+        return false;
+    }
+    // Volta ao loop quando faltam dados sem consumir bytes do início do áudio.
+    uint16_t pos = m_phreh.received;
+    const int available = m_client->available();
+    char* header = m_httpRespHdrBuff.get();
+    for (int i = 0; i < available && i < 512; ++i) {
+        if (pos >= m_httpRespHdrBuff.size() - 1) {
             m_phreh.f_time = false;
-            // stopSong();
+            AUDIO_LOG_ERROR("HTTP header overflow");
+            stopSong();
             return false;
         }
+        const int byte = audioFileRead();
+        if (byte < 0) break;
+        header[pos++] = static_cast<char>(byte);
+        if (header[pos - 1] == '\n' &&
+            ((pos >= 2 && header[pos - 2] == '\n') ||
+             (pos >= 4 && memcmp(header + pos - 4, "\r\n\r\n", 4) == 0))) {
+            m_phreh.f_time = false;
+            break;
+        }
     }
+    m_phreh.received = pos;
+    if (m_phreh.f_time) return false;
+    header[pos] = 0;
 
     ps_ptr<char> rhl;
     bool         ct_seen = false;
@@ -5904,11 +5929,11 @@ bool Audio::setPinout(uint8_t BCLK, uint8_t LRC, uint8_t DOUT, int8_t MCLK) {
     }
 
     m_outBuff.alloc_array(m_outbuffSize, "m_outBuff");
-    m_resamplesBuff.alloc_array(m_resamplesBuffSize, "m_resamplesBuff");
+    if (m_output_sr && !m_resamplesBuff.valid()) m_resamplesBuff.alloc_array(m_resamplesBuffSize, "m_resamplesBuff");
     m_metadataBuff.alloc(4096 + 1, "m_metadataBuff");   // max 4096 + 1 for null terminator, just to make library code 'safe'
     m_httpRespHdrBuff.alloc(4096, "m_httpRespHdrBuff"); // enough space to store http response header
 
-    if (!m_outBuff.valid() || !m_resamplesBuff.valid()) {
+    if (!m_outBuff.valid() || (m_output_sr && !m_resamplesBuff.valid()) || !m_httpRespHdrBuff.valid()) {
         result = false;
         goto exit;
     }
@@ -6216,6 +6241,7 @@ bool Audio::fsRange(uint32_t range) {
     if (range >= (int32_t)endAB) { range = endAB; }
 
     m_validSamples = 0;
+    m_plCh = {};
     m_resumeFilePos = range; // used in processLocalFile()
     return true;
 }
@@ -6426,7 +6452,14 @@ void Audio::forceMono(bool m) { // #100 mono option
     m_f_forceMono = m;          // false stereo, true mono
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-void Audio::setOutputSampleRate(OutputSR_t sr) { //
+void Audio::setOutputSampleRate(OutputSR_t sr) {
+    if ((sr == SR_44100 || sr == SR_48000) && !m_resamplesBuff.valid()) {
+        m_resamplesBuff.alloc_array(m_resamplesBuffSize, "m_resamplesBuff");
+        if (!m_resamplesBuff.valid()) {
+            AUDIO_LOG_ERROR("No memory for resampling");
+            return;
+        }
+    }
     if (sr == SR_44100) {
         m_output_sr = SR_44100; // output sr is always 44.1KHz
     } else if (sr == SR_48000) {
@@ -7213,7 +7246,7 @@ int32_t Audio::newInBuffStart(int32_t resumeFilePos) {
     }
 
     // --- enter critical area ------------------------------------------
-    xSemaphoreTake(mutex_audioTaskIsDecoding, 1 * configTICK_RATE_HZ);
+    if (xSemaphoreTakeRecursive(mutex_audioTaskIsDecoding, pdMS_TO_TICKS(1000)) != pdTRUE) return -1;
     m_f_lockInBuffer = true;
 
     // ------- prepare InBuff ------
@@ -7237,7 +7270,7 @@ int32_t Audio::newInBuffStart(int32_t resumeFilePos) {
         AUDIO_LOG_ERROR("timeOffset not possible (3)");
         InBuff.bytesWasRead(0);
         m_f_lockInBuffer = false;
-        xSemaphoreGive(mutex_audioTaskIsDecoding);
+        xSemaphoreGiveRecursive(mutex_audioTaskIsDecoding);
         stopSong();
         return -1;
     };
@@ -7285,7 +7318,7 @@ int32_t Audio::newInBuffStart(int32_t resumeFilePos) {
     InBuff.bytesWasRead(offset);
     m_audioDataReadPtr = (resumeFilePos + offset) - m_audioDataStart;
     m_f_lockInBuffer = false;
-    xSemaphoreGive(mutex_audioTaskIsDecoding);
+    xSemaphoreGiveRecursive(mutex_audioTaskIsDecoding);
 
     return newFilePos;
 }
@@ -7786,7 +7819,7 @@ ps_ptr<char> Audio::urlencode(const char* str, bool spacesOnly) {
 void Audio::setAudioTaskCore(uint8_t coreID) { // Recommendation:If the ARDUINO RUNNING CORE is 1, the audio task should be core 0 or vice versa
     if (coreID > 1) return;
     stopAudioTask();
-    xSemaphoreTake(mutex_audioTask, 0.3 * configTICK_RATE_HZ);
+    if (xSemaphoreTake(mutex_audioTask, portMAX_DELAY) != pdTRUE) return;
     m_audioTaskCoreId = coreID;
     xSemaphoreGive(mutex_audioTask);
     startAudioTask();
@@ -7818,7 +7851,7 @@ void Audio::stopAudioTask() {
         return;
     }
     AUDIO_LOG_INFO("stop audio task.");
-    xSemaphoreTake(mutex_audioTask, 0.3 * configTICK_RATE_HZ);
+    if (xSemaphoreTake(mutex_audioTask, portMAX_DELAY) != pdTRUE) return;
     m_f_audioTaskIsRunning = false;
     if (m_audioTaskHandle != nullptr) {
         vTaskDelete(m_audioTaskHandle);
@@ -7842,7 +7875,7 @@ void Audio::audioTask() {
 
 void Audio::performAudioTask() {
     if (m_decoder) {
-        xSemaphoreTake(mutex_audioTask, 0.3 * configTICK_RATE_HZ);
+        if (xSemaphoreTake(mutex_audioTask, pdMS_TO_TICKS(300)) != pdTRUE) return;
         playAudioData();
         xSemaphoreGive(mutex_audioTask);
         gain_ramp();

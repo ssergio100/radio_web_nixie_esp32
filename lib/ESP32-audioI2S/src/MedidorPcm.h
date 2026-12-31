@@ -8,6 +8,8 @@ struct MedicaoAudio {
 };
 
 void ativarMedidor(bool ativo);
+void solicitarMedidorNaTela(bool necessario);
+bool medidorPcmAtivo();
 MedicaoAudio lerMedidor();
 
 // Estado exclusivo da tarefa de áudio. A sequência de saturação atravessa blocos.

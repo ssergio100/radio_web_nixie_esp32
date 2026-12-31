@@ -8,7 +8,7 @@ function escaparHtml(texto) {
     const elemento = document.createElement("div");
     elemento.textContent = texto;
 
-    return elemento.innerHTML;
+    return elemento.innerHTML.replaceAll('"', '&quot;');
 }
 
 async function requisitar(url, opcoes) {
@@ -65,6 +65,16 @@ function iniciarRadios() {
   const formPesquisa = porId('formPesquisa');
   const termoPesquisa = porId('termoPesquisa');
   const paisPesquisa = porId('paisPesquisa');
+  const regiaoPesquisa = porId('regiaoPesquisa');
+  const codecPesquisa = porId('codecPesquisa');
+  const minimo = porId('bitrateMin');
+  const maximo = porId('bitrateMax');
+  const estadoPesquisa = porId('estadoPesquisa');
+  const paises = new Map();
+  const regioes = new Map();
+  let editando = null;
+  let consultaAtual;
+  let carregandoPaises = false;
   const generoPesquisa = porId('generoPesquisa');
   const resultadosPesquisa = porId('resultadosPesquisa');
   const areaPreview = porId('areaPreview');
@@ -90,54 +100,23 @@ function iniciarRadios() {
     }
     return html;
   }
+  function acoesRadio(radio) {
+    const id = Number(radio.id);
+    return `<button type="button" class="btn-editar" data-id="${id}">Editar</button>
+      <button type="button" class="btn-excluir" data-id="${id}">Excluir</button>`;
+  }
   function renderizarRadios() {
-    corpoTabela.innerHTML = "";
-    listaVazia.style.display =
-      radios.length === 0 ? "block" : "none";
-    if (radios.length === 1) {
-      quantidadeRadios.textContent = "1 rádio cadastrada";
-    } else if (radios.length > 1) {
-      quantidadeRadios.textContent =
-        radios.length + " rádios cadastradas";
-    } else {
-      quantidadeRadios.textContent =
-        "Nenhuma rádio cadastrada";
-    }
-    radios.forEach(function (radio) {
-      const linha = document.createElement("tr");
-      linha.innerHTML = `
-        <td>
-          <span class="radio-nome">
-            ${escaparHtml(radio.nome)}
-          </span>
-        </td>
-        <td>
-          <span
-            class="radio-url"
-            title="${escaparHtml(radio.url)}"
-          >
-            ${escaparHtml(radio.url)}
-          </span>
-        </td>
-        <td>
-          <span class="estrelas-tabela">
-            ${criarTextoEstrelas(radio.estrelas)}
-          </span>
-        </td>
-        <td>
-          <button
-            type="button"
-            class="btn-excluir"
-            data-id="${radio.id}"
-          >
-            <span class="texto-excluir">
-              Excluir
-            </span>
-          </button>
-        </td>
-      `;
-      corpoTabela.appendChild(linha);
-    });
+    listaVazia.style.display = radios.length ? "none" : "block";
+    quantidadeRadios.textContent = radios.length === 1 ? "1 rádio cadastrada" :
+      radios.length ? radios.length + " rádios cadastradas" : "Nenhuma rádio cadastrada";
+    corpoTabela.innerHTML = radios.map(radio => `
+      <tr>
+        <td><span class="radio-nome">${escaparHtml(radio.nome)}</span>
+          <span class="radio-url" title="${escaparHtml(radio.url)}">${escaparHtml(radio.url)}</span></td>
+        <td><span class="estrelas-tabela" aria-label="${Number(radio.estrelas)} de 5 estrelas">${criarTextoEstrelas(radio.estrelas)}</span></td>
+        <td><div class="acoes-radio">${acoesRadio(radio)}</div></td>
+      </tr>`).join("");
+    if (radiosEncontradas.length) renderizarResultadosPesquisa();
   }
   async function carregarRadios() {
     quantidadeRadios.textContent = "Carregando rádios...";
@@ -155,9 +134,13 @@ function iniciarRadios() {
       alert(erro.message);
     }
   }
-  function abrirModal(nome, url, origemPesquisa) {
+  function abrirModal(nome, url, origemPesquisa, radio = null) {
     formRadio.reset();
-    estrelasSelecionadas = 3;
+    editando = radio;
+    porId('tituloRadio').textContent = radio ? 'Editar rádio' : 'Nova rádio';
+    formRadio.querySelector('[data-fechar-modal="false"]').hidden = Boolean(radio);
+    formRadio.querySelector('[data-fechar-modal="true"]').textContent = radio ? 'Salvar alterações' : 'Adicionar e fechar';
+    estrelasSelecionadas = radio?.estrelas || 3;
     atualizarSeletorEstrelas();
     adicionandoResultadoPesquisa = Boolean(origemPesquisa);
     campoNome.value = nome || "";
@@ -181,6 +164,7 @@ function iniciarRadios() {
   function abrirPesquisa() {
     modalPesquisa.classList.add("aberto");
     termoPesquisa.focus();
+    if (!paises.size && !carregandoPaises) carregarPaises();
   }
   function pararPreview() {
     playerPreview.pause();
@@ -196,27 +180,17 @@ function iniciarRadios() {
       });
   }
   function fecharPesquisa() {
+    consultaAtual?.abort();
     pararPreview();
     modalPesquisa.classList.remove("aberto");
   }
   function obterUrlRadio(radio) {
-    return radio.url_resolved || radio.url || "";
+    return [radio.url_resolved, radio.url].find(url => typeof url === 'string' && /^https?:\/\//i.test(url)) || '';
   }
   function criarDetalhesRadio(radio) {
-    const detalhes = [];
-    if (radio.state) {
-      detalhes.push(radio.state);
-    } else if (radio.country) {
-      detalhes.push(radio.country);
-    }
-    if (radio.codec) {
-      detalhes.push(radio.codec);
-    }
-    if (Number(radio.bitrate) > 0) {
-      detalhes.push(radio.bitrate + " kbps");
-    }
-    detalhes.push((Number(radio.votes) || 0) + " votos");
-    return detalhes.join(" · ");
+    const pais = paises.get(radio.countrycode)?.rotulo || radio.country;
+    return [radio.state, pais, radio.codec, Number(radio.bitrate) > 0 && radio.bitrate + " kbps"]
+      .filter(Boolean).join(" · ");
   }
   function renderizarResultadosPesquisa() {
     if (radiosEncontradas.length === 0) {
@@ -230,6 +204,7 @@ function iniciarRadios() {
     resultadosPesquisa.innerHTML =
       radiosEncontradas.map(function (radio, indice) {
         const url = obterUrlRadio(radio);
+        const cadastrada = radios.find(item => item.url === url || item.url === radio.url);
         return `
           <div class="resultado-radio">
             <div class="resultado-informacao">
@@ -254,79 +229,120 @@ function iniciarRadios() {
               >
                 Testar
               </button>
-              <button
-                type="button"
-                class="btn-importar"
-                data-indice="${indice}"
-              >
-                Adicionar
-              </button>
+              ${cadastrada ? acoesRadio(cadastrada) :
+                `<button type="button" class="btn-importar" data-indice="${indice}">Adicionar</button>`}
             </div>
           </div>
         `;
       }).join("");
   }
-  async function pesquisarRadios() {
-    const termo = termoPesquisa.value.trim();
-    const pais = paisPesquisa.value;
-    const genero = generoPesquisa.value;
-    pararPreview();
-    resultadosPesquisa.innerHTML = `
-      <div class="mensagem-pesquisa">
-        Pesquisando...
-      </div>
-    `;
-    const parametros = new URLSearchParams({
-      hidebroken: "true",
-      order: "votes",
-      reverse: "true",
-      limit: "30"
-    });
-    if (termo) {
-      parametros.set("name", termo);
-    }
-    if (pais) {
-      parametros.set("countrycode", pais);
-    }
-    if (genero) {
-      parametros.set("tag", genero);
-    }
-    const servidores = [
-      "https://de1.api.radio-browser.info",
-      "https://at1.api.radio-browser.info",
-      "https://nl1.api.radio-browser.info"
-    ];
-    let ultimoErro = null;
-    for (const servidor of servidores) {
+  async function consultarDiretorio(caminho, sinal) {
+    for (const host of ['de1', 'at1', 'nl1']) {
+      const controle = new AbortController();
+      const cancelar = () => controle.abort();
+      const prazo = setTimeout(cancelar, 8000);
+      sinal?.addEventListener('abort', cancelar);
       try {
-        const resposta = await fetch(
-          servidor +
-          "/json/stations/search?" +
-          parametros.toString()
-        );
-        if (!resposta.ok) {
-          throw new Error("Servidor indisponível");
+        const resposta = await fetch('https://' + host + '.api.radio-browser.info/json/' + caminho,
+          { signal: controle.signal });
+        if (resposta.ok) {
+          const dados = await resposta.json();
+          if (Array.isArray(dados)) return dados;
         }
-        const dados = await resposta.json();
-        radiosEncontradas = Array.isArray(dados)
-          ? dados.filter(function (radio) {
-            return Boolean(obterUrlRadio(radio));
-          })
-          : [];
-        renderizarResultadosPesquisa();
-        return;
       } catch (erro) {
-        ultimoErro = erro;
+        if (sinal?.aborted) throw erro;
+      } finally {
+        clearTimeout(prazo);
+        sinal?.removeEventListener('abort', cancelar);
       }
     }
+    throw new Error('Radio Browser indisponível. Tente novamente.');
+  }
+  async function carregarPaises() {
+    carregandoPaises = true;
+    try {
+      const lista = await consultarDiretorio('countries?hidebroken=true');
+      const nomes = typeof Intl.DisplayNames === 'function'
+        ? new Intl.DisplayNames(['pt-BR'], {type:'region'}) : null;
+      for (const {iso_3166_1: codigo, name} of lista) {
+        if (/^[A-Z]{2}$/.test(codigo) && name) paises.set(codigo, {name, rotulo: nomes?.of(codigo) || name});
+      }
+      if (!paises.size) throw new Error('Catálogo de países vazio.');
+      const atual = paisPesquisa.value;
+      const opcoes = [...paises].sort((a,b) => a[1].rotulo.localeCompare(b[1].rotulo, 'pt-BR'));
+      paisPesquisa.replaceChildren(new Option('Todos os países', ''),
+        ...opcoes.map(([codigo, pais]) => new Option(pais.rotulo, codigo, codigo === 'BR')));
+      paisPesquisa.value = paises.has(atual) ? atual : '';
+      carregarRegioes();
+    } catch (erro) {
+      estadoPesquisa.textContent = 'Lista reduzida de países. Digite a região desejada.';
+    } finally {
+      carregandoPaises = false;
+    }
+  }
+  async function carregarRegioes() {
+    const codigo = paisPesquisa.value;
+    const pais = paises.get(codigo);
+    const lista = porId('regioes');
+    lista.replaceChildren();
+    if (!pais) return;
+    try {
+      if (!regioes.has(codigo)) {
+        const dados = await consultarDiretorio('states/' + encodeURIComponent(pais.name) + '/?hidebroken=true');
+        const nomes = dados.filter(r => r.name && (!r.countrycode || r.countrycode === codigo)).map(r => r.name);
+        regioes.set(codigo, [...new Set(nomes)].sort((a,b) => a.localeCompare(b, 'pt-BR')));
+      }
+      if (codigo === paisPesquisa.value) lista.replaceChildren(...regioes.get(codigo).map(nome => new Option(nome, nome)));
+    } catch (erro) {
+      if (codigo === paisPesquisa.value) estadoPesquisa.textContent = 'Regiões indisponíveis. Digite a região desejada.';
+    }
+  }
+  paisPesquisa.onchange = () => {
+    regiaoPesquisa.value = '';
+    carregarRegioes();
+  };
+  formPesquisa.onreset = () => {
+    consultaAtual?.abort();
+    pararPreview();
     radiosEncontradas = [];
-    resultadosPesquisa.innerHTML = `
-      <div class="mensagem-pesquisa">
-        Não foi possível consultar o Radio Browser.
-        Verifique a internet e tente novamente.
-      </div>
-    `;
-    console.error(ultimoErro);
+    resultadosPesquisa.textContent = '';
+    maximo.setCustomValidity('');
+    estadoPesquisa.textContent = 'Filtros limpos. Brasil selecionado por padrão.';
+    queueMicrotask(carregarRegioes);
+  };
+  minimo.oninput = maximo.oninput = () => maximo.setCustomValidity('');
+  async function pesquisarRadios() {
+    if (minimo.value && maximo.value && +minimo.value > +maximo.value) {
+      maximo.setCustomValidity('O máximo deve ser igual ou superior ao mínimo.');
+      maximo.reportValidity();
+      return;
+    }
+    pararPreview();
+    radiosEncontradas = [];
+    resultadosPesquisa.replaceChildren();
+    estadoPesquisa.textContent = 'Consultando o Radio Browser…';
+    const parametros = new URLSearchParams({hidebroken:'true', order:'votes', reverse:'true', limit:'50'});
+    const regiao = regiaoPesquisa.value.trim();
+    for (const [chave, valor] of Object.entries({
+      name: termoPesquisa.value.trim(), countrycode: paisPesquisa.value, state: regiao,
+      tag: generoPesquisa.value, codec: codecPesquisa.value, bitrateMin: minimo.value, bitrateMax: maximo.value
+    })) {
+      if (valor) parametros.set(chave, valor);
+    }
+    if (regioes.get(paisPesquisa.value)?.includes(regiao)) parametros.set('stateExact','true');
+    consultaAtual = new AbortController();
+    const sinal = consultaAtual.signal;
+    try {
+      const dados = await consultarDiretorio('stations/search?' + parametros, sinal);
+      if (sinal.aborted) return;
+      radiosEncontradas = dados.filter(radio => radio && obterUrlRadio(radio));
+      const total = radiosEncontradas.length;
+      estadoPesquisa.textContent = (total === 1 ? '1 resultado' : total + ' resultados') + ' · Até 50 por busca, por número de votos';
+      renderizarResultadosPesquisa();
+      resultadosPesquisa.scrollTop = 0;
+    } catch (erro) {
+      if (!sinal.aborted) estadoPesquisa.textContent = erro.message;
+    }
   }
   function testarRadio(indice) {
     const radio = radiosEncontradas[indice];
@@ -376,26 +392,19 @@ function iniciarRadios() {
     pararPreview();
     abrirModal(nome, url, true);
   }
-  async function adicionarRadio(nome, url) {
-    const resposta = await fetch("/api/radios", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        nome: nome,
-        url: url,
-        estrelas: estrelasSelecionadas
-      })
+  async function salvarRadio(nome, url) {
+    const destino = editando ? '/api/radios?id=' + Number(editando.id) : '/api/radios';
+    const resposta = await fetch(destino, {
+      method: editando ? 'PUT' : 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({nome, url, estrelas: estrelasSelecionadas})
     });
-    if (!resposta.ok) {
-      const dados = await resposta.json().catch(function () {
-        return {};
-      });
-      throw new Error(
-        dados.erro ||
-        "Não foi possível adicionar a rádio"
-      );
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok || !dados.sucesso) {
+      if (editando && resposta.status === 404 && dados.erro !== 'Rádio não encontrada') {
+        throw new Error('Atualize o firmware para editar emissoras.');
+      }
+      throw new Error(dados.erro || 'Não foi possível salvar a rádio.');
     }
   }
   async function excluirRadio(id, botao) {
@@ -512,9 +521,14 @@ function iniciarRadios() {
       if (!nome || !url) {
         return;
       }
+      const bytes = new TextEncoder();
+      if (!/^https?:\/\//.test(url) || bytes.encode(nome).length > 63 || bytes.encode(url).length > 511) {
+        alert('Use um nome de até 63 bytes e um endereço HTTP ou HTTPS de até 511 bytes.');
+        return;
+      }
       const botaoAcionado = evento.submitter;
       const deveFecharModal =
-        !botaoAcionado ||
+        editando || !botaoAcionado ||
         botaoAcionado.dataset.fecharModal === "true";
       const origemPesquisa = adicionandoResultadoPesquisa;
       const botoesAdicionar = formRadio.querySelectorAll(
@@ -530,10 +544,10 @@ function iniciarRadios() {
       });
       if (botaoAcionado) {
         botaoAcionado.setAttribute("aria-busy", "true");
-        botaoAcionado.textContent = "Adicionando...";
+        botaoAcionado.textContent = editando ? "Salvando..." : "Adicionando...";
       }
       try {
-        await adicionarRadio(nome, url);
+        await salvarRadio(nome, url);
         await carregarRadios();
         if (deveFecharModal) {
           fecharModal();
@@ -559,13 +573,18 @@ function iniciarRadios() {
       }
     }
   );
-  corpoTabela.addEventListener("click", function (evento) {
-    const botao = evento.target.closest(".btn-excluir");
-    if (!botao) {
-      return;
-    }
-    excluirRadio(Number(botao.dataset.id), botao);
-  });
+  function acionarCadastro(evento) {
+    const botao = evento.target.closest('button[data-id]');
+    if (!botao) return;
+    const id = Number(botao.dataset.id);
+    const radio = radios.find(item => Number(item.id) === id);
+    if (!radio) return;
+    pararPreview();
+    if (botao.classList.contains('btn-editar')) abrirModal(radio.nome, radio.url, false, radio);
+    else if (botao.classList.contains('btn-excluir')) excluirRadio(id, botao);
+  }
+  corpoTabela.addEventListener('click', acionarCadastro);
+  resultadosPesquisa.addEventListener('click', acionarCadastro);
   modalRadio.addEventListener("click", function (evento) {
     if (evento.target === modalRadio) {
       fecharModal();

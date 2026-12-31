@@ -920,111 +920,66 @@ void responderListaRadios(WebServer& servidor) {
     arquivo.close();
 }
 
-void adicionarRadioPelaApi(WebServer& servidor) {
-    if (!servidor.hasArg("plain")) {
-        servidor.send(
-            400,
-            "application/json",
-            "{\"erro\":\"Dados não enviados\"}"
-        );
-
-        return;
+void salvarRadioPelaApi(WebServer& servidor) {
+    const bool editar = servidor.method() == HTTP_PUT;
+    uint32_t id = 0;
+    if (editar) {
+        if (!obterIdRequisitado(servidor, id)) return;
+        if (servidor.arg("id") != String(id)) {
+            responderErro(servidor, 400, "ID inválido");
+            return;
+        }
     }
 
-    JsonDocument novaRadio;
-
-    DeserializationError erro =
-        deserializeJson(
-            novaRadio,
-            servidor.arg("plain")
-        );
-
-    if (erro) {
-        servidor.send(
-            400,
-            "application/json",
-            "{\"erro\":\"JSON inválido\"}"
-        );
-
-        return;
-    }
-
-    const char* nome = novaRadio["nome"];
-    const char* url = novaRadio["url"];
-    int estrelas = novaRadio["estrelas"] | 0;
-
-    if (
-        !dadosRadioValidos(nome, url) ||
-        estrelas < 1 ||
-        estrelas > 5
-    ) {
-        servidor.send(
-            400,
-            "application/json",
-            "{\"erro\":\"Dados inválidos\"}"
-        );
-
+    JsonDocument pedido;
+    if (!lerCorpoJson(servidor, pedido)) return;
+    const char* nome = pedido["nome"];
+    const char* url = pedido["url"];
+    const int estrelas = pedido["estrelas"] | 0;
+    if (!dadosRadioValidos(nome, url) || estrelas < 1 || estrelas > 5) {
+        responderErro(servidor, 400, "Dados inválidos");
         return;
     }
 
     JsonDocument documento;
-
     if (!carregarDocumentoRadiosParaEdicao(documento)) {
-        servidor.send(
-            500,
-            "application/json",
-            "{\"erro\":\"Falha ao ler as rádios\"}"
-        );
-
+        responderErro(servidor, 500, "Falha ao ler as rádios");
         return;
     }
 
     JsonArray radios = documento.as<JsonArray>();
-
-    if (radios.size() >= QUANTIDADE_MAXIMA_RADIOS) {
-        servidor.send(
-            409,
-            "application/json",
-            "{\"erro\":\"Limite de rádios atingido\"}"
-        );
-
+    if (!editar && radios.size() >= QUANTIDADE_MAXIMA_RADIOS) {
+        responderErro(servidor, 409, "Limite de rádios atingido");
         return;
     }
-
-    unsigned long maiorId = 0;
-
-    for (JsonObject radio : radios) {
-        unsigned long id = radio["id"] | 0;
-
-        if (id > maiorId) {
-            maiorId = id;
+    JsonObject radio;
+    uint32_t maiorId = 0;
+    for (JsonObject item : radios) {
+        const uint32_t atual = item["id"].as<uint32_t>();
+        if (editar && atual == id) {
+            radio = item;
+            break;
         }
+        if (atual > maiorId) maiorId = atual;
     }
-
-    JsonObject radio = radios.add<JsonObject>();
-
-    radio["id"] = maiorId + 1;
+    if (editar && radio.isNull()) {
+        responderErro(servidor, 404, "Rádio não encontrada");
+        return;
+    }
+    if (!editar) {
+        radio = radios.add<JsonObject>();
+        radio["id"] = maiorId + 1;
+    }
+    // A edição mantém a posição e o ID usado pelos alarmes.
     radio["nome"] = nome;
     radio["url"] = url;
     radio["estrelas"] = estrelas;
-
-    if (!salvarDocumentoRadios(documento)) {
-        servidor.send(
-            500,
-            "application/json",
-            "{\"erro\":\"Falha ao salvar a rádio\"}"
-        );
-
+    if (documento.overflowed() || !salvarDocumentoRadios(documento)) {
+        responderErro(servidor, 500, "Falha ao salvar a rádio");
         return;
     }
-
     carregarRadios();
-
-    servidor.send(
-        201,
-        "application/json",
-        "{\"sucesso\":true}"
-    );
+    servidor.send(editar ? 200 : 201, "application/json", "{\"sucesso\":true}");
 }
 
 void excluirRadioPelaApi(WebServer& servidor) {
