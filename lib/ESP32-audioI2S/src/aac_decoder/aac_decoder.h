@@ -1,26 +1,14 @@
-/*
- *  aac_decoder.h
- *  faad2 - ESP32 adaptation
- *  Created on: 12.09.2023
- *  Updated on: 13.06.2026
- */
-
 #pragma once
 
 #include "../Audio.h"
-#include "libfaad/aac_settings.h"
-#include "libfaad/aac_structs.h"
-#include "libfaad/aac_defines.h"
-#include "libfaad/aac_tables.h"
-#include "libfaad/neaacdec.h"
-
-#pragma GCC diagnostic warning "-Wunused-function"
+#include "faad3/faad3.h"
 
 class AACDecoder : public Decoder {
 
   public:
     enum : int8_t {
         AAC_ID3_HDR = 100,
+        AAC_MORE_DATA = 101,
         AAC_NONE = 0,
         AAC_ERR = -1,
     };
@@ -34,7 +22,7 @@ class AACDecoder : public Decoder {
     int32_t               findSyncWord(uint8_t* buf, int32_t nBytes) override;
     uint8_t               getChannels() override;
     uint32_t              getSampleRate() override;
-    uint32_t              getOutputSamples();
+    uint32_t              getOutputSamples() override;
     uint8_t               getBitsPerSample() override;
     uint32_t              getBitRate() override;
     uint32_t              getAudioDataStart() override;
@@ -50,33 +38,17 @@ class AACDecoder : public Decoder {
     virtual int32_t       val2() override; // SBR
 
   private:
-    Audio&       audio;
-    ps_ptr<char> m_arg1;
+    static constexpr uint32_t pcmCapacity = 2048 * 2;
     ps_ptr<int16_t> m_out16;
-    void         createAudioSpecificConfig(uint8_t* config, uint8_t audioObjectType, uint8_t samplingFrequencyIndex, uint8_t channelConfiguration);
-    error_info_t getErrorMessage(int8_t err);
+    faad_decoder* m_handle = nullptr;
+    faad_stream_info m_info{};
+    uint32_t m_frameBytes = 0;
+    uint16_t m_validSamples = 0;
+    uint8_t m_sbr = 0;
+    bool m_isPS = false;
+    bool m_raw = false;
+    static constexpr uint8_t SYNCWORDH = 0xff;
+    static constexpr uint8_t SYNCWORDL = 0xf0;
 
-    NeAACDecHandle                m_hAac;
-    NeAACDecFrameInfo             m_frameInfo;
-    NeAACDecConfigurationPtr      m_conf;
-    const uint8_t                 SYNCWORDH = 0xff; /* 12-bit syncword */
-    const uint8_t                 SYNCWORDL = 0xf0;
-    bool                          m_f_decoderIsInit = false;
-    bool                          m_f_firstCall = false;
-    bool                          m_f_setRaWBlockParams = false;
-    uint32_t                      m_aacSamplerate = 0;
-    uint8_t                       m_aacChannels = 0;
-    uint8_t                       m_aacProfile = 0;
-    uint16_t                      m_validSamples = 0;
-    float                         m_compressionRatio = 1;
-    std::unique_ptr<NeaacDecoder> m_neaacdec;
-
-    struct AudioSpecificConfig {
-        uint8_t audioObjectType;
-        uint8_t samplingFrequencyIndex;
-        uint8_t channelConfiguration;
-    };
-
-// ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-
+    bool open(const uint8_t* asc, uint32_t size);
 };

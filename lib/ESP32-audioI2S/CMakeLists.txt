@@ -1,6 +1,6 @@
 
 get_filename_component(dir ${CMAKE_CURRENT_LIST_FILE} PATH)
-FILE(GLOB_RECURSE app_sources ${dir}/src/*.cpp)
+FILE(GLOB_RECURSE app_sources ${dir}/src/*.cpp ${dir}/src/aac_decoder/faad3/*.c)
 
 idf_component_register(SRCS ${app_sources}      
                     REQUIRES "ESP32-audioI2S"

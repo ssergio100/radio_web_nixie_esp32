@@ -1,52 +1,51 @@
-/*
- *  aac_decoder.cpp
- *  faad2 - ESP32 adaptation
- *  Created on: 12.09.2023
- *  Updated on: 26.06.2026
- */
-
 #include "aac_decoder.h"
 #include "../AudioDiagnostics.h"
-#include "Arduino.h"
-#include "libfaad/neaacdec.h"
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <time.h>
+#include <Arduino.h>
 
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-AACDecoder::AACDecoder(Audio& audioRef) : Decoder(audioRef), audio(audioRef), m_neaacdec(std::make_unique<NeaacDecoder>()) {}
+AACDecoder::AACDecoder(Audio& audioRef) : Decoder(audioRef) {}
 
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+bool AACDecoder::open(const uint8_t* asc, uint32_t size) {
+    if (m_handle) faad_decoder_close(&m_handle);
+    m_info = {};
+    m_info.struct_size = sizeof(m_info);
+    m_raw = asc != nullptr;
+    faad_config config{};
+    faad_status status = faad_config_init(&config, sizeof(config));
+    if (status == FAAD_OK) {
+        config.stream_format = m_raw ? FAAD_STREAM_RAW : FAAD_STREAM_ADTS;
+        config.output_format = FAAD_OUTPUT_16BIT;
+        status = faad_decoder_open(&config, asc, size, &m_handle);
+    }
+    if (status == FAAD_OK) return true;
+    Audio::AUDIO_LOG_ERROR("FAAD3: {}", faad_strerror(status));
+    return false;
+}
+
 bool AACDecoder::init() {
-    m_hAac = m_neaacdec->NeAACDecOpen();
-    if (!m_hAac) return false;
-    m_conf = m_neaacdec->NeAACDecGetCurrentConfiguration(m_hAac);
-    m_out16.alloc_array(4608 * 2, "m_out16");
+    reset();
+    m_out16.alloc_array(pcmCapacity, "AAC PCM16");
+    if (!m_out16.valid()) return false;
+    return open(nullptr, 0);
+}
 
-    if (m_hAac && m_out16.valid()) m_f_decoderIsInit = true;
-    m_f_firstCall = false;
-    m_f_setRaWBlockParams = false;
-    return m_f_decoderIsInit;
-}
 void AACDecoder::clear() {
-    m_out16.clear();
-    return; // nothing todo
+    if (m_handle && faad_decoder_flush(m_handle) != FAAD_OK) reset();
+    m_validSamples = 0;
 }
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
 void AACDecoder::reset() {
-    m_neaacdec->NeAACDecClose(m_hAac);
-    m_hAac = NULL;
-    m_f_decoderIsInit = false;
-    m_f_firstCall = false;
+    if (m_handle) faad_decoder_close(&m_handle);
     m_out16.reset();
+    m_validSamples = 0;
+    m_frameBytes = 0;
+    m_sbr = 0;
+    m_isPS = false;
+    m_raw = false;
+    m_info = {};
 }
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-bool AACDecoder::isValid() {
-    return m_f_decoderIsInit;
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+bool AACDecoder::isValid() { return m_handle != nullptr; }
+
 int32_t AACDecoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
     const int MIN_ADTS_HEADER_SIZE = 7;
     if (buf == nullptr || nBytes < MIN_ADTS_HEADER_SIZE) { return -1; }
@@ -85,160 +84,98 @@ int32_t AACDecoder::findSyncWord(uint8_t* buf, int32_t nBytes) {
 
     return -1;
 }
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-uint8_t AACDecoder::getChannels() {
-    return m_aacChannels;
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-uint32_t AACDecoder::getSampleRate() {
-    return m_aacSamplerate;
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-uint32_t AACDecoder::getOutputSamples() {
-    return m_validSamples;
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-uint8_t AACDecoder::getBitsPerSample() {
-    return 16;
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+uint8_t AACDecoder::getChannels() { return m_info.channels; }
+uint32_t AACDecoder::getSampleRate() { return m_info.sample_rate; }
+uint32_t AACDecoder::getOutputSamples() { return m_validSamples; }
+uint8_t AACDecoder::getBitsPerSample() { return 16; }
 uint32_t AACDecoder::getBitRate() {
-    uint32_t br = getBitsPerSample() * getChannels() * getSampleRate();
-    return (br / m_compressionRatio);
-    ;
+    if (!m_validSamples || !m_info.channels) return 0;
+    return uint64_t(m_frameBytes) * 8 * m_info.sample_rate / (m_validSamples / m_info.channels);
 }
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-uint32_t AACDecoder::getAudioDataStart() {
-    return 0; // nothing todo
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-uint32_t AACDecoder::getAudioFileDuration() {
-    return 0; // nothing todo
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-const char* AACDecoder::getStreamTitle() {
-    return nullptr; // nothing todo
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-const char* AACDecoder::whoIsIt() {
-    return "AAC";
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-error_info_t AACDecoder::getErrorMessage(int8_t err) {
-    return m_neaacdec->NeAACDecGetErrorMessage(abs(err));
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+uint32_t AACDecoder::getAudioDataStart() { return 0; }
+uint32_t AACDecoder::getAudioFileDuration() { return 0; }
+const char* AACDecoder::getStreamTitle() { return nullptr; }
+const char* AACDecoder::whoIsIt() { return "AAC"; }
+
 int32_t AACDecoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) {
+    m_validSamples = 0;
+    if (!m_handle || !m_out16.valid()) return -100;
+    if (!inbuf || !bytesLeft || !outbuf || *bytesLeft <= 0) return AAC_ERR;
+    if (!m_raw && *bytesLeft >= 10 && memcmp(inbuf, "ID3", 3) == 0) return AAC_ID3_HDR;
 
-    uint8_t* ob = (uint8_t*)m_out16.get();
-    if (m_f_firstCall == false) {
-        if (m_f_setRaWBlockParams) { // set raw AAC values, e.g. for M4A config.
-            m_f_setRaWBlockParams = false;
-            m_conf->defSampleRate = m_aacSamplerate;
-            m_conf->outputFormat = FAAD_FMT_16BIT;
-            m_conf->useOldADTSFormat = 1;
-            m_conf->defObjectType = 2;
-            int8_t ret = m_neaacdec->NeAACDecSetConfiguration(m_hAac, m_conf);
-            (void)ret;
-
-            uint8_t specificInfo[2];
-            createAudioSpecificConfig(specificInfo, m_aacProfile, m_neaacdec->get_sr_index(m_aacSamplerate), m_aacChannels);
-            int8_t err = m_neaacdec->NeAACDecInit2(m_hAac, specificInfo, 2, &m_aacSamplerate, &m_aacChannels);
-            (void)err;
-        } else {
-            m_neaacdec->NeAACDecSetConfiguration(m_hAac, m_conf);
-            int8_t err = m_neaacdec->NeAACDecInit(m_hAac, inbuf, *bytesLeft, &m_aacSamplerate, &m_aacChannels);
-            (void)err;
-        }
-        m_f_firstCall = true;
-    }
-
+    const int available = *bytesLeft;
+    const bool primeiroBloco = !m_info.channels;
+    uint32_t consumed = 0, written = 0, flags = 0;
     const uint32_t startUs = micros();
-    m_neaacdec->NeAACDecDecode2(m_hAac, &m_frameInfo, inbuf, *bytesLeft, (void**)&ob, 2048 * 2 * sizeof(int16_t));
+    faad_status status = faad_decode_frame(m_handle, inbuf, available, &consumed,
+                                           m_out16.get(), pcmCapacity * sizeof(int16_t), &written, &flags);
     const uint32_t decodedAtUs = micros();
     audio_diag::marcar(audio_diag::Gerenciamento);
-    audio_diag::decoded(inbuf, *bytesLeft, m_frameInfo.bytesconsumed, m_frameInfo.error,
-                        m_frameInfo.samplerate, m_frameInfo.channels, m_aacSamplerate, m_aacChannels,
-                        m_frameInfo.sbr, m_frameInfo.isPS, m_out16.get(), m_frameInfo.samples,
-                        decodedAtUs - startUs, decodedAtUs);
-    *bytesLeft -= m_frameInfo.bytesconsumed;
-    m_validSamples = m_frameInfo.samples;
-    int8_t err = 0 - m_frameInfo.error;
-    m_compressionRatio = (float)m_frameInfo.samples * 2 / m_frameInfo.bytesconsumed;
-    if (err < 0) {
-        if (err == -100) return AAC_ID3_HDR; // ID3 header found
-        else{
-            if(getErrorMessage(abs(err)).level == AAC_ERROR) AAC_LOG_ERROR("{}", getErrorMessage(abs(err)).text);
-            if(getErrorMessage(abs(err)).level == AAC_WARN) AAC_LOG_WARN("{}", getErrorMessage(abs(err)).text);
-            if(getErrorMessage(abs(err)).level == AAC_INFO) AAC_LOG_INFO("{}", getErrorMessage(abs(err)).text);
-            if(getErrorMessage(abs(err)).level == AAC_DEBUG) AAC_LOG_DEBUG("{}", getErrorMessage(abs(err)).text);
-            if(getErrorMessage(abs(err)).level == AAC_VERBOSE) AAC_LOG_VERBOSE("{}", getErrorMessage(abs(err)).text);
-        }
-    } else {
+    if (status == FAAD_ERR_NEED_MORE_DATA) return AAC_MORE_DATA;
+    if (consumed > uint32_t(available) || written > pcmCapacity * sizeof(int16_t)) return -100;
+    *bytesLeft -= consumed;
 
-        audio_diag::marcar(audio_diag::Conversao);
-        if (m_aacChannels == 1) {
-            for (int i = 0; i < m_validSamples; i++) {
-                outbuf[i * 2] = m_out16[i] << 16;
-                outbuf[i * 2 + 1] = m_out16[i] << 16;
-            }
-        }
-
-        if (m_aacChannels == 2) {
-            for (int i = 0; i < m_validSamples; i++) { outbuf[i] = m_out16[i] << 16; }
+    if (status == FAAD_OK && written) {
+        if ((flags & FAAD_FRAME_FORMAT_CHANGED) || !m_info.channels)
+            status = faad_decoder_get_info(m_handle, &m_info);
+        if (status == FAAD_OK && (!m_info.sample_rate || !m_info.channels || m_info.channels > 2 ||
+            written % (sizeof(int16_t) * m_info.channels) || written > 2048 * m_info.channels * sizeof(int16_t)))
+            status = FAAD_ERR_OUTPUT_TOO_SMALL;
+        if (status == FAAD_OK) {
+            m_validSamples = written / sizeof(int16_t);
+            m_sbr = (flags & FAAD_FRAME_SBR) ? (m_info.frame_samples > 1024 ? 1 : 2) : 0;
+            m_isPS = (flags & FAAD_FRAME_PS) != 0;
+            m_frameBytes = consumed;
         }
     }
-    return err;
+    if (!m_raw) {
+        audio_diag::decoded(inbuf, available, consumed, -int(status), m_info.sample_rate, m_info.channels,
+                            primeiroBloco ? m_info.sample_rate : audio.getSampleRate(),
+                            primeiroBloco ? m_info.channels : audio.getChannels(),
+                            m_sbr, m_isPS, m_out16.get(), m_validSamples,
+                            decodedAtUs - startUs, decodedAtUs);
+    }
+    if (status == FAAD_ERR_NO_MEMORY || status == FAAD_ERR_OUTPUT_TOO_SMALL ||
+        status == FAAD_ERR_INVALID_ARGUMENT || status == FAAD_ERR_UNSUPPORTED) {
+        Audio::AUDIO_LOG_ERROR("FAAD3: {}", faad_strerror(status));
+        return -100;
+    }
+    if (status != FAAD_OK) return AAC_ERR;
+    if (!m_validSamples) return AAC_NONE;
+
+    // O caminho de ganho, VU e I2S espera sempre pares estéreo PCM32.
+    audio_diag::marcar(audio_diag::Conversao);
+    if (m_info.channels == 1) {
+        for (unsigned i = 0; i < m_validSamples; ++i)
+            outbuf[2 * i] = outbuf[2 * i + 1] = int32_t(m_out16[i]) * 65536;
+    } else {
+        for (unsigned i = 0; i < m_validSamples; ++i) outbuf[i] = int32_t(m_out16[i]) * 65536;
+    }
+    return AAC_NONE;
 }
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-void AACDecoder::setRawBlockParams(uint8_t channels, uint32_t sampleRate, uint8_t dummy1, uint32_t profile, uint32_t dummy2) {
-    m_f_setRaWBlockParams = true;
-    m_aacChannels = channels;     // 1: Mono, 2: Stereo
-    m_aacSamplerate = sampleRate; // 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000
-    m_aacProfile = profile;       // 1: AAC Main, 2: AAC LC (Low Complexity), 3: AAC SSR (Scalable Sample Rate), 4: AAC LTP (Long Term Prediction)
-    return;
+
+void AACDecoder::setRawBlockParams(uint8_t channels, uint32_t sampleRate, uint8_t, uint32_t profile, uint32_t) {
+    // O contêiner M4A fornece os parâmetros do AudioSpecificConfig fora do fluxo.
+    static constexpr uint32_t rates[] = {96000, 88200, 64000, 48000, 44100, 32000, 24000,
+                                        22050, 16000, 12000, 11025, 8000, 7350};
+    uint8_t index = 0;
+    while (index < sizeof(rates) / sizeof(*rates) && rates[index] != sampleRate) ++index;
+    if (index == sizeof(rates) / sizeof(*rates) || !channels || channels > 2 || profile != FAAD_OBJ_LC) {
+        Audio::AUDIO_LOG_ERROR("FAAD3: unsupported M4A configuration");
+        reset();
+        return;
+    }
+    const uint8_t asc[] = {uint8_t((profile << 3) | (index >> 1)), uint8_t((index << 7) | (channels << 3))};
+    if (!open(asc, sizeof(asc))) reset();
 }
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-std::vector<uint32_t> AACDecoder::getMetadataBlockPicture() {
-    std::vector<uint32_t> a;
-    return a;
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-const char* AACDecoder::arg1() { // AAC format
-    m_arg1.assign("AAC HeaderFormat: ");
-    if (m_frameInfo.header_type == 0)
-        m_arg1.append("RAW");
-    else if (m_frameInfo.header_type == 1)
-        m_arg1.append("ADIF"); /* single ADIF header at the beginning of the file */
-    else if (m_frameInfo.header_type == 2)
-        m_arg1.append("ADTS"); /* ADTS header at the beginning of each frame */
-    else
-        m_arg1.append("unknown");
-    return m_arg1.c_get();
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+std::vector<uint32_t> AACDecoder::getMetadataBlockPicture() { return {}; }
+const char* AACDecoder::arg1() { return m_raw ? "AAC HeaderFormat: RAW" : "AAC HeaderFormat: ADTS"; }
 const char* AACDecoder::arg2() {
-    if (m_frameInfo.sbr == 1) return "upsampled SBR";
-    if (m_frameInfo.sbr == 2) return "downsampled SBR";
-    if (m_frameInfo.sbr == 3) return "no SBR used, but file is upsampled by a factor 2";
+    if (m_sbr == 1) return "upsampled SBR";
+    if (m_sbr == 2) return "downsampled SBR";
     return "without SBR";
 }
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-int32_t AACDecoder::val1() { // Parametric Stereo
-    return m_frameInfo.isPS;
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-int32_t AACDecoder::val2() { // Spectral Band Replication
-    return m_frameInfo.sbr;  // NO_SBR           0 /* no SBR used in this file */
-                             // SBR_UPSAMPLED    1 /* upsampled SBR used */
-                             // SBR_DOWNSAMPLED  2 /* downsampled SBR used */
-                             // NO_SBR_UPSAMPLED 3 /* no SBR used, but file is upsampled by a factor 2 anyway */
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-void AACDecoder::createAudioSpecificConfig(uint8_t* config, uint8_t audioObjectType, uint8_t samplingFrequencyIndex, uint8_t channelConfiguration) {
-    config[0] = (audioObjectType << 3) | (samplingFrequencyIndex >> 1);
-    config[1] = (samplingFrequencyIndex << 7) | (channelConfiguration << 3);
-}
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-// extern uint8_t NeaacDecoder::get_sr_index(const uint32_t samplerate);
-// —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+int32_t AACDecoder::val1() { return m_isPS; }
+int32_t AACDecoder::val2() { return m_sbr; }

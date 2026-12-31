@@ -35,7 +35,8 @@ constexpr size_t m_frameSizeVORBIS = UINT16_MAX; // OGG length is normally 4080 
 constexpr size_t m_outbuffSize = 4608 * 2;
 constexpr size_t m_resamplesBuffSize = m_outbuffSize * 8; // SRmin: 6KHz -> SRmax: 48K
 
-constexpr size_t AUDIO_STACK_SIZE = 3500;
+// O ESP-IDF mede a pilha em bytes. O FAAD3 com HE-AAC requer cerca de 10,2 KiB.
+constexpr size_t AUDIO_STACK_SIZE = 12 * 1024;
 
 // static allocations for Audio task
 StaticTask_t __attribute__((unused)) xAudioTaskBuffer;
@@ -5599,22 +5600,6 @@ uint32_t Audio::decodeError(int8_t res, uint8_t* data, int32_t bytesDecoded) {
         stopSong();
         return bytesDecoded;
     } // serious error, e.g. decoder could not be initialized
-    if (m_codec == CODEC_AAC && res == -21) { // mono <-> stereo change
-        //  According to the specification, the channel configuration is transferred in the first ADTS header and no longer changes in the entire
-        //  stream. Some streams send short mono blocks in a stereo stream. e.g. http://mp3.ffh.de/ffhchannels/soundtrack.aac
-        //  This triggers error -21 because the faad2 decoder cannot switch automatically.
-        m_sbyt.channels = 0;
-        if ((data[0] == 0xFF) || ((data[1] & 0xF0) == 0xF0)) {
-            int channel_config = ((data[2] & 0x01) << 2) | ((data[3] & 0xC0) >> 6);
-            if (channel_config != m_sbyt.channels) {
-                m_sbyt.channels = channel_config;
-                info(*this, evt_info, "AAC channel config changed to {}", m_sbyt.channels);
-            }
-        }
-        m_decoder->reset();
-        m_decoder->init();
-        return 0;
-    }
     if (m_codec == CODEC_MP3) {
         if (res == MP3Decoder::MP3_NEED_RESTART) {
             info(*this, evt_info, "" ANSI_ESC_RED "Network error" ANSI_ESC_RESET "");
@@ -5629,6 +5614,10 @@ uint32_t Audio::decodeError(int8_t res, uint8_t* data, int32_t bytesDecoded) {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 uint32_t Audio::decodeContinue(int8_t res, uint8_t* data, int32_t bytesDecoded, int32_t* bytesLeft) {
     // if(m_codec == CODEC_MP3){   if(res == MAD_ERROR_CONTINUE)    return bytesDecoded;} // nothing to play, mybe eof
+    if ((m_codec == CODEC_AAC || m_codec == CODEC_M4A) && res == AACDecoder::AAC_MORE_DATA) {
+        // No fim de arquivo não há mais dados para completar um quadro truncado.
+        return m_pad.lastFrames ? *bytesLeft : 0;
+    }
     if (m_codec == CODEC_AAC) {
         if (res == AACDecoder::AAC_ID3_HDR) {
             uint32_t size = ((data[6 + bytesDecoded] & 0x7F) << 21) | ((data[7 + bytesDecoded] & 0x7F) << 14) | ((data[8 + bytesDecoded] & 0x7F) << 7) | (data[9 + bytesDecoded] & 0x7F);
@@ -5713,6 +5702,12 @@ int Audio::sendBytes(uint8_t* data, size_t len) {
     }
     // status: bytesDecoded > 0 and res >= 0
 
+    // O SBR/PS implícito pode mudar a saída após o primeiro quadro.
+    if ((m_codec == CODEC_AAC || m_codec == CODEC_M4A) && m_decoder->getOutputSamples()) {
+        if (getChannels() != m_decoder->getChannels()) setChannels(m_decoder->getChannels());
+        if (!m_sbyt.f_setDecodeParamsOnce && getSampleRate() != m_decoder->getSampleRate())
+            setSampleRate(m_decoder->getSampleRate());
+    }
     switch (m_codec) {
         case CODEC_WAV: m_validSamples = m_decoder->getOutputSamples(); break;
         case CODEC_MP3: m_validSamples = m_decoder->getOutputSamples(); break;
@@ -7852,7 +7847,7 @@ void Audio::startAudioTask() {
 
     m_audioTaskHandle = xTaskCreateStaticPinnedToCore(&Audio::audioTaskWrapper, /* Function to implement the task */
                                                       "PeriodicTask",           /* Name of the task */
-                                                      AUDIO_STACK_SIZE,         /* Stack size in words */
+                                                      AUDIO_STACK_SIZE,         /* Stack size in bytes */
                                                       this,                     /* Task input parameter */
                                                       2,                        /* Priority of the task */
                                                       xAudioStack,              /* Task stack */
