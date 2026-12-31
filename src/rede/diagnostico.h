@@ -15,6 +15,14 @@ struct UsoCpu {
     int16_t core0, core1;
 };
 UsoCpu obterUsoCpu();
+
+// Cada bit seleciona uma tarefa na ordem do catálogo. -1 indica janela incompleta.
+constexpr unsigned QUANTIDADE_TAREFAS_CPU = 6;
+constexpr unsigned QUANTIDADE_ETAPAS_CPU = 6;
+constexpr unsigned QUANTIDADE_CAMPOS_CPU = QUANTIDADE_TAREFAS_CPU + QUANTIDADE_ETAPAS_CPU;
+void solicitarCpuTarefas(uint16_t mascara);
+int obterCpuTarefaDecimos(unsigned indice);
+
 bool iniciarTesteAac();
 void acompanharTesteAac(bool cancelar);
 bool testeSemTft();

@@ -156,6 +156,7 @@ int32_t AACDecoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
     const uint32_t startUs = micros();
     m_neaacdec->NeAACDecDecode2(m_hAac, &m_frameInfo, inbuf, *bytesLeft, (void**)&ob, 2048 * 2 * sizeof(int16_t));
     const uint32_t decodedAtUs = micros();
+    audio_diag::marcar(audio_diag::Gerenciamento);
     audio_diag::decoded(inbuf, *bytesLeft, m_frameInfo.bytesconsumed, m_frameInfo.error,
                         m_frameInfo.samplerate, m_frameInfo.channels, m_aacSamplerate, m_aacChannels,
                         m_frameInfo.sbr, m_frameInfo.isPS, m_out16.get(), m_frameInfo.samples,
@@ -175,6 +176,7 @@ int32_t AACDecoder::decode(uint8_t* inbuf, int32_t* bytesLeft, int32_t* outbuf) 
         }
     } else {
 
+        audio_diag::marcar(audio_diag::Conversao);
         if (m_aacChannels == 1) {
             for (int i = 0; i < m_validSamples; i++) {
                 outbuf[i * 2] = m_out16[i] << 16;

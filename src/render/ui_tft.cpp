@@ -4,6 +4,7 @@
 #if RADIO_UI_TFT_POC
 
 #include <Arduino_GFX_Library.h>
+#include "src/rede/diagnostico.h"
 #include <cstring>
 #include <freertos/semphr.h>
 
@@ -3707,6 +3708,7 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
         brilhoTftAplicado = estado.brilhoTftPercentual;
     }
     if (!estado.tftLigado) {
+        solicitarCpuTarefas(0);
         carrosselAtivo=false;
         estadoAnterior = estado;
         possuiEstadoAnterior = true;
@@ -3773,6 +3775,7 @@ static void processarUiTftPocProtegido(const EstadoUiTftPoc& estado) {
     uint32_t camposRedesenhados = 0;
     carrosselAtivo=false;
     usavaEstudio = usarEstudio && desenharEstudio(estado,telaInteiraMudou,enviarAreaEstudio,carrosselAtivo);
+    if (!usavaEstudio) solicitarCpuTarefas(0);
     if (usavaEstudio) {
         camposRedesenhados = 1;
     } else if (composicaoAlarmesMudou) {

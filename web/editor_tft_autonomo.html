@@ -11,7 +11,7 @@ main{display:grid;grid-template-columns:245px minmax(0,1fr) 272px;height:calc(10
 @media(max-width:1150px){main{grid-template-columns:211px minmax(0,1fr) 239px}section{padding:13px}.simFields{grid-template-columns:1fr 1fr}.topbar,.sim{margin:0;padding:12px}.sim{margin:12px}header{gap:5px;padding:0 12px}.project{display:none}.toolbar{gap:0}.toolbar button{padding:7px}.tools{gap:4px}}
 @media(max-width:900px){main{display:flex;flex-wrap:wrap;height:auto}.stage{order:-1;width:100%;overflow:visible}aside{width:50%;max-height:70vh}.work{min-height:320px}.simFields{grid-template-columns:repeat(4,minmax(0,1fr))}header{flex-wrap:wrap;height:auto;padding:10px}.brand{font-size:16px}.hideSmall,footer{display:none}.topbar{gap:4px}.toolbar{max-width:99%;flex-wrap:wrap;justify-content:center}.viewport{padding:36px 16px 20px}.sim{margin:10px}header button{font-size:12px;padding:7px}.sim .row{margin-bottom:8px}}@media(max-width:560px){aside{width:100%;max-height:none}.layers{max-height:215px;overflow:auto}.tools{grid-template-columns:repeat(6,1fr)}.tools button{font-size:11px}.simFields{grid-template-columns:1fr 1fr}.work{min-height:245px}.toolbar{margin-bottom:12px}.topbar .dim{display:none}.brand{width:100%}header .sep{display:none}.tabs button{padding:6px 10px}.stage{order:-1}#right{order:0}aside:first-child{order:1}.sim h2{font-size:13px}}
 .chip{display:inline-block;width:20px;height:20px;border:1px solid #0002;background:var(--c);border-radius:5px}.inkvalue{justify-content:flex-start;font-variant-numeric:tabular-nums}.inkvalue small{margin-left:auto}.swatches{align-items:center;padding:3px}.swatches .new{border-radius:50%;background:#f3f6ff!important;color:var(--blue);border:1px dashed #91a7f1}.paintrow{display:grid;grid-template-columns:38px 1fr 92px;align-items:center;gap:10px}.paintrow input[type=color]{margin:0;width:38px}.paintrow small{text-align:right}.paintrow input:invalid{border-color:#d33}.paintrow input[type=text]{text-transform:uppercase}.paintrow input:focus{outline:2px solid #8caaff}.paintrow input[type=color]{cursor:pointer}.hint{font-size:12px;color:var(--dim)}
-#catalog{width:min(750px,96vw)}#catalog .actions{flex-wrap:wrap}#catalog .actions button{font-size:13px}#catalog .actions input{min-width:140px}#catalog .row{margin-bottom:8px}#rows{max-height:47vh;overflow:auto;margin:16px 0}.vrow{display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:8px;font-size:13px;align-items:center;border-bottom:1px solid var(--line);padding:10px 3px}.vrow>div{min-width:0;overflow-wrap:anywhere}.vrow small,.vrow code{display:block;color:var(--dim);font-size:12px}#catalog .vrow .row{margin:0;gap:2px}.review{max-height:36vh;overflow:auto;overflow-wrap:anywhere}.review p{padding:6px;background:#f4f7fc;margin:3px}#cerror:not(:empty){margin-top:10px}#catalog pre{overflow:auto}#catalog details{font-size:13px}#catalog summary{cursor:pointer}#variableForm input{min-width:0}#catalog label{min-width:0}@media(max-width:600px){.vrow{grid-template-columns:1fr 1fr}#catalog{padding:12px}#catalog .actions button{font-size:12px;padding:6px}}
+#catalog{width:min(750px,96vw)}#catalog .actions{flex-wrap:wrap}#catalog .actions button{font-size:13px}#catalog .actions input{min-width:140px}#catalog .row{margin-bottom:8px}.review{max-height:36vh;overflow:auto;overflow-wrap:anywhere}.review p{padding:6px;background:#f4f7fc;margin:3px}#cerror:not(:empty){margin-top:10px}#catalog pre{overflow:auto}#catalog details{font-size:13px}#catalog summary{cursor:pointer}#variableForm input{min-width:0}#catalog label{min-width:0}@media(max-width:600px){#catalog{padding:12px}#catalog .actions button{font-size:12px;padding:6px}}
 .rules{display:grid;gap:5px}
 .rules button{display:grid;grid-template-columns:36px minmax(0,1fr) 8px;white-space:normal;text-align:left;overflow-wrap:anywhere;padding:5px}
 .rules canvas{width:24px;height:24px;cursor:pointer;touch-action:auto;padding:6px;background:var(--display-bg);border-radius:5px;box-sizing:content-box}
@@ -208,6 +208,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
  #climateDialog .wx-foot button{min-width:64px}
  #climateDialog summary{flex-wrap:wrap;font-size:13px}
 }
+#dlg:has(#results),#catalog:has(#rows){width:min(1240px,96vw);max-height:93dvh}
+#results,#rows{overflow:auto;overscroll-behavior:contain;margin:14px 0;scrollbar-gutter:stable;max-height:calc(90dvh - 210px)}
+#rows{max-height:calc(90dvh - 260px)}
+.variableGroups{columns:3;column-gap:16px;padding:2px}
+.variableGroup{break-inside:avoid;margin:0 0 16px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:white}
+.variableGroup h3{display:flex;align-items:center;justify-content:space-between;margin:0;padding:11px 13px;color:#314563;background:#eff4fb;letter-spacing:normal;text-transform:none;overflow-wrap:anywhere}
+.variableGroup h3 span{background:white;color:#4e6382;border-radius:12px;padding:2px 8px;font-size:12px;margin-left:6px}
+.variableGroup .var,.vrow{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:10px 12px;text-align:left;white-space:normal;border-radius:0;border:0;border-top:1px solid #e9eef5;font-size:13px;align-items:center;overflow-wrap:anywhere}
+.variableGroup .var{grid-template-columns:minmax(0,1fr) minmax(0,34%);background:white}
+.variableGroup .var:hover,.vrow:hover{background:#f6f9fe}
+.variableGroup .var:focus-visible{outline:2px solid #3869cc;outline-offset:-2px}
+.variableGroup code,.variableGroup small{display:block;font-size:11px;color:var(--dim);margin-top:3px;font-weight:400}
+.variableGroup .reading{color:#2057a6;font-variant-numeric:tabular-nums;text-align:right;font-size:12px}
+#catalog .vrow .row{margin:0;gap:2px}
+.vrow button{padding:6px;font-size:12px}
+.vrow .meta{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#manageVars{width:100%}
+@media(max-width:1100px){.variableGroups{columns:2}}
+@media(max-width:740px){.variableGroups{columns:1}#dlg:has(#results),#catalog:has(#rows){padding:12px}#rows,#results{min-height:180px;scrollbar-gutter:auto}}
 </style>
 <header><div class="brand"><div class="logo" data-icon="wave"></div>Estúdio TFT</div><span class="sep project"></span><a id="painelRadio" class="dim" href="/" target="_blank" rel="noopener" hidden>Painel ↗</a><span class="grow"></span><button id="undo" class="flat" data-icon="undo" title="Desfazer (Ctrl+Z)"></button><button id="redo" class="flat" data-icon="redo" title="Refazer (Ctrl+Shift+Z)"></button><span class="sep"></span><button id="deviceMenu" data-icon="radio">Conectar</button><button id="import" data-icon="upload">Importar</button><button class="primary" id="export" data-icon="download">Exportar tema</button></header>
 <main>
@@ -338,6 +357,18 @@ const sampleStates={
 Object.assign(examples,{
  cpuCore0:['Sistema','Uso do Core 0','74','%'],
  cpuCore1:['Sistema','Uso do Core 1','38','%'],
+ cpuAudio:['CPU por tarefa · 10 s','Áudio e VU','65,2','%'],
+ cpuWifi:['CPU por tarefa · 10 s','Wi-Fi','4,1','%'],
+ cpuTcpIp:['CPU por tarefa · 10 s','TCP/IP','2,4','%'],
+ cpuDisplay:['CPU por tarefa · 10 s','Display','12,3','%'],
+ cpuLoop:['CPU por tarefa · 10 s','Loop principal','18,6','%'],
+ cpuClima:['CPU por tarefa · 10 s','Previsão do tempo','0,1','%'],
+ cpuDecode:['CPU do áudio · estimativa · 10 s','Decodificação','58,1','%'],
+ cpuPcm:['CPU do áudio · estimativa · 10 s','Conversão PCM (AAC)','1,2','%'],
+ cpuVu:['CPU do áudio · estimativa · 10 s','Medidor VU','2,3','%'],
+ cpuVolume:['CPU do áudio · estimativa · 10 s','Ganho de volume','1,5','%'],
+ cpuI2s:['CPU do áudio · estimativa · 10 s','Saída I2S','0,9','%'],
+ cpuGestao:['CPU do áudio · estimativa · 10 s','Gerenciamento interno','1,2','%'],
  audioNivel:['Áudio','Nível de áudio','72','%'],
  audioSaturado:['Áudio','Saturação persistente','false'],
  audioPicoDb:['Áudio','Pico digital','-3,2',' dBFS'],
@@ -495,11 +526,27 @@ function showCatalog(title,html){
  catalog.scrollTop=0
 }
 function changed(){refresh();manage()}
+function variableGroups(query,renderRow){
+ const groups=new Map(),key=query.trim().toLocaleLowerCase('pt-BR');
+ for(const v of studioVariables){
+  if(![v.label,v.group,v.id,v.source].join(' ').toLocaleLowerCase('pt-BR').includes(key))continue;
+  const group=v.group||'Outras';
+  if(!groups.has(group))groups.set(group,[]);
+  groups.get(group).push(v)
+ }
+ if(!groups.size)return '<p class="dim">Nenhuma variável encontrada.</p>';
+ return '<div class="variableGroups">'+[...groups].sort(([a],[b])=>a.localeCompare(b,'pt-BR')).map(([group,items])=>
+  '<section class="variableGroup"><h3>'+esc(group)+'<span>'+items.length+'</span></h3>'+items.map(renderRow).join('')+'</section>'
+ ).join('')+'</div>'
+}
+function variableName(v){return '<span><b>'+esc(v.label)+'</b><code>'+esc(v.id)+'</code></span>'}
+function variableReading(v){return '<span class="reading">'+esc(displayValue(v)+v.unit)+'</span>'}
 function manage(){
  showCatalog('Variáveis do Estúdio','<div class="row actions"><input id="findVar" class="grow" type="search" placeholder="Buscar variável…" aria-label="Buscar variável"><button id="manual" class="primary">'+ico('plus')+' Nova variável</button></div><div class="row actions"><button id="device">Consultar endpoint</button><button id="openCatalog">Importar JSON</button><button id="saveCatalog">Exportar JSON</button><input id="catalogFile" hidden type="file" accept=".json"></div><div id="rows"></div><div class="row actions"><button id="demo" class="sub">Restaurar exemplos</button><div class="grow"></div><button id="clearVars" class="flat danger tiny">Limpar catálogo</button></div>');
  function showRows(){
-  const rows=studioVariables.filter(v=>[v.label,v.id,v.group,v.source].join(' ').toLowerCase().includes(query.toLowerCase()));
-  $('rows').innerHTML=rows.length?rows.map(v=>'<div class="vrow" data-id="'+v.id+'"><div><b>'+esc(v.label)+'</b><code>'+v.id+'</code></div><div>'+esc(v.group)+'<small>'+types[v.type]+'</small></div><div>'+esc(displayValue(v)+v.unit)+'<small>'+v.source+'</small></div><div class="row"><button data-action="edit" class="sub">Editar</button><button data-action="copy" class="flat" title="Duplicar">'+ico('copy')+'</button><button data-action="del" class="flat danger" title="Excluir">'+ico('trash')+'</button></div></div>').join(''):'<p class="dim">Nenhuma variável encontrada.</p>'
+  $('rows').innerHTML=variableGroups(query,v=>'<div class="vrow" data-id="'+esc(v.id)+'">'+variableName(v)+
+   '<div class="row"><button data-action="edit" class="sub">Editar</button><button data-action="copy" class="flat" title="Duplicar">'+ico('copy')+'</button><button data-action="del" class="flat danger" title="Excluir">'+ico('trash')+'</button></div>'+
+   '<div class="meta"><small>'+esc(types[v.type])+' · '+esc(v.source)+'</small>'+variableReading(v)+'</div></div>')
  }
  $('findVar').value=query;$('findVar').oninput=e=>{query=e.target.value;showRows()};showRows();
  $('manual').onclick=()=>editVar();$('device').onclick=connectCatalog;
@@ -1613,17 +1660,12 @@ function modal(title,html){$('title').textContent=title;$('body').innerHTML=html
 const closeDlg=()=>$('dlg').close();$('close').onclick=closeDlg;
 function variables(insert=false){
  const field=$('content'),a=field?.selectionStart,b=field?.selectionEnd;
- modal('Escolher variável','<input id="search" placeholder="Buscar por nome ou categoria…" aria-label="Buscar variável"><div id="results"></div>');
+ modal('Escolher variável','<input id="search" type="search" placeholder="Buscar por nome, identificador ou categoria…" aria-label="Buscar variável"><div id="results"></div><button id="manageVars" class="sub">Gerenciar variáveis</button>');
  function filter(){
-  const q=$('search').value.toLowerCase();let html='',last='';
-  for(const v of [...studioVariables].sort((a,b)=>a.group.localeCompare(b.group,'pt-BR'))){
-   if(![v.label,v.group,v.id].join(' ').toLowerCase().includes(q))continue;
-   if(v.group!==last){html+='<h3>'+esc(v.group)+'</h3>';last=v.group}
-   html+='<button class="var" data-var="'+v.id+'"><span>'+esc(v.label)+' <small>'+v.id+'</small></span><small>'+esc(displayValue(v)+v.unit)+'</small></button>'
-  }
-  $('results').innerHTML=(html||'<p>Nenhuma variável encontrada.</p>')+'<button id="manageVars" class="sub">Gerenciar variáveis</button>';
-  $('manageVars').onclick=()=>{closeDlg();query='';manage()}
+  $('results').innerHTML=variableGroups($('search').value,v=>'<button class="var" data-var="'+esc(v.id)+'">'+variableName(v)+variableReading(v)+'</button>');
+  $('results').scrollTop=0
  }
+ $('manageVars').onclick=()=>{closeDlg();query='';manage()};
  $('search').oninput=filter;filter();$('search').focus();
  $('results').onclick=e=>{
   const k=e.target.closest('button')?.dataset.var;if(!k)return;

@@ -3,6 +3,8 @@
 #include <esp_err.h>
 
 namespace audio_diag {
+std::atomic<bool> detalharCpu{false};
+std::atomic<unsigned> etapaCpu{Gerenciamento};
 namespace {
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 Snapshot counters{};

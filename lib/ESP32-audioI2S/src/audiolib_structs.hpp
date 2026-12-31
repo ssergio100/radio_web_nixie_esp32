@@ -212,7 +212,6 @@ struct pwst_t { // used in processWebStream
     uint32_t chunkSize = 0;
     bool     f_skipCRLF = false;
     uint32_t availableBytes;
-    bool     f_clientIsConnected;
     uint32_t writeSpace = 0;
     uint16_t readedBytes;
 };

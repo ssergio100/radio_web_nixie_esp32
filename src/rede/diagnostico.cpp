@@ -26,6 +26,114 @@ namespace {
     // O DisplayService lê os dois núcleos juntos, sem acessar os contadores do FreeRTOS.
     std::atomic<UsoCpu> usoCpu{UsoCpu{-1, -1}};
 
+    std::atomic<uint16_t> tarefasSolicitadas{0};
+    std::atomic<int> cpuTarefas[QUANTIDADE_CAMPOS_CPU]{};
+    static_assert(QUANTIDADE_ETAPAS_CPU == audio_diag::TotalEtapas);
+    hw_timer_t* timerPerfil = nullptr;
+    TaskHandle_t tarefaPerfil = nullptr;
+    volatile uint32_t amostras[QUANTIDADE_ETAPAS_CPU]{};
+
+    // A interrupção e a coleta rodam no núcleo do loop. Uma espera por DMA
+    // não entra na distribuição quando outra tarefa ocupa o núcleo do áudio.
+    void IRAM_ATTR amostrarAudio() {
+        if (xTaskGetCurrentTaskHandleForCore(NUCLEO_DECODIFICADOR_AUDIO) != tarefaPerfil) return;
+        const unsigned etapa = audio_diag::etapaCpu.load(std::memory_order_relaxed);
+        amostras[etapa] = amostras[etapa] + 1;
+    }
+
+    void atualizarPerfil(TaskHandle_t tarefa, int decimos) {
+        static uint32_t anteriores[QUANTIDADE_ETAPAS_CPU]{};
+        const bool mudou = tarefa != tarefaPerfil;
+        if (mudou && timerPerfil) {
+            timerEnd(timerPerfil);
+            timerPerfil = nullptr;
+            audio_diag::detalharCpu.store(false);
+            tarefaPerfil = nullptr;
+        }
+        if (tarefa && !timerPerfil) {
+            timerPerfil = timerBegin(1000000);
+            if (timerPerfil) {
+                tarefaPerfil = tarefa;
+                audio_diag::detalharCpu.store(true);
+                timerAttachInterrupt(timerPerfil, &amostrarAudio);
+                timerWrite(timerPerfil, 0);
+                // Período diferente do tick e da duração dos blocos de áudio.
+                timerAlarm(timerPerfil, 2333, true, 0);
+            } else {
+                Serial.println("CPU de áudio indisponível: sem temporizador.");
+            }
+        }
+        uint32_t delta[QUANTIDADE_ETAPAS_CPU], total = 0;
+        for (unsigned i = 0; i < QUANTIDADE_ETAPAS_CPU; ++i) {
+            const uint32_t atual = amostras[i];
+            delta[i] = atual - anteriores[i];
+            anteriores[i] = atual;
+            total += delta[i];
+        }
+        // Arredondar o acumulado mantém a soma igual à CPU real da tarefa.
+        uint32_t acumulado = 0;
+        int publicado = 0;
+        for (unsigned i = 0; i < QUANTIDADE_ETAPAS_CPU; ++i) {
+            int valor = -1;
+            if (timerPerfil && !mudou && decimos >= 0 && (total || !decimos)) {
+                acumulado += delta[i];
+                const int parcial = total ? int((uint64_t(acumulado) * decimos + total / 2) / total) : 0;
+                valor = parcial - publicado;
+                publicado = parcial;
+            }
+            cpuTarefas[QUANTIDADE_TAREFAS_CPU + i].store(valor + 1);
+        }
+    }
+
+    void atualizarCpuTarefas(uint32_t agoraUs) {
+#if configUSE_TRACE_FACILITY && INCLUDE_xTaskGetHandle
+        // A ordem acompanha os campos CPU_AUDIO a CPU_CLIMA do Estúdio.
+        static constexpr const char* nomes[] = {
+            "PeriodicTask", "wifi", "tiT", "DisplayService", "loopTask", "PrevisaoClima"
+        };
+        static_assert(sizeof(nomes) / sizeof(*nomes) == QUANTIDADE_TAREFAS_CPU);
+        struct Leitura {
+            UBaseType_t numero;
+            uint32_t tempo;
+        };
+        static Leitura anteriores[QUANTIDADE_TAREFAS_CPU]{};
+        static uint16_t emMedicao = 0;
+        static uint32_t inicioUs = 0;
+        uint16_t mascara = testeSemTft() ? 0 : tarefasSolicitadas.load();
+        const bool detalhar = (mascara >> QUANTIDADE_TAREFAS_CPU) != 0;
+        if (detalhar) mascara |= 1U; // A fração de cada etapa depende do total da PeriodicTask.
+        const uint32_t intervalo = agoraUs - inicioUs;
+        if (mascara == emMedicao && (!mascara || intervalo < 10000000U)) return;
+
+        for (unsigned i = 0; i < QUANTIDADE_TAREFAS_CPU; ++i) {
+            const unsigned bit = 1U << i;
+            auto& anterior = anteriores[i];
+            int decimos = -1;
+            TaskHandle_t tarefa = (mascara & bit) ? xTaskGetHandle(nomes[i]) : nullptr;
+            if (tarefa) {
+                // Sem varredura da pilha e sem guardar handles entre amostras.
+                TaskStatus_t estado{};
+                vTaskGetInfo(tarefa, &estado, pdFALSE, eInvalid);
+                if (mascara == emMedicao && anterior.numero == estado.xTaskNumber) {
+                    const uint32_t ocupado = estado.ulRunTimeCounter - anterior.tempo;
+                    decimos = ocupado >= intervalo ? 1000 :
+                        int((uint64_t(ocupado) * 1000 + intervalo / 2) / intervalo);
+                }
+                anterior = {estado.xTaskNumber, estado.ulRunTimeCounter};
+            } else {
+                anterior = {};
+            }
+            // Zero inicial significa indisponível. Uma medição de 0% é válida.
+            cpuTarefas[i].store(decimos + 1);
+            if (i == 0) atualizarPerfil(detalhar ? tarefa : nullptr, decimos);
+        }
+        inicioUs = agoraUs;
+        emMedicao = mascara;
+#else
+        (void)agoraUs;
+#endif
+    }
+
     void atualizarOciosidade(uint32_t agoraMs) {
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER && !CONFIG_FREERTOS_SMP
         static uint32_t anteriorMs = 0;
@@ -50,6 +158,7 @@ namespace {
                           static_cast<int16_t>(lroundf(100.f - ociosidade[1]))},
                          std::memory_order_relaxed);
         }
+        atualizarCpuTarefas(agoraUs);
         anteriorUs = agoraUs;
         anteriorMs = agoraMs;
         iniciou = true;
@@ -219,6 +328,14 @@ namespace {
     }
 #endif
 
+}
+
+void solicitarCpuTarefas(uint16_t mascara) {
+    tarefasSolicitadas.store(mascara);
+}
+
+int obterCpuTarefaDecimos(unsigned indice) {
+    return indice < QUANTIDADE_CAMPOS_CPU ? cpuTarefas[indice].load() - 1 : -1;
 }
 
 UsoCpu obterUsoCpu() {

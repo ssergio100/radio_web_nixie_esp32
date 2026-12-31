@@ -2,8 +2,16 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <atomic>
 
 namespace audio_diag {
+enum Etapa : unsigned { Decodificacao, Conversao, Medidor, Volume, SaidaI2S, Gerenciamento, TotalEtapas };
+extern std::atomic<bool> detalharCpu;
+extern std::atomic<unsigned> etapaCpu;
+inline void marcar(Etapa etapa) {
+    etapaCpu.store(etapa, std::memory_order_relaxed);
+}
+
 struct Snapshot {
     uint32_t session, skippedBytes, frames, adts, invalidHeaders, lengthMismatch, decodeErrors, lastError;
     uint32_t sampleRate, channels, sbr, ps, formatMismatch, decodeMaxUs;

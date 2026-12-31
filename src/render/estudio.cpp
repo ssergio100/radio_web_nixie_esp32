@@ -29,7 +29,9 @@ enum Campo : uint8_t {
     HORA, MINUTO, SEGUNDO, DATA, ALARME, INTERNO, SENSOR, TEMP, CLIMA, CHUVA, UMIDADE, VENTO,
     MAXIMA, MINIMA, RADIO, ESTADO, VOLUME, CODEC, BITRATE, BUFFER, WIFI, IP, RAM, DESCRICAO, WIFI_LIGADO, WIFI_CONECTADO, QUALIDADE_WIFI, ESTADO_ALARME, ESTADO_CHIME, CLIMA_PROXIMO, CLIMA_SEGUINTE, MINIMA_SEGUINTE, MAXIMA_SEGUINTE, PROVEDOR_CLIMA, POSICAO_RADIO, TOTAL_RADIOS,
     PERIODO_PROXIMO, PERIODO_SEGUINTE, ESTRELAS_RADIO, AUDIO_NIVEL, AUDIO_SATURADO, AUDIO_PICO_DB,
-    CPU_CORE0, CPU_CORE1, TOTAL
+    CPU_CORE0, CPU_CORE1,
+    CPU_AUDIO, CPU_WIFI, CPU_TCPIP, CPU_DISPLAY, CPU_LOOP, CPU_CLIMA,
+    CPU_DECODE, CPU_PCM, CPU_VU, CPU_VOLUME, CPU_I2S, CPU_GESTAO, TOTAL
 };
 struct CampoEstudio {
     const char* id;
@@ -73,7 +75,19 @@ constexpr CampoEstudio campos[] = {
     {"audioSaturado","Áudio","Saturação persistente","boolean"},
     {"audioPicoDb","Áudio","Pico digital","decimal"," dBFS",1},
     {"cpuCore0","Sistema","Uso do Core 0","percentage","%"},
-    {"cpuCore1","Sistema","Uso do Core 1","percentage","%"}
+    {"cpuCore1","Sistema","Uso do Core 1","percentage","%"},
+    {"cpuAudio","CPU por tarefa · 10 s","Áudio e VU","percentage","%",1},
+    {"cpuWifi","CPU por tarefa · 10 s","Wi-Fi","percentage","%",1},
+    {"cpuTcpIp","CPU por tarefa · 10 s","TCP/IP","percentage","%",1},
+    {"cpuDisplay","CPU por tarefa · 10 s","Display","percentage","%",1},
+    {"cpuLoop","CPU por tarefa · 10 s","Loop principal","percentage","%",1},
+    {"cpuClima","CPU por tarefa · 10 s","Previsão do tempo","percentage","%",1},
+    {"cpuDecode","CPU do áudio · estimativa · 10 s","Decodificação","percentage","%",1},
+    {"cpuPcm","CPU do áudio · estimativa · 10 s","Conversão PCM (AAC)","percentage","%",1},
+    {"cpuVu","CPU do áudio · estimativa · 10 s","Medidor VU","percentage","%",1},
+    {"cpuVolume","CPU do áudio · estimativa · 10 s","Ganho de volume","percentage","%",1},
+    {"cpuI2s","CPU do áudio · estimativa · 10 s","Saída I2S","percentage","%",1},
+    {"cpuGestao","CPU do áudio · estimativa · 10 s","Gerenciamento interno","percentage","%",1}
 };
 static_assert(sizeof(campos) / sizeof(*campos) == TOTAL);
 // O catálogo e as barras de temas já gravados usam os mesmos limites.
@@ -143,6 +157,9 @@ static_assert(sizeof(IMAGENS_CLIMA)/sizeof(*IMAGENS_CLIMA)==QUANTIDADE_COLUNAS_P
 
 static_assert(TOTAL <= 64);
 constexpr uint64_t bitCampo(unsigned campo) { return uint64_t(1) << campo; }
+static_assert(CPU_DECODE - CPU_AUDIO == QUANTIDADE_TAREFAS_CPU);
+static_assert(TOTAL - CPU_AUDIO == QUANTIDADE_CAMPOS_CPU && QUANTIDADE_CAMPOS_CPU <= 16);
+constexpr uint64_t camposTarefas = ((uint64_t(1) << QUANTIDADE_CAMPOS_CPU) - 1) << CPU_AUDIO;
 constexpr uint64_t camposCpu = bitCampo(CPU_CORE0) | bitCampo(CPU_CORE1);
 constexpr uint64_t camposAudio = bitCampo(AUDIO_NIVEL) | bitCampo(AUDIO_PICO_DB) | bitCampo(AUDIO_SATURADO);
 
@@ -215,6 +232,15 @@ struct Valores {
             if (usa(IP)) strlcpy(texto[IP], e.wifiIp, 72);
         }
         if (usa(RAM)) numero(RAM, ESP.getFreeHeap() / 1024);
+        if (usados & camposTarefas) {
+            for (unsigned i = 0; i < QUANTIDADE_CAMPOS_CPU; ++i) {
+                const auto campo = static_cast<Campo>(CPU_AUDIO + i);
+                if (!usa(campo)) continue;
+                const int decimos = obterCpuTarefaDecimos(i);
+                if (decimos < 0) texto[campo][0] = 0;
+                else snprintf(texto[campo], 72, "%d.%d", decimos / 10, decimos % 10);
+            }
+        }
         if (usados & camposCpu) {
             const auto cpu = obterUsoCpu();
             texto[CPU_CORE0][0] = texto[CPU_CORE1][0] = 0;
@@ -1106,7 +1132,7 @@ void aplicarCoresAuxiliaresEstudio(AparenciaRelogio& aparencia) {
 
 bool estudioUsaCpu(bool radio) {
     auto programa = obterPrograma();
-    return programa && (programa->telas[radio ? 1 : 0].camposUsados & camposCpu);
+    return programa && (programa->telas[radio ? 1 : 0].camposUsados & (camposCpu | camposTarefas));
 }
 
 bool estudioUsaPonteiroVu(bool radio) { return (telasComMedidorAtivas.load() & (radio ? 8 : 4)) != 0; }
@@ -1187,6 +1213,7 @@ bool desenharEstudio(const EstadoUiTftPoc& e,bool inteira,EnviarAreaEstudio envi
     auto& tela=p.telas[e.tela==TelaUiTftPoc::RADIO_WEB?1:0];
     animada=tela.animada;
     const bool apenasAudio = e.somenteMedidor && !inteira && !p.primeira;
+    if (!apenasAudio) solicitarCpuTarefas((tela.camposUsados & camposTarefas) >> CPU_AUDIO);
     p.dados.ler(e, apenasAudio ? tela.camposUsados & camposAudio : tela.camposUsados);
     if (p.telasComPulso && e.horarioDisponivel) {
         const int segundo = e.hora * 3600 + e.minuto * 60 + e.segundo;

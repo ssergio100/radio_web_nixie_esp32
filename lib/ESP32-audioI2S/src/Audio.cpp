@@ -3406,10 +3406,18 @@ void IRAM_ATTR Audio::playChunk() {
         const bool medirPcm = m_medidorPcm.iniciarBloco();
         const bool medirNivel = m_fft_items.initialized && (settings.VU_LEVEL || settings.SPECTRUM);
         const bool applyGain = settings.VOLUME_CONTROL && (m_audio_items.limiter[LEFTCHANNEL] != 1.0f || m_audio_items.limiter[RIGHTCHANNEL] != 1.0f);
-        if (!medirPcm && !medirNivel && !settings.IIR_FILTER) {
+        // Só separa VU e ganho durante a amostragem. Ambos usam o PCM antes da saída.
+        if (!medirNivel && !settings.IIR_FILTER &&
+            (!medirPcm || audio_diag::detalharCpu.load(std::memory_order_relaxed))) {
+            if (medirPcm) {
+                audio_diag::marcar(audio_diag::Medidor);
+                for (int i = 0; i < m_validSamples; i++) m_medidorPcm.acumularQuadro(&m_outBuff[i * 2]);
+            }
             if (applyGain) {
+                audio_diag::marcar(audio_diag::Volume);
                 for (int i = 0; i < m_validSamples; i++) Gain(&m_outBuff[i * 2]);
             }
+            audio_diag::marcar(audio_diag::Gerenciamento);
         } else {
             for (int i = 0; i < m_validSamples; i++) {
                 int32_t* quadro = &m_outBuff[i * 2];
@@ -3419,7 +3427,11 @@ void IRAM_ATTR Audio::playChunk() {
                 if (applyGain) Gain(quadro);
             }
         }
-        if (medirPcm) m_medidorPcm.publicarBloco(m_validSamples);
+        if (medirPcm) {
+            audio_diag::marcar(audio_diag::Medidor);
+            m_medidorPcm.publicarBloco(m_validSamples);
+            audio_diag::marcar(audio_diag::Gerenciamento);
+        }
     }
     if (settings.SPECTRUM && m_fft_items.initialized) processSpectrum();
     if (m_f_forceMono) stereo2mono(m_outBuff.get(), m_validSamples);
@@ -3441,12 +3453,14 @@ void IRAM_ATTR Audio::playChunk() {
     m_plCh.prepared = true;
 i2swrite:
     const uint32_t writeStartUs = m_codec == CODEC_AAC ? micros() : 0;
+    audio_diag::marcar(audio_diag::SaidaI2S);
     if (m_output_sr && m_output_sr != m_i2s_items.sampleRate) { // with resampler
         m_plCh.err = i2s_channel_write(m_i2s_tx_handle, m_resamplesBuff.get() + m_plCh.count, m_validSamples * BYTES_PER_STEREOFRAME, &m_plCh.i2s_bytesConsumed, 5);
     } else { // without resampler
         m_plCh.err = i2s_channel_write(m_i2s_tx_handle, m_outBuff.get() + m_plCh.count, m_validSamples * BYTES_PER_STEREOFRAME, &m_plCh.i2s_bytesConsumed, 5); //
     }
 
+    audio_diag::marcar(audio_diag::Gerenciamento);
     if (m_codec == CODEC_AAC) {
         audio_diag::written(m_validSamples * BYTES_PER_STEREOFRAME, m_plCh.i2s_bytesConsumed,
                             m_plCh.err, m_i2s_std_cfg.clk_cfg.sample_rate_hz,
@@ -4209,7 +4223,8 @@ void Audio::processWebStream() {
     uint16_t readedBytes = 0;
 
     m_pwst.availableBytes = 0; // available from stream
-    m_pwst.f_clientIsConnected = m_client->connected();
+    // Só o TTS usa o fechamento como fim dos dados. Em HTTPS, connected() já consulta available().
+    const bool ttsDisconnected = m_f_tts && !m_client->connected();
     m_pwst.writeSpace = UINT16_MAX;
 
     // first call, set some values to default  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -4278,9 +4293,7 @@ void Audio::processWebStream() {
     // if the buffer is often almost empty issue a warning - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     if (m_f_stream) {
         if (!m_f_allDataReceived) streamDetection(m_pwst.availableBytes);
-        if (!m_pwst.f_clientIsConnected) {
-            if (m_f_tts && !m_f_allDataReceived) m_f_allDataReceived = true;
-        } // connection closed (OpenAi)
+        if (ttsDisconnected) m_f_allDataReceived = true;
     }
 
     if (!m_decoder && InBuff.bufferFilled() > 127) {
@@ -4291,7 +4304,7 @@ void Audio::processWebStream() {
     }
 
     // start audio decoding - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    if (((InBuff.bufferFilled() > m_pwst.maxFrameSize) || (m_f_allDataReceived)) && !m_f_stream) { // waiting for buffer filled
+    if (!m_f_stream && (m_f_allDataReceived || InBuff.bufferFilled() > m_pwst.maxFrameSize)) { // waiting for buffer filled
         info(*this, evt_info, "stream ready");
         m_f_stream = true; // ready to play the audio data
     }
@@ -4548,7 +4561,7 @@ chunkFinished:
 
     // buffer fill routine  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     {
-        if (InBuff.bufferFilled() > settings.BUFFER_TRESHOLD_HLS && !m_f_stream) { // waiting for buffer filled
+        if (!m_f_stream && InBuff.bufferFilled() > settings.BUFFER_TRESHOLD_HLS) { // waiting for buffer filled
             m_f_stream = true;                                                     // ready to play the audio data
             uint16_t filltime = millis() - m_t0;
             info(*this, evt_info, "stream ready");
@@ -4673,7 +4686,7 @@ void Audio::processWebStreamHLS() {
     // if the buffer is often almost empty issue a warning or try a new connection - - - - - - - - - - - - - - - - - - -
     if (m_f_stream) { streamDetection(m_pwsHLS.availableBytes); }
 
-    if (InBuff.bufferFilled() > settings.BUFFER_TRESHOLD_HLS && !m_f_stream) { // waiting for buffer filled
+    if (!m_f_stream && InBuff.bufferFilled() > settings.BUFFER_TRESHOLD_HLS) { // waiting for buffer filled
         m_f_stream = true;                                                     // ready to play the audio data
         // uint16_t filltime = millis() - m_t0;
         info(*this, evt_info, "stream ready");
@@ -5677,7 +5690,9 @@ int Audio::sendBytes(uint8_t* data, size_t len) {
     if (!m_f_decode_ready) return 0;                                        // find sync first
 
     //-----------------------------------------------------------------
+    audio_diag::marcar(audio_diag::Decodificacao);
     res = m_decoder->decode(data, &m_sbyt.bytesLeft, m_outBuff.get());
+    audio_diag::marcar(audio_diag::Gerenciamento);
     bytesDecoded = len - m_sbyt.bytesLeft;
     //-----------------------------------------------------------------
 
@@ -7326,7 +7341,8 @@ int32_t Audio::newInBuffStart(int32_t resumeFilePos) {
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————-
 boolean Audio::streamDetection(uint32_t bytesAvail) {
 
-    if (InBuff.bufferFilled() < InBuff.getMaxBlockSize()) {
+    const size_t bufferedBytes = InBuff.bufferFilled();
+    if (bufferedBytes < InBuff.getMaxBlockSize()) {
         if (m_sdet.cnt_slow == 0) m_sdet.tmr_slow = millis();
         m_sdet.cnt_slow++;
     } else {
@@ -7344,7 +7360,7 @@ boolean Audio::streamDetection(uint32_t bytesAvail) {
     }
 
     if (bytesAvail) { m_sdet.cnt_lost = 0; }
-    if (InBuff.bufferFilled() > InBuff.getMaxBlockSize() * 2) return true; // enough data available to play
+    if (bufferedBytes > InBuff.getMaxBlockSize() * 2) return true; // enough data available to play
 
     // if no audio data is received within 10 seconds, a new connection attempt is started.
     if (m_sdet.cnt_lost == 5) {
