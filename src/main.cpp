@@ -270,7 +270,7 @@ void finalizarExecucaoAlarme(
 void setup() {
     Serial.begin(115200);
     Serial.printf(
-        "\nFIRMWARE OFICIAL radio_web_tef6686 | build %s %s | CPU %u MHz\n",
+        "\nFIRMWARE OFICIAL radio_web_nixie_esp32 | build %s %s | CPU %u MHz\n",
         __DATE__,
         __TIME__,
         ESP.getCpuFreqMHz()

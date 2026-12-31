@@ -537,7 +537,7 @@ bool baixarPrevisaoHttp(
     http.setConnectTimeout(ETAPA_TIMEOUT_MS);
     http.setTimeout(ETAPA_TIMEOUT_MS);
     http.setReuse(false);
-    http.setUserAgent("radio-web-tef6686/1.0");
+    http.setUserAgent("radio_web_nixie_esp32/1.0");
     if (!http.begin(cliente, url)) {
         Serial.println("Previsao: falha ao iniciar HTTPS.");
         return false;

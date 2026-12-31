@@ -4,3 +4,6 @@
 .vscode/launch.json
 .vscode/ipch
 examples/.vscode/
+/build/
+examples/*/.vscode/c_cpp_properties.json
+examples/*/.vscode/launch.json
