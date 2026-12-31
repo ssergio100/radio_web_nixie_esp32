@@ -27,6 +27,7 @@
 **
 ** $Id: bits.c,v 1.44 2007/11/01 12:33:29 menno Exp $
 **/
+#include <cmath>
 #include "neaacdec.h"
 #include "Arduino.h"
 #include <stdint-gcc.h>
@@ -2379,7 +2380,7 @@ void NeaacDecoder::drc_decode(drc_info* drc, real_t* spec) {
             exp = ((-drc->ctrl1 * drc->dyn_rng_ctl[bd]) - (DRC_REF_LEVEL - drc->prog_ref_level)) / REAL_CONST(24.0);
         else /* boost */
             exp = ((drc->ctrl2 * drc->dyn_rng_ctl[bd]) - (DRC_REF_LEVEL - drc->prog_ref_level)) / REAL_CONST(24.0);
-        factor = (real_t)pow(2.0, exp);
+        factor = std::exp2(exp);
         /* Apply gain factor */
         for (i = bottom; i < top; i++) spec[i] *= factor;
 #else
@@ -3218,7 +3219,7 @@ void NeaacDecoder::gen_rand_vector(real_t* spec, int16_t scale_factor, uint16_t 
         energy += tmp * tmp;
     }
     scale = (real_t)1.0 / (real_t)sqrt(energy);
-    scale *= (real_t)pow(2.0, 0.25 * scale_factor);
+    scale *= std::exp2(REAL_CONST(0.25) * scale_factor);
     for (i = 0; i < size; i++) { spec[i] *= scale; }
 #else
     uint16_t i;
@@ -3727,7 +3728,7 @@ void NeaacDecoder::is_decode(ic_stream* ics, ic_stream* icsr, real_t* l_spec, re
                     icsr->pred.prediction_used[sfb] = 0;
 #endif
 #ifndef FIXED_POINT
-                    scale = (real_t)pow(0.5, (0.25 * icsr->scale_factors[g][sfb]));
+                    scale = std::exp2(REAL_CONST(-0.25) * icsr->scale_factors[g][sfb]);
 #else
                     exp = icsr->scale_factors[g][sfb] >> 2;
                     frac = icsr->scale_factors[g][sfb] & 3;
@@ -13131,6 +13132,8 @@ void NeaacDecoder::calculate_gain(sbr_info* sbr, sbr_hfadj_info* adj, uint8_t ch
     #ifndef FIXED_POINT
         #ifndef LOG2_TEST
 void NeaacDecoder::calculate_gain(sbr_info* sbr, sbr_hfadj_info* adj, uint8_t ch) {
+    // Evita promover os cálculos por banda para double, emulado no ESP32-S3.
+    constexpr real_t epsilon = REAL_CONST(_EPS);
     real_t  limGain[] = {0.5, 1.0, 2.0, 1e10};
     uint8_t m, l, k;
     uint8_t current_t_noise_band = 0;
@@ -13169,7 +13172,7 @@ void NeaacDecoder::calculate_gain(sbr_info* sbr, sbr_hfadj_info* adj, uint8_t ch
             /* ratio of the energy of the original signal and the energy
              * of the HF generated signal
              */
-            G_max = ((_EPS + acc1) / (_EPS + acc2)) * limGain[sbr->bs_limiter_gains];
+            G_max = ((epsilon + acc1) / (epsilon + acc2)) * limGain[sbr->bs_limiter_gains];
             G_max = min(G_max, (real_t)1e10);
             for (m = ml1; m < ml2; m++) {
                 real_t  Q_M, G;
@@ -13227,7 +13230,7 @@ void NeaacDecoder::calculate_gain(sbr_info* sbr, sbr_hfadj_info* adj, uint8_t ch
                 /* ratio of the energy of the original signal and the energy
                  * of the HF generated signal
                  */
-                G = sbr->E_orig[ch][current_res_band2][l] / (1.0 + sbr->E_curr[ch][m][l]);
+                G = sbr->E_orig[ch][current_res_band2][l] / (REAL_CONST(1.0) + sbr->E_curr[ch][m][l]);
                 if ((S_mapped == 0) && (delta == 1))
                     G *= Q_div;
                 else if (S_mapped == 1)
@@ -13246,7 +13249,7 @@ void NeaacDecoder::calculate_gain(sbr_info* sbr, sbr_hfadj_info* adj, uint8_t ch
                 if ((S_index_mapped == 0) && (l != sbr->l_A[ch])) den += Q_M_lim[m];
             }
             /* G_boost: [0..2.51188643] */
-            G_boost = (acc1 + _EPS) / (den + _EPS);
+            G_boost = (acc1 + epsilon) / (den + epsilon);
             G_boost = min(G_boost, (real_t)2.51188643 /* 1.584893192 ^ 2 */);
             for (m = ml1; m < ml2; m++) {
                         /* apply compensation to gain, noise floor sf's and sinusoid levels */
